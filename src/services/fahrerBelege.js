@@ -1,6 +1,7 @@
 /**
  * Belege und Vorgänge der Fahrer-App für das Büro (#516, #519): Lesen aus fahrer_beleg, fahrer_beleg_position und
  * fahrer_ereignis. Tour-Belege, Lieferscheine und Barverkäufe vom Lager-Tablet, Stornos.
+ * Der Kunde steht am Stopp. Ein Beleg ohne Bestellung (#646, manuell = 1) hat keinen Stopp und trägt Name und Adresse selbst.
  * Zeiträume kommen als Date-Grenzen [von, bis) aus dem Aufrufer (deutsche Tagesgrenzen, siehe berlinTag).
  */
 const { getPool } = require('../db');
@@ -25,7 +26,8 @@ function naechsterTag(tag) {
 }
 
 const BELEG_FELDER = `b.ls_nummer, b.belegart, b.geraet_id, g.kennung AS geraet_kennung, g.rolle AS geraet_rolle, b.employee_id,
-  e.full_name AS fahrer_name, b.tour_id, t.bezeichnung AS tour_name, b.stopp_id, s.auftrag_ref, s.bestell_id, b.kunde_nr, s.kunde_name, s.kunde_adresse,
+  e.full_name AS fahrer_name, b.tour_id, t.bezeichnung AS tour_name, b.stopp_id, s.auftrag_ref, s.bestell_id, b.kunde_nr, b.manuell,
+  COALESCE(s.kunde_name, b.kunde_name) AS kunde_name, COALESCE(s.kunde_adresse, b.kunde_adresse) AS kunde_adresse,
   b.erstellt_am, b.eingegangen_am, b.unterzeichner, b.verkaeufer, b.zahlart, b.summe_netto_cent, b.summe_brutto_cent,
   b.markierung, b.storniert_am, b.storno_grund, b.storno_verkaeufer`;
 const BELEG_JOIN = `fahrer_beleg b
@@ -47,9 +49,9 @@ async function liste({ von, bis, geraetId, belegart, nurLager, storniert, suche,
   if (storniert === 'ja') wo.push('b.storniert_am IS NOT NULL');
   if (storniert === 'nein') wo.push('b.storniert_am IS NULL');
   if (suche) {
-    wo.push('(b.ls_nummer LIKE ? OR b.kunde_nr LIKE ? OR s.kunde_name LIKE ? OR b.unterzeichner LIKE ? OR b.verkaeufer LIKE ?)');
+    wo.push('(b.ls_nummer LIKE ? OR b.kunde_nr LIKE ? OR s.kunde_name LIKE ? OR b.kunde_name LIKE ? OR b.unterzeichner LIKE ? OR b.verkaeufer LIKE ?)');
     const q = `%${String(suche).trim()}%`;
-    werte.push(q, q, q, q, q);
+    werte.push(q, q, q, q, q, q);
   }
   const [rows] = await getPool().query(
     `SELECT ${BELEG_FELDER},

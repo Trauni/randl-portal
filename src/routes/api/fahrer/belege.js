@@ -45,7 +45,9 @@ function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], uhr = D
     nummer: b.ls_nummer, belegart: b.belegart, erstelltAm: b.erstellt_am, eingegangenAm: b.eingegangen_am,
     geraet: b.geraet_kennung, geraetRolle: b.geraet_rolle, fahrer: b.fahrer_name || null, verkaeufer: b.verkaeufer || null,
     tour: b.tour_id ? { id: b.tour_id, name: b.tour_name } : null,
-    bestellung: b.bestell_id || b.auftrag_ref ? { id: b.bestell_id || null, ref: b.auftrag_ref || null } : null, kundeNr: b.kunde_nr || null,
+    bestellung: b.bestell_id || b.auftrag_ref ? { id: b.bestell_id || null, ref: b.auftrag_ref || null } : null,
+    ohneBestellung: Boolean(b.manuell), // #646: vom Fahrer unterwegs angelegt, Kunde aus der Kundensuche der App
+    kundeNr: b.kunde_nr || null, kundeAdresse: b.kunde_adresse || null,
     kunde: b.kunde_name || (b.kunde_nr ? n.get(String(b.kunde_nr)) || null : null), unterzeichner: b.unterzeichner || null,
     zahlart: b.zahlart || null, nettoCent: b.summe_netto_cent ?? null, bruttoCent: b.summe_brutto_cent ?? null,
     markierung: b.markierung || null, storniertAm: b.storniert_am || null, stornoGrund: b.storno_grund || null, stornoVerkaeufer: b.storno_verkaeufer || null,

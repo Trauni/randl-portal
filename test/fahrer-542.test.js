@@ -113,6 +113,9 @@ let uhrMs;
 let store;
 let server;
 let basis;
+// Kundenstamm mit Stand für Fahrer-Tablet und Notfall-Handy (#612); je Test austauschbar.
+const STAMM_STAND = '2026-11-13T04:00:00.000Z';
+let stammMitStand;
 const angemeldet = new Map([['sepp', SEPP], ['sepp-handy', SEPP_HANDY], ['anna', ANNA], ['lager', LAGER], ['lager2', LAGER2]]);
 
 // Frische Daten je Test; der Router sieht über den Proxy immer den aktuellen Speicher.
@@ -120,6 +123,7 @@ beforeEach(() => {
   uhrMs = Date.UTC(2026, 10, 13, 5, 0, 0); // 13.11.2026, 06:00 in Bayern
   store = ramSpeicher();
   befuelle(store);
+  stammMitStand = async () => ({ stand: STAMM_STAND, kunden: KUNDENSTAMM });
 });
 
 before(async () => {
@@ -132,7 +136,10 @@ before(async () => {
     next();
   };
   const proxyStore = new Proxy({}, { get: (_, k) => (...a) => store[k](...a) });
-  app.use('/api/fahrer', erstelleTourRouter({ store: proxyStore, requireFahrer, holeKundenstamm: async () => KUNDENSTAMM, uhr: () => uhrMs }));
+  app.use('/api/fahrer', erstelleTourRouter({
+    store: proxyStore, requireFahrer, holeKundenstamm: async () => KUNDENSTAMM,
+    holeKundenstammMitStand: () => stammMitStand(), kundenstammFristMs: 50, uhr: () => uhrMs,
+  }));
   await new Promise((r) => { server = app.listen(0, '127.0.0.1', r); });
   basis = `http://127.0.0.1:${server.address().port}/api/fahrer`;
 });
@@ -305,6 +312,122 @@ test('ereignisse: Beleg ohne Tour oder mit unbekannter Tour wird angenommen', as
   assert.deepEqual(daten.ergebnisse.map((r) => r.markierung), ['ohne_tour', 'tour_unbekannt']);
   assert.equal(store.belege.length, 2);
   assert.equal(daten.lsStand, 9);
+});
+
+// ── Neuer Beleg ohne Bestellung (#615, #646) ─────────────────────────────────
+const ohneBestellung = (ls, nutzdaten = {}) => beleg(ls, {
+  stopp_id: null, manuell: true, kunde_nr: '10511', kunde_name: 'Landgasthof Seeblick', kunde_adresse: 'Seestr. 2, 83370 Seeon',
+  positionen: [{ artikelId: '7801200', bezeichnung: 'Propan 11 kg', soll: null, geliefert: 1, leergut: 1 }], ...nutzdaten,
+});
+
+test('ohne Bestellung (#646): Beleg hängt an der Tour und trägt Kunde, Adresse und Kennzeichen aus dem Ereignis', async () => {
+  await senden([ev('tour.gestartet', { tour_id: '1' })]);
+  const { daten } = await senden([ohneBestellung('LS-T1-0004')]);
+  assert.deepEqual(daten.ergebnisse.map((r) => [r.status, r.markierung]), [['ok', undefined]], 'gültig, ohne Markierung');
+  const b = store.belege[0];
+  assert.deepEqual([b.tourId, b.stoppId, b.manuell, b.kundeNr, b.kundeName, b.kundeAdresse],
+    [1, null, true, '10511', 'Landgasthof Seeblick', 'Seestr. 2, 83370 Seeon']);
+  assert.equal(store.belegPositionen[0].soll, null);
+  assert.deepEqual(store.stopps.map((s) => s.status), ['offen', 'offen', 'offen', 'offen'], 'kein Stopp wird angefasst oder angelegt');
+  assert.equal(store.stopps.length, 4);
+  assert.equal(daten.lsStand, 4);
+  // /heute gibt den Beleg nicht als Stopp zurück: Er stünde auf dem Gerät sonst doppelt.
+  assert.deepEqual((await rufe('/heute')).daten.touren[0].stopps.map((s) => s.id), ['11', '12', '13']);
+});
+
+test('ohne Bestellung (#646): Kundennummer als Zahl, zu lange Texte gekürzt, Leeres wird null', async () => {
+  await senden([ohneBestellung('LS-T1-0004', { kunde_nr: 10511, kunde_name: 'x'.repeat(200), kunde_adresse: '   ' })]);
+  const b = store.belege[0];
+  assert.deepEqual([b.kundeNr, b.kundeName.length, b.kundeAdresse], ['10511', 160, null]);
+});
+
+test('ohne Bestellung (#646): mit Stopp gilt der Kunde des Stopps; ohne Kennzeichen nimmt das Tablet keinen Kunden an', async () => {
+  await senden([ohneBestellung('LS-T1-0004', { stopp_id: '12' }), ohneBestellung('LS-T1-0005', { manuell: undefined }), ohneBestellung('LS-T1-0006', { manuell: 'ja' })]);
+  const [mitStopp, ohneKennzeichen, falschesKennzeichen] = store.belege;
+  assert.deepEqual([mitStopp.stoppId, mitStopp.manuell, mitStopp.kundeNr, mitStopp.kundeName], [12, false, '10002', null]);
+  assert.deepEqual([ohneKennzeichen.manuell, ohneKennzeichen.kundeNr, ohneKennzeichen.kundeName], [false, null, null]);
+  assert.deepEqual([falschesKennzeichen.manuell, falschesKennzeichen.kundeNr], [false, null], 'nur manuell: true zählt');
+});
+
+test('ohne Bestellung (#646): nach Büro-Ende, bei unbekannter Tour und ganz ohne Tour angenommen, Kunde bleibt', async () => {
+  Object.assign(store.touren[0], { status: 'beendet', beendet_durch: 'buero', geraet_id: 1 });
+  const { daten } = await senden([ohneBestellung('LS-T1-0004'), ohneBestellung('LS-T1-0005', { tour_id: '999' }), ohneBestellung('LS-T1-0006', { tour_id: null })]);
+  assert.deepEqual(daten.ergebnisse.map((r) => [r.status, r.markierung]), [['ok', 'nach_buero_ende'], ['ok', 'tour_unbekannt'], ['ok', 'ohne_tour']]);
+  assert.deepEqual(store.belege.map((b) => [b.manuell, b.kundeNr]), [[true, '10511'], [true, '10511'], [true, '10511']]);
+});
+
+test('ohne Bestellung (#646): am Lager bleibt alles wie bisher (Nummer ja, kein Kennzeichen, kein Name)', async () => {
+  const ls = ev('beleg.erstellt', {
+    ls_nummer: 'LS-L1-0001', tour_id: null, stopp_id: null, erstellt_am: new Date(uhrMs).toISOString(), unterzeichner: 'A. Seeblick', belegart: 'LS',
+    manuell: true, kunde_nr: '10511', kunde_name: 'Landgasthof Seeblick', kunde_adresse: 'Seestr. 2', verkaeufer: 'M. Huber',
+    positionen: [{ artikelId: '7801200', bezeichnung: 'Propan 11 kg', soll: null, geliefert: 1, leergut: 1 }],
+  }, { geraet: 'L1' });
+  await senden([ls], 'lager');
+  const b = store.belege[0];
+  assert.deepEqual([b.manuell, b.kundeNr, b.kundeName, b.kundeAdresse], [false, '10511', null, null]);
+});
+
+// ── Kundenstamm für Fahrer-Tablet und Notfall-Handy (#612) ───────────────────
+test('kundenstamm (#612): Tablet und Notfall-Handy bekommen den ganzen Stamm im eigenen Feld, Kunden der Tour bleiben', async () => {
+  for (const fahrer of ['sepp', 'sepp-handy']) {
+    const { status, daten } = await rufe('/heute', { fahrer });
+    assert.equal(status, 200);
+    assert.deepEqual(daten.kundenstamm, {
+      stand: STAMM_STAND,
+      kunden: [
+        { id: '10511', name: 'Landgasthof Seeblick', adresse: 'Seestr. 2, 83370 Seeon', barzahler: null, aktiv: true },
+        { id: '10234', name: 'Metallbau Obermaier', adresse: null, barzahler: null, aktiv: true },
+      ],
+    }, fahrer);
+  }
+  const tablet = (await rufe('/heute')).daten;
+  assert.deepEqual(tablet.kunden.map((k) => k.id), ['10001', '10002'], 'kunden = Kunden der Stopps, mit Hinweisen');
+  assert.equal(tablet.kunden[1].hinweise, 'Hintereingang');
+});
+
+test('kundenstamm (#612): hat das Gerät schon diesen Stand, fehlt das Feld; bei anderem Stand kommt der ganze Stamm', async () => {
+  const gleich = (await rufe(`/heute?kundenstammStand=${encodeURIComponent(STAMM_STAND)}`)).daten;
+  assert.equal('kundenstamm' in gleich, false, 'unverändert: Feld fehlt, nicht null (null hieße löschen)');
+  assert.deepEqual(gleich.touren.map((t) => t.id), ['1'], 'Touren kommen trotzdem');
+
+  const alt = (await rufe(`/heute?kundenstammStand=${encodeURIComponent('2026-11-12T04:00:00.000Z')}`)).daten;
+  assert.equal(alt.kundenstamm.stand, STAMM_STAND);
+  assert.equal(alt.kundenstamm.kunden.length, 2);
+  assert.equal(alt.kundenstamm.voll, undefined, 'immer der volle Stamm, „nur Änderungen“ gibt es noch nicht');
+});
+
+test('kundenstamm (#612): Shop nicht erreichbar oder zu langsam → Feld fehlt, Touren laden trotzdem', async () => {
+  const fehler = console.error;
+  const meldungen = [];
+  console.error = (...a) => meldungen.push(a.join(' '));
+  try {
+    stammMitStand = async () => { throw new Error('Shop-API 502'); };
+    const kaputt = await rufe('/heute');
+    assert.equal(kaputt.status, 200);
+    assert.equal('kundenstamm' in kaputt.daten, false);
+    assert.deepEqual(kaputt.daten.touren.map((t) => t.id), ['1']);
+
+    stammMitStand = () => new Promise((r) => setTimeout(() => r({ stand: STAMM_STAND, kunden: KUNDENSTAMM }), 400));
+    const start = Date.now();
+    const langsam = await rufe('/heute');
+    assert.equal(langsam.status, 200);
+    assert.equal('kundenstamm' in langsam.daten, false);
+    assert.ok(Date.now() - start < 350, 'wartet nur die Frist ab (im Test 50 ms), nicht auf den Shop');
+    assert.deepEqual(meldungen.map((m) => /T1: Kundenstamm nicht geliefert \((.+)\)/.exec(m)?.[1]), ['Shop-API 502', 'keine Antwort nach 50 ms']);
+  } finally {
+    console.error = fehler;
+  }
+});
+
+test('kundenstamm (#612): ohne Stand vom Portal kommt der Stamm immer; das Lager bekommt ihn weiter in „kunden“', async () => {
+  stammMitStand = async () => ({ stand: null, kunden: KUNDENSTAMM });
+  const d = (await rufe('/heute?kundenstammStand=irgendwas')).daten;
+  assert.equal(d.kundenstamm.stand, null);
+  assert.equal(d.kundenstamm.kunden.length, 2);
+
+  const lager = (await rufe('/heute', { fahrer: 'lager' })).daten;
+  assert.equal('kundenstamm' in lager, false);
+  assert.deepEqual(lager.kunden.map((k) => k.id), ['10511', '10234']);
 });
 
 test('ereignisse: nicht angetroffen ändert einen belieferten Stopp nicht', async () => {

@@ -86,7 +86,8 @@ test('Kundenstamm: alle Seiten, ausgeblendete Kunden weg, sortiert, 10 Minuten z
       abrufe.push(pfad);
       const q = new URLSearchParams(pfad.split('?')[1]);
       const limit = Number(q.get('limit')), seite = Number(q.get('page'));
-      return { ok: true, json: async () => ({ customers: alle.slice((seite - 1) * limit, seite * limit), total: alle.length }) };
+      // Wie die Shop-API (gas-webshop, routes/customers.js): Seiten ab 0, offset = page * limit.
+      return { ok: true, json: async () => ({ customers: alle.slice(seite * limit, (seite + 1) * limit), total: alle.length }) };
     },
     ausgeblendet: async () => new Set([5, 6]),
     uhr: () => jetzt,
@@ -94,6 +95,8 @@ test('Kundenstamm: alle Seiten, ausgeblendete Kunden weg, sortiert, 10 Minuten z
   const k = await hole();
   assert.equal(k.length, 1201);
   assert.equal(abrufe.length, 3);
+  assert.deepEqual(abrufe.map((p) => new URLSearchParams(p.split('?')[1]).get('page')), ['0', '1', '2'], 'erste Seite ist 0, sonst fehlen die ersten 500 Kunden');
+  assert.ok(k.some((x) => x.id === '20000'), 'erster Kunde der ersten Seite ist dabei');
   assert.equal(k[0].name, 'Kunde 0001');
   assert.ok(!k.some((x) => x.id === '20004' || x.id === '20005'), 'ausgeblendete Kunden fehlen');
 
@@ -108,4 +111,61 @@ test('Kundenstamm: alle Seiten, ausgeblendete Kunden weg, sortiert, 10 Minuten z
 test('Kundenstamm: Fehler der Shop-API wird gemeldet, nicht als leere Liste', async () => {
   const hole = erstelleKundenstamm({ shopFetch: async () => ({ ok: false, status: 502 }) });
   await assert.rejects(hole(), /Shop-API 502/);
+});
+
+test('Kundenstamm (#612): Stand bleibt, solange der Inhalt gleich ist, und wechselt mit jeder Änderung', async () => {
+  let kunden = [{ id: 1, customer_number: 20001, name: 'Alt' }, { id: 2, customer_number: 20002, name: 'Bauer' }];
+  let raus = new Set();
+  let jetzt = Date.UTC(2026, 11, 2, 5);
+  const hole = erstelleKundenstamm({
+    shopFetch: async () => ({ ok: true, json: async () => ({ customers: kunden, total: kunden.length }) }),
+    ausgeblendet: async () => raus,
+    uhr: () => jetzt,
+  });
+  const a = await hole.mitStand();
+  assert.equal(a.stand, '2026-12-02T05:00:00.000Z');
+  assert.deepEqual(a.kunden.map((k) => k.id), ['20001', '20002']);
+  assert.deepEqual(await hole(), a.kunden, 'die Liste allein gibt es weiter wie bisher');
+
+  jetzt += 11 * 60 * 1000; // Zwischenspeicher abgelaufen, im Shop nichts geändert
+  assert.equal((await hole.mitStand()).stand, a.stand, 'gleicher Inhalt, gleicher Stand');
+
+  jetzt += 11 * 60 * 1000;
+  kunden = [...kunden, { id: 3, customer_number: 20003, name: 'Neu' }];
+  const b = await hole.mitStand();
+  assert.equal(b.stand, new Date(jetzt).toISOString(), 'neuer Kunde, neuer Stand');
+
+  jetzt += 11 * 60 * 1000;
+  kunden = kunden.map((k) => (k.id === 2 ? { ...k, billing_city: 'Obing' } : k));
+  const c = await hole.mitStand();
+  assert.notEqual(c.stand, b.stand, 'geänderte Adresse, neuer Stand');
+
+  jetzt += 11 * 60 * 1000;
+  raus = new Set([1]);
+  const d = await hole.mitStand();
+  assert.notEqual(d.stand, c.stand, 'ausgeblendeter Kunde, neuer Stand');
+  assert.deepEqual(d.kunden.map((k) => k.id), ['20002', '20003']);
+});
+
+test('Kundenstamm (#612): gleichzeitige Abrufe laden nur einmal; ein Fehler bleibt nicht hängen', async () => {
+  let abrufe = 0;
+  let kaputt = false;
+  let jetzt = 0;
+  const hole = erstelleKundenstamm({
+    shopFetch: async () => {
+      abrufe++;
+      await new Promise((r) => setTimeout(r, 5));
+      return kaputt ? { ok: false, status: 503 } : { ok: true, json: async () => ({ customers: [{ id: 1, customer_number: 1, name: 'A' }], total: 1 }) };
+    },
+    uhr: () => jetzt,
+  });
+  const [x, y] = await Promise.all([hole.mitStand(), hole()]);
+  assert.equal(abrufe, 1);
+  assert.equal(x.kunden, y);
+
+  jetzt += 11 * 60 * 1000;
+  kaputt = true;
+  await assert.rejects(hole.mitStand(), /Shop-API 503/);
+  kaputt = false;
+  assert.equal((await hole.mitStand()).stand, x.stand, 'nach dem Fehler wieder da, Inhalt gleich, Stand gleich');
 });

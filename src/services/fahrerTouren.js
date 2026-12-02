@@ -127,10 +127,12 @@ async function wendeAn(conn, a, ereignisId) {
     case 'beleg': {
       const b = a.beleg;
       await conn.execute(
-        `INSERT INTO fahrer_beleg (ls_nummer, belegart, ereignis_id, geraet_id, employee_id, tour_id, stopp_id, kunde_nr, erstellt_am, unterzeichner,
+        `INSERT INTO fahrer_beleg (ls_nummer, belegart, ereignis_id, geraet_id, employee_id, tour_id, stopp_id, kunde_nr, manuell, kunde_name,
+           kunde_adresse, erstellt_am, unterzeichner,
            unterschrift_png, verkaeufer, zahlart, summe_netto_cent, summe_brutto_cent, markierung)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [b.lsNummer, b.belegart || 'LS', ereignisId, b.geraetId, b.employeeId, b.tourId, b.stoppId, b.kundeNr, b.erstelltAm, b.unterzeichner,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [b.lsNummer, b.belegart || 'LS', ereignisId, b.geraetId, b.employeeId, b.tourId, b.stoppId, b.kundeNr, b.manuell ? 1 : 0, b.kundeName || null,
+          b.kundeAdresse || null, b.erstelltAm, b.unterzeichner,
           b.unterschriftPng, b.verkaeufer || null, b.zahlart || null, b.summeNettoCent ?? null, b.summeBruttoCent ?? null, b.markierung]
       );
       for (const p of a.positionen) {
