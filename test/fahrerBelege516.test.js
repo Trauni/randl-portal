@@ -158,7 +158,16 @@ before(async () => {
     async geraete() { return [{ id: 3, kennung: 'L1', rolle: 'lager' }]; },
     async vorgaenge() { return [{ id: 9, typ: 'beleg.storniert', lfd: 4, status: 'fehler', fehler_code: 'storno_zu_spaet', geraet_kennung: 'L1', ls_nummer: 'BV-L1-0001', verkaeufer: 'null' }]; },
     async positionenZu(nr) { return nr.map((n) => pos(n)); },
-    async detail(nr) { return nr === 'BV-L1-0001' ? { ...bv(nr, Date.UTC(2026, 10, 24, 9)), kunde_nr: '10511', positionen: [pos(nr)], ereignisse: [{ id: 1, typ: 'beleg.erstellt', status: 'ok', geraet_kennung: 'L1' }] } : null; },
+    async detail(nr) {
+      if (nr === 'BV-L1-0001') return { ...bv(nr, Date.UTC(2026, 10, 24, 9)), kunde_nr: '10511', positionen: [pos(nr)], ereignisse: [{ id: 1, typ: 'beleg.erstellt', status: 'ok', geraet_kennung: 'L1' }] };
+      // #646: Beleg ohne Bestellung vom Fahrer-Tablet. Kein Stopp, Name und Adresse stehen am Beleg (COALESCE im Datenzugriff).
+      if (nr === 'LS-T1-0009') {
+        return { ...bv(nr, Date.UTC(2026, 10, 24, 10)), belegart: 'LS', geraet_kennung: 'T1', geraet_rolle: 'tablet', verkaeufer: null, zahlart: null, fahrer_name: 'Sepp Huber',
+          tour_id: 1, tour_name: 'Dienstag Obing', manuell: 1, kunde_nr: '10999', kunde_name: 'Hofladen Aigner', kunde_adresse: 'Dorfstr. 3, 83119 Obing',
+          positionen: [pos(nr, { preis_netto_cent: null, mwst_satz: null })], ereignisse: [] };
+      }
+      return null;
+    },
     async lagerTag() { return []; },
     async zuordnung(f) { return [{ ...bv('LS-T1-0007', Date.UTC(2026, 10, 23, 9)), belegart: 'LS', kunde_nr: '10511', bestell_id: 'a1b2-uuid', auftrag_ref: null, menge: 3, leergut: 3, _f: f }]; },
   };
@@ -178,6 +187,17 @@ async function rufe(pfad, { methode = 'GET', body } = {}) {
   const typ = r.headers.get('content-type') || '';
   return { status: r.status, typ, daten: typ.includes('json') ? await r.json() : Buffer.from(await r.arrayBuffer()) };
 }
+
+test('Belege-API (#646): Beleg ohne Bestellung mit Kunde, Adresse und Kennzeichen; andere Belege ohne', async () => {
+  const d = await rufe('/belege/LS-T1-0009');
+  assert.equal(d.status, 200);
+  assert.deepEqual([d.daten.ohneBestellung, d.daten.kunde, d.daten.kundeNr, d.daten.kundeAdresse, d.daten.tour.name, d.daten.bestellung],
+    [true, 'Hofladen Aigner', '10999', 'Dorfstr. 3, 83119 Obing', 'Dienstag Obing', null]);
+  assert.equal((await rufe('/belege/BV-L1-0001')).daten.ohneBestellung, false);
+  assert.equal((await rufe('/belege?von=2026-11-24')).daten.belege[0].ohneBestellung, false);
+  const p = await rufe('/belege/LS-T1-0009/pdf');
+  assert.equal(p.daten.subarray(0, 4).toString(), '%PDF');
+});
 
 test('Belege-API: Liste mit Kundennamen aus dem Stamm, Zeitraum geprüft, Detail, PDF, Vorgänge', async () => {
   const l = await rufe('/belege?von=2026-11-20&bis=2026-11-24&art=BV&lager=1');

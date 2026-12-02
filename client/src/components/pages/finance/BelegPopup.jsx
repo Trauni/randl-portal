@@ -30,6 +30,11 @@ export function Markierung({ b }) {
   return <Tag tone="warn">{MARKIERUNG[b.markierung] || b.markierung}</Tag>;
 }
 
+/** #646: Beleg, den der Fahrer unterwegs ohne Bestellung angelegt hat. Kein Fehler, nur ein Hinweis fürs Büro. */
+export function OhneBestellung({ b }) {
+  return b.ohneBestellung ? <Tag>ohne Bestellung</Tag> : null;
+}
+
 function BelegInhalt({ nummer, onZu }) {
   const [b, setB] = useState(null);
   const [fehler, setFehler] = useState('');
@@ -42,13 +47,14 @@ function BelegInhalt({ nummer, onZu }) {
         <div style={{ fontWeight: 600, fontSize: 17, color: 'var(--text1)', paddingRight: 40 }}>{bv ? 'Barverkauf' : 'Lieferschein'} {b.nummer}</div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 14, color: 'var(--text2)' }}>
           <span>{zeit(b.erstelltAm)} · Gerät {b.geraet}{b.verkaeufer ? ` · Verkäufer ${b.verkaeufer}` : b.fahrer ? ` · Fahrer ${b.fahrer}` : ''}{b.tour ? ` · Tour ${b.tour.name}` : ''}{b.bestellung ? ` · Bestellung ${b.bestellung.ref || `#${String(b.bestellung.id).slice(-8).toUpperCase()}`}` : ''}</span>
-          {b.storniertAm && <Tag tone="err">storniert</Tag>}<Markierung b={b} />
+          {b.storniertAm && <Tag tone="err">storniert</Tag>}<OhneBestellung b={b} /><Markierung b={b} />
           <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
             <a className="btn btn-secondary btn-sm" href={`/api/fahrer-belege/${encodeURIComponent(b.nummer)}/pdf`} target="_blank" rel="noreferrer">PDF</a>
             <button className="btn btn-secondary btn-sm" onClick={onZu}>Schließen</button>
           </span>
         </div>
-        <div style={{ fontSize: 15 }}>Kunde: <b>{b.kunde || (b.kundeNr ? `Kunde ${b.kundeNr}` : bv ? 'ohne Kunde' : '–')}</b>{b.kundeNr && b.kunde ? ` (${b.kundeNr})` : ''}</div>
+        <div style={{ fontSize: 15 }}>Kunde: <b>{b.kunde || (b.kundeNr ? `Kunde ${b.kundeNr}` : bv ? 'ohne Kunde' : '–')}</b>{b.kundeNr && b.kunde ? ` (${b.kundeNr})` : ''}
+          {b.ohneBestellung && b.kundeAdresse && <div className="ui-table-sub">{b.kundeAdresse}</div>}</div>
         {b.storniertAm && (
           <div className="alert alert-error">Storniert am {zeit(b.storniertAm)}{b.stornoVerkaeufer ? ` von ${b.stornoVerkaeufer}` : ''}: {b.stornoGrund || '–'}</div>
         )}

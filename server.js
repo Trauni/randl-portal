@@ -182,7 +182,7 @@ const fahrer = require('./src/routes/api/fahrer').erstelleFahrer({
 });
 app.use('/api/fahrer', require('cors')({ origin: ['https://localhost', 'capacitor://localhost'] }), fahrer.router);
 app.locals.requireFahrer = fahrer.requireFahrer;
-// #542: Tagesdaten und Ereignis-Eingang (Bearer wie oben). #516: Lager-Gerät bekommt den ganzen Kundenstamm aus dem Shop.
+// #542: Tagesdaten und Ereignis-Eingang (Bearer wie oben). #516, #612: Die Geräte bekommen den ganzen Kundenstamm aus dem Shop.
 const holeKundenstamm = require('./src/services/fahrerKundenstamm').erstelleKundenstamm({
   shopFetch: (pfad) => require('./src/routes/api/finance/shopClient').shopFetch(pfad),
   ausgeblendet: async () => {
@@ -191,7 +191,11 @@ const holeKundenstamm = require('./src/services/fahrerKundenstamm').erstelleKund
   },
 });
 app.use('/api/fahrer', require('cors')({ origin: ['https://localhost', 'capacitor://localhost'] }),
-  require('./src/routes/api/fahrer/touren').erstelleTourRouter({ store: require('./src/services/fahrerTouren'), requireFahrer: fahrer.requireFahrer, holeKundenstamm }));
+  require('./src/routes/api/fahrer/touren').erstelleTourRouter({
+    store: require('./src/services/fahrerTouren'), requireFahrer: fahrer.requireFahrer, holeKundenstamm,
+    // #612: Fahrer-Tablet und Notfall-Handy bekommen denselben Stamm im eigenen Feld, mit Stand.
+    holeKundenstammMitStand: holeKundenstamm.mitStand,
+  }));
 app.use('/api/fahrer-ladebasen', requireArea('fahrer.geraete'), require('./src/routes/api/fahrer/ladebasen').erstelleLadebasenRouter({ store: require('./src/services/fahrerLadebasen') }));
 // #518: Tourplanung im Büro (Bestellungen kommen aus der Shop-API)
 app.use('/api/fahrer-touren', requireArea('fahrer.geraete'), require('./src/routes/api/fahrer/planung').erstellePlanungRouter({

@@ -173,7 +173,7 @@ async function belegePdf({ titel, untertitel, belege, tagesliste = true, erstell
     text(`${artName(b)} ${b.ls_nummer}`, RAND, { gr: 12, f: fett });
     text(zeitDe(b.erstellt_am), BREITE - RAND, { gr: 10, rechts: true }); y -= 15;
     const info = [`Gerät ${b.geraet_kennung || '?'}`, b.verkaeufer ? `Verkäufer ${b.verkaeufer}` : b.fahrer_name ? `Fahrer ${b.fahrer_name}` : null,
-      b.tour_name ? `Tour ${b.tour_name}` : null, b.zahlart === 'bar' ? 'Zahlart bar' : null].filter(Boolean).join(' · ');
+      b.tour_name ? `Tour ${b.tour_name}` : null, b.manuell ? 'ohne Bestellung' : null, b.zahlart === 'bar' ? 'Zahlart bar' : null].filter(Boolean).join(' · ');
     text(info, RAND, { gr: 9, farbe: GRAU }); y -= 13;
     text(`Kunde: ${kundeText(b)}${b.kunde_nr && !kundeText(b).includes(b.kunde_nr) ? ` (${b.kunde_nr})` : ''}`, RAND, { gr: 10 }); y -= 14;
     if (b.storniert_am) {

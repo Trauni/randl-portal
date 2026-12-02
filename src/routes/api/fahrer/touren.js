@@ -4,6 +4,10 @@
  *   GET  /api/fahrer/heute        Bearer → { datum, stand, geraet, touren, kunden, artikel, andereGeraete }
  *                                 je Tour auch ladebasis: { name, adresse } | null (#514)
  *                                 Lager-Gerät (#516): keine Touren, dafür der ganze Kundenstamm und stornoPin (nur Hash)
+ *                                 Fahrer-Tablet und Notfall-Handy (#612): dazu wahlweise kundenstamm: { stand, kunden: [{ id, name,
+ *                                 adresse, barzahler, aktiv }] }. Mit ?kundenstammStand=<Stand des Geräts> fehlt das Feld, wenn sich
+ *                                 nichts geändert hat. Es fehlt auch, wenn der Shop nicht (rechtzeitig) antwortet: Die Touren hängen
+ *                                 nie am Kundenstamm, das Gerät behält seinen alten.
  *   POST /api/fahrer/ereignisse   Bearer, { ereignisse: [...] } → { ergebnisse: [{ id, status, code?, meldung?, markierung? }], lsStand }
  *
  * Ereignisse kommen so, wie die App sie in die Outbox schreibt (fahrer-app/www/speicher.js):
@@ -18,6 +22,10 @@
  * eigener Nummernkreis) ohne Tour, mit kunde_nr, verkaeufer, zahlart, summen und Preisen je Position.
  * beleg.storniert storniert einen Barverkauf desselben Geräts am Tag des Verkaufs; der Beleg bleibt bestehen.
  *
+ * Neuer Beleg ohne Bestellung (#615, #646): beleg.erstellt von einem Tour-Gerät mit manuell: true, tour_id, ohne Stopp,
+ * mit kunde_nr, kunde_name und kunde_adresse aus der Kundensuche der App. Der Beleg hängt an der Tour, trägt den Kunden
+ * so, wie er auf dem Gerät stand, und das Kennzeichen „ohne Bestellung“. Ein Stopp wird dafür nicht angelegt.
+ *
  * Zuladen (#616): tour.zugeladen { tour_id, zugeladen_am, adr_punkte, positionen: [{ artikelId, bezeichnung, zugeladen, leergutAb }] }
  * wird nur im Original gespeichert, Tour und Stopps bleiben unverändert. Ausgewertet wird es später (#572).
  */
@@ -29,6 +37,15 @@ const MAX_EREIGNISSE = 200;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BELEG_NUMMER = /^(LS|BV)-([A-Z0-9]{2,5})-(\d{4,})$/;
 const TYPEN = ['tour.gestartet', 'beleg.erstellt', 'stopp.nicht_angetroffen', 'tour.beendet', 'beleg.storniert', 'tour.zugeladen'];
+// Kundenstamm für Fahrer-Geräte (#612): So lange wartet /heute höchstens auf den Shop, danach geht die Antwort ohne Stamm raus.
+const KUNDENSTAMM_FRIST_MS = 8000;
+
+/** Ergebnis von p, oder ein Fehler, wenn es länger als ms dauert. p läuft weiter und füllt den Zwischenspeicher. */
+function mitFrist(p, ms) {
+  let wecker;
+  const frist = new Promise((_, nein) => { wecker = setTimeout(() => nein(new Error(`keine Antwort nach ${ms} ms`)), ms); });
+  return Promise.race([p, frist]).finally(() => clearTimeout(wecker));
+}
 
 /** Kalendertag in Bayern, unabhängig von der Zeitzone des Servers. */
 const tagInBerlin = (ms) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date(ms));
@@ -69,9 +86,12 @@ function markierungFuer(tour, geraetId) {
  * @param {object} deps.store          Datenzugriff (services/fahrerTouren.js)
  * @param {Function} deps.requireFahrer  Bearer-Middleware aus #541
  * @param {() => Promise<object[]>} [deps.holeKundenstamm]  Lager-Gerät (#516): alle Kunden { id, name, adresse }
+ * @param {() => Promise<{ stand: string|null, kunden: object[] }>} [deps.holeKundenstammMitStand]
+ *        Fahrer-Tablet und Notfall-Handy (#612): derselbe Stamm mit Stand. Fehlt die Funktion, bekommen sie keinen.
+ * @param {number} [deps.kundenstammFristMs]  wie lange /heute auf den Stamm wartet
  * @param {() => number} [deps.uhr]    Millisekunden, für Tests
  */
-function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () => [], uhr = Date.now }) {
+function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () => [], holeKundenstammMitStand = null, kundenstammFristMs = KUNDENSTAMM_FRIST_MS, uhr = Date.now }) {
   // ── Fachregeln je Ereignis: liefern { aenderungen, markierung, tourId, stoppId } oder werfen Abgelehnt ──
 
   async function tourDesFahrers(roh, fahrer) {
@@ -173,13 +193,17 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
     else if (!markierung && t.employee_id !== fahrer.mitarbeiterId) markierung = 'fremde_tour';
 
     const summen = art === 'BV' && e.summen && typeof e.summen === 'object' ? e.summen : null;
+    // Neuer Beleg ohne Bestellung (#646): nur vom Tour-Gerät und nur ohne Stopp. Mit Stopp gilt der Kunde des Stopps.
+    const manuell = !lager && !stopp && e.manuell === true;
     const aenderungen = [{
       art: 'beleg',
       beleg: {
         lsNummer: e.ls_nummer, belegart: art, geraetId: fahrer.geraetId, employeeId: fahrer.mitarbeiterId,
         tourId: t ? t.id : null, stoppId: stopp ? stopp.id : null,
-        // Am Lager kommt der Kunde aus der Kundensuche der App (bei BV wahlweise), auf der Tour aus dem Stopp.
-        kundeNr: stopp ? stopp.kunde_nr : lager && e.kunde_nr != null ? text(String(e.kunde_nr), 20) : null,
+        // Am Lager und beim Beleg ohne Bestellung kommt der Kunde aus der Kundensuche der App (bei BV wahlweise),
+        // sonst aus dem Stopp. Name und Adresse nur ohne Bestellung: Am Stopp stehen sie schon, am Lager reicht die Nummer.
+        kundeNr: stopp ? stopp.kunde_nr : (lager || manuell) && e.kunde_nr != null ? text(String(e.kunde_nr), 20) : null,
+        manuell, kundeName: manuell ? text(e.kunde_name, 160) : null, kundeAdresse: manuell ? text(e.kunde_adresse, 255) : null,
         erstelltAm, unterzeichner: typeof e.unterzeichner === 'string' ? e.unterzeichner.slice(0, 120) : null,
         unterschriftPng: typeof e.unterschrift_png === 'string' ? e.unterschrift_png : null, markierung,
         verkaeufer: lager ? text(e.verkaeufer, 60) : null, zahlart: art === 'BV' ? 'bar' : null,
@@ -287,6 +311,23 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
     };
   }
 
+  /**
+   * Kundenstamm für Fahrer-Tablet und Notfall-Handy (#612, Konzept #513 Abschnitt 10, Schritt 17): undefined = Feld
+   * weglassen, das Gerät behält seinen Stamm. Das gilt, wenn das Gerät schon diesen Stand hat, und bei jedem Fehler
+   * (Shop nicht erreichbar oder zu langsam). „Barzahler“ kennt das Portal noch nicht (kommt mit #558): null.
+   */
+  async function kundenstammFuerGeraet(fahrer, standDesGeraets) {
+    if (!holeKundenstammMitStand) return undefined;
+    try {
+      const { stand, kunden } = await mitFrist(holeKundenstammMitStand(), kundenstammFristMs);
+      if (stand && standDesGeraets === stand) return undefined;
+      return { stand: stand || null, kunden: kunden.map((k) => ({ id: String(k.id), name: k.name, adresse: k.adresse || null, barzahler: null, aktiv: true })) };
+    } catch (err) {
+      console.error(`[Fahrer] ${fahrer.kennung}: Kundenstamm nicht geliefert (${err.message})`);
+      return undefined;
+    }
+  }
+
   const router = express.Router();
 
   router.post('/ereignisse', requireFahrer, sicher(async (req, res) => {
@@ -323,9 +364,11 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
 
     const stopps = await store.stoppsZuTouren(touren.map((t) => t.id));
     const positionen = await store.positionenZuStopps(stopps.map((s) => s.id));
-    const [artikel, lsStand] = await Promise.all([
+    const standDesGeraets = typeof req.query.kundenstammStand === 'string' ? req.query.kundenstammStand : null;
+    const [artikel, lsStand, kundenstamm] = await Promise.all([
       store.artikel(positionen.map((p) => p.artikel_nr)),
       store.lsStand(req.fahrer.geraetId),
+      kundenstammFuerGeraet(req.fahrer, standDesGeraets),
     ]);
 
     const kunden = new Map();
@@ -348,6 +391,7 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
         })),
       })),
       kunden: [...kunden.values()],
+      kundenstamm, // undefined fällt aus dem JSON: Das Gerät behält dann seinen Stamm (#612)
       artikelStand: artikelStand(artikel),
       artikel: artikel.map(artikelFuerApp),
       andereGeraete: andere.map((t) => ({ tourId: id(t.id), name: t.bezeichnung, kennung: t.geraet_kennung || null })),
