@@ -65,7 +65,27 @@ async function report(res, employeeId, jahr, monat) {
     daten.summe += ungespiegelt.reduce((s, e) => s + (e.dauer || 0), 0);
   }
 
+  // Gleitzeitkonto (#490): Urlaub und Krankheit sind fuers Konto neutral (keine Buchung).
+  // Ab gleitzeit_seit zaehlen sie deshalb nicht in die Monatssumme, wie die Kompensation.
+  let gleitzeitKonto = false;
+  try {
+    const konto = await gleitzeit.ladeKonto(emp.id);
+    if (konto.aktiv) {
+      gleitzeitKonto = true;
+      for (const e of daten.eintraege) {
+        if (e.zaehlt !== true || ![2, 4].includes(e.typId)) continue;
+        if (String(e.start).slice(0, 10) < konto.seit) continue;
+        e.zaehlt = false;
+        daten.summe -= e.dauer || 0;
+        daten.aktivitaetenSumme -= e.aktivitaeten || 0;
+      }
+    }
+  } catch (err) {
+    console.error('[Zeiterfassung] Gleitzeit-Summe:', err.message);
+  }
+
   res.json({
+    gleitzeitKonto,
     mitarbeiter: {
       id: emp.id, name: emp.name, rentman_id: emp.rentman_id, zeiterfassung_quelle: emp.zeiterfassung_quelle,
       minijob: emp.minijob ? { maxStunden: Number(emp.minijob_max_stunden_monat) || null } : null,

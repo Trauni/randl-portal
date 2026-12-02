@@ -711,8 +711,10 @@ export default function Zeiterfassung({ eigen = false }) {
 
       {!laden && daten && (
         <p style={{ fontSize: '11.5px', color: 'var(--text3)', marginTop: '12px' }}>
-          In die Summe zählen: Gearbeitet, Urlaub, Korrektur und Krankheitstage.
-          Kompensation und Feiertag werden angezeigt, aber nicht mitgerechnet.
+          {daten.gleitzeitKonto
+            ? 'In die Summe zählen: Gearbeitet und Korrektur. Urlaub, Krankheit, Kompensation und Feiertag werden angezeigt, aber nicht mitgerechnet (für das Gleitzeitkonto sind sie neutral).'
+            : 'In die Summe zählen: Gearbeitet, Urlaub, Korrektur und Krankheitstage. Kompensation und Feiertag werden angezeigt, aber nicht mitgerechnet.'}
+          {' '}
           Die Aktivitätenzeit ist in der registrierten Zeit bereits enthalten.
         </p>
       )}
