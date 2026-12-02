@@ -1,6 +1,6 @@
 // Info-Mail an die Gaskunden zum Shop-Rollout (#319)
 // Welle 1: Mail an alle Shop-Kunden mit Adresse · Welle 2: Briefe für Kunden ohne Mail (Fahrer)
-// Welle 3: Mail an alle ohne First Login. Versand über das admin-backend (Microsoft Graph).
+// Welle 3: Mail nur an Kunden, die Welle 1 erhalten haben und noch keinen First Login haben. Versand über das admin-backend (Microsoft Graph).
 import { useState, useEffect, useRef } from 'react';
 
 const S = {
@@ -16,7 +16,7 @@ const S = {
 const WAVES = [
   [1, 'Welle 1 · Mail', 'Alle Shop-Kunden (SER + Lexware) mit Mailadresse – Haupt-Mail, sonst Rechnungs-Mail.'],
   [2, 'Welle 2 · Brief', 'Shop-Kunden ohne Mailadresse – Brief mit QR-Code zum Ausdrucken, die Fahrer nehmen ihn mit.'],
-  [3, 'Welle 3 · Erinnerung', 'Kunden mit Mailadresse, die sich noch nicht im Shop angemeldet haben (kein First Login).'],
+  [3, 'Welle 3 · Erinnerung', 'Kunden, die die Welle-1-Mail schon erhalten haben, sich aber noch nicht im Shop angemeldet haben (kein First Login).'],
 ];
 
 const BATCH = 25;   // Briefe je Druckauftrag

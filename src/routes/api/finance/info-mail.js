@@ -47,12 +47,22 @@ async function excludedIds() {
   } catch { return new Set(); }
 }
 
-async function recipients(wave) {
+async function fetchWave(wave) {
   const upstream = await shopFetch('/admin/info-mail/recipients?wave=' + encodeURIComponent(wave));
   const data = await upstream.json().catch(() => ({}));
   if (!upstream.ok) throw Object.assign(new Error(data.error || 'Shop-API Fehler'), { status: upstream.status });
+  return data;
+}
+
+async function recipients(wave) {
+  const data = await fetchWave(wave);
   const ex = await excludedIds();
-  const customers = (data.customers || []).filter(c => !ex.has(c.id));
+  let customers = (data.customers || []).filter(c => !ex.has(c.id));
+  // Welle 3 (Erinnerung): nur Kunden, die Welle 1 schon erhalten haben und sich trotzdem nicht eingeloggt haben
+  if (String(wave) === '3') {
+    const gotWave1 = new Set((await fetchWave(1)).customers.filter(c => c.sent_at).map(c => String(c.id)));
+    customers = customers.filter(c => gotWave1.has(String(c.id)));
+  }
   return { ...data, customers, total: customers.length, sent: customers.filter(c => c.sent_at).length };
 }
 
