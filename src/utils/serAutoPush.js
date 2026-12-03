@@ -18,7 +18,9 @@ function naechsteUebertragung(now = new Date()) {
 
 // Bestellungen, die der Auto-Push beim naechsten Lauf mitnimmt (gleiche Bedingungen wie dort,
 // Eingang ist bereits derived_status=bestellt: nicht storniert, noch nicht an SER)
+// Bestellungen nur als PDF (#663) haben noch keine Artikel und gehen nicht mit.
 function istAutoPushKandidat(o) {
+  if (Array.isArray(o.items) && o.items.length === 0) return false;
   return o.done !== true && o.in_ser_fvk === true && !!o.customer_number;
 }
 
