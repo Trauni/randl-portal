@@ -587,8 +587,9 @@ export default function Orders() {
           <Sel k="period" opts={[['today','Heute'],['week','Diese Woche'],['month','Dieser Monat'],['year','Dieses Jahr']]} placeholder="Zeitraum"/>
           <Sel k="derived_status" opts={[['bestellt','Bestellt'],['uebermittelt','SER übermittelt'],['akzeptiert','SER akzeptiert'],['abgelehnt','SER abgelehnt'],['storniert','Storniert']]} placeholder="Status"/>
           <input value={filters.q} onChange={e => applyFilter('q', e.target.value)}
-            placeholder="Kunde / Nr. suchen…"
-            style={{ background:'var(--bg0)', border:'1px solid var(--border)', borderRadius:7, padding:'.3rem .7rem', color:'var(--text1)', fontSize:'.8rem', outline:'none', width:160 }}/>
+            placeholder="Kunde / Bestell-Nr. suchen…"
+            title="Kunde, Kundennummer, E-Mail, Bestellnummer des Kunden oder Bestell-Nr. – die aus dem Shop (Kundenmail) und die aus Portal/SER werden beide gefunden"
+            style={{ background:'var(--bg0)', border:'1px solid var(--border)', borderRadius:7, padding:'.3rem .7rem', color:'var(--text1)', fontSize:'.8rem', outline:'none', width:200 }}/>
           <button onClick={() => load(filters)} style={{ padding:'.4rem .8rem', background:'var(--bg2)', border:'1px solid var(--border)', borderRadius:8, color:'var(--text2)', fontSize:'.8rem', cursor:'pointer' }}>↻</button>
         </div>
       </div>
