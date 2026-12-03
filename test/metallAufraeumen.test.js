@@ -1,5 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('node:path');
 const a = require('../src/services/metallAufraeumen');
 
 // ── Argumente ──
@@ -90,8 +91,8 @@ test('fuehreAus: Reihenfolge in einer Transaktion, Belege ignoriert, Testfirma 2
   assert.deepEqual(db.calls.find(c => c.sql && /DELETE FROM metall_kunde/.test(c.sql)).params, [[2]]);
   assert.ok(sqls.indexOf('COMMIT') > idx('DELETE FROM metall_vorgang_zaehler'));
   assert.equal(erg.zaehler_zurueckgesetzt, true);
-  // nur gueltige Vorgangsnummer als Ordner
-  assert.deepEqual(rm, [['/ablage/V-26-0001', { recursive: true, force: true }]]);
+  // nur gueltige Vorgangsnummer als Ordner; Pfad wie im Code gebildet, damit der Test auch unter Windows stimmt
+  assert.deepEqual(rm, [[path.join(path.resolve('/ablage'), 'V-26-0001'), { recursive: true, force: true }]]);
 });
 
 test('fuehreAus: Zaehler bleibt, wenn noch Vorgaenge da sind; ohne Vorgaenge kein leeres IN ()', async () => {
