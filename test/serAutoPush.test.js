@@ -18,6 +18,9 @@ test('istAutoPushKandidat: nur SER-Kunden mit Nummer, nicht erledigt', () => {
   assert.equal(istAutoPushKandidat({ done: false, in_ser_fvk: true, customer_number: '10001' }), true);
   assert.equal(istAutoPushKandidat({ done: null,  in_ser_fvk: true, customer_number: '10001' }), true);
   assert.equal(istAutoPushKandidat({ done: true,  in_ser_fvk: true, customer_number: '10001' }), false);
+  // Bestellung nur als PDF, Artikel noch nicht erfasst (#663)
+  assert.equal(istAutoPushKandidat({ done: false, in_ser_fvk: true, customer_number: '10001', items: [] }), false);
+  assert.equal(istAutoPushKandidat({ done: false, in_ser_fvk: true, customer_number: '10001', items: [{ quantity: 1 }] }), true);
   assert.equal(istAutoPushKandidat({ done: false, in_ser_fvk: false, customer_number: '10001' }), false);
   assert.equal(istAutoPushKandidat({ done: false, in_ser_fvk: true, customer_number: null }), false);
 });

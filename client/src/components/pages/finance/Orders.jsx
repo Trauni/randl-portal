@@ -31,6 +31,12 @@ function channelLabel(o) {
   if (o.order_channel === 'portal') return `Portal${who}`;
   return 'Shop';
 }
+// #663: Bestellung nur als PDF – noch ohne Artikel; geht erst nach dem Erfassen an SER und Lexware
+function ohneArtikel(order) {
+  let items = order?.items;
+  if (typeof items === 'string') { try { items = JSON.parse(items); } catch { items = []; } }
+  return !(Array.isArray(items) && items.length > 0);
+}
 function OrderStatusBadge({ order }) {
   const cfg = {
     bestellt:     { color:'var(--blue)',  label:'Bestellt' },
@@ -38,9 +44,12 @@ function OrderStatusBadge({ order }) {
     akzeptiert:   { color:'var(--green)', label:'SER akzeptiert' },
     abgelehnt:    { color:'var(--red2)',  label:'SER abgelehnt' },
     storniert:    { color:'var(--text3)', label:'Storniert' },
+    erfassen:     { color:'var(--amber)', label:'PDF – Artikel erfassen' },
   };
   let key = 'bestellt';
   if (order.status === 'cancelled') key = 'storniert';
+  // #663: Bestellung nur als PDF eingegangen, Artikel noch nicht erfasst
+  else if (ohneArtikel(order)) key = 'erfassen';
   else if (order.ser_status === 'ok') key = 'akzeptiert';
   else if (order.ser_status === 'err' || order.ser_status === 'upload_error') key = 'abgelehnt';
   else if (order.ser_status === 'pending') key = 'uebermittelt';
@@ -145,7 +154,8 @@ function ProductSearch({ value, onChange, onSelect }) {
 function EditOrderModal({ order, onClose, onSaved }) {
   const [items, setItems] = useState(() => {
     const it = typeof order.items === 'string' ? JSON.parse(order.items) : order.items;
-    return it || [];
+    // #663: Bestellung nur als PDF – mit einer leeren Zeile starten
+    return (it && it.length) ? it : [{ product_id:'', productName:'', articleNumber:'', quantity:'', unitPriceNet:0, emptyReturn:'' }];
   });
   const [note, setNote] = useState(order.delivery_note || '');
   const [kundenNr, setKundenNr] = useState(order.kunden_bestellnr || ''); // #663
@@ -374,6 +384,7 @@ function OrderDetail({ order: initOrder, onClose, onRefresh, onReorder }) {
             {order.kunden_bestellnr
               ? <>Bestellnummer des Kunden: <strong style={{ color:'var(--text1)', fontFamily:'DM Mono, monospace' }}>{order.kunden_bestellnr}</strong> – muss auf die Rechnung</>
               : 'Der Kunde hat seine Bestellung als PDF angehängt'}
+            {ohneArtikel(order) && <><br/><strong style={{ color:'var(--amber)' }}>Nur als PDF bestellt.</strong> Bitte die Artikel aus dem PDF über „Bearbeiten“ erfassen. Vorher geht die Bestellung nicht an SER und nicht nach Lexware.</>}
           </span>
           {order.hat_bestell_pdf && (
             <a href={'/api/finance/orders/' + order.id + '/bestell-pdf'} target="_blank" rel="noreferrer"
