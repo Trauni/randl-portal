@@ -84,6 +84,26 @@ router.post('/:id/push-lexware', async (req, res) => {
   } catch (err) { res.status(500).json({ error: 'Shop-API nicht erreichbar' }); }
 });
 
+// Bestell-PDF des Kunden (#663): Binaerdatei aus dem Gas-Shop durchreichen
+router.get('/:id/bestell-pdf', async (req, res) => {
+  if (!/^[0-9a-f-]{8,40}$/i.test(req.params.id)) return res.status(404).json({ error: 'Nicht gefunden' });
+  try {
+    const upstream = await shopFetch('/admin/webshop-orders/' + req.params.id + '/bestell-pdf');
+    if (!upstream.ok) {
+      const data = await upstream.json().catch(() => ({}));
+      return res.status(upstream.status).json({ error: data.error || 'Kein Bestell-PDF vorhanden' });
+    }
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', upstream.headers.get('content-disposition') || 'inline; filename="Bestellung.pdf"');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(Buffer.from(await upstream.arrayBuffer()));
+  } catch (err) {
+    console.error('[Finance/Orders] bestell-pdf error:', err);
+    res.status(500).json({ error: 'Shop-API nicht erreichbar' });
+  }
+});
+
 router.patch('/:id/done', async (req, res) => {
   try {
     const upstream = await shopFetch('/admin/webshop-orders/' + req.params.id + '/done', { method: 'PATCH' });
