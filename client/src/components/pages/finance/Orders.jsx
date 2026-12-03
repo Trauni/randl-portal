@@ -148,6 +148,7 @@ function EditOrderModal({ order, onClose, onSaved }) {
     return it || [];
   });
   const [note, setNote] = useState(order.delivery_note || '');
+  const [kundenNr, setKundenNr] = useState(order.kunden_bestellnr || ''); // #663
   const [addrId, setAddrId] = useState(order.delivery_address_id || '');
   const [addresses, setAddresses] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -175,7 +176,7 @@ function EditOrderModal({ order, onClose, onSaved }) {
     try {
       const r = await fetch('/api/finance/orders/' + order.id, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items: cleanItems, delivery_note: note, delivery_address_id: addrId || null })
+        body: JSON.stringify({ items: cleanItems, delivery_note: note, delivery_address_id: addrId || null, kunden_bestellnr: kundenNr.trim() || null })
       });
       const d = await r.json();
       if (d.error) throw new Error(d.error);
@@ -222,6 +223,11 @@ function EditOrderModal({ order, onClose, onSaved }) {
       <div style={{ marginBottom:'1rem' }}>
         <div style={{ fontSize:'.68rem', color:'var(--text3)', marginBottom:'.2rem' }}>Lieferhinweis</div>
         <input value={note} onChange={e => setNote(e.target.value)}
+          style={{ background:'var(--bg0)', border:'1px solid var(--border)', borderRadius:6, padding:'.35rem .6rem', color:'var(--text1)', fontSize:'.82rem', outline:'none', width:'100%' }}/>
+      </div>
+      <div style={{ marginBottom:'1rem' }}>
+        <div style={{ fontSize:'.68rem', color:'var(--text3)', marginBottom:'.2rem' }}>Bestellnummer des Kunden (kommt als Textposition auf den Lexware-Beleg)</div>
+        <input value={kundenNr} maxLength={60} onChange={e => setKundenNr(e.target.value)}
           style={{ background:'var(--bg0)', border:'1px solid var(--border)', borderRadius:6, padding:'.35rem .6rem', color:'var(--text1)', fontSize:'.82rem', outline:'none', width:'100%' }}/>
       </div>
       <div style={{ marginBottom:'1rem' }}>
@@ -362,6 +368,19 @@ function OrderDetail({ order: initOrder, onClose, onRefresh, onReorder }) {
           </div>
         ))}
       </div>
+      {(order.kunden_bestellnr || order.hat_bestell_pdf) && (
+        <div style={{ background:'rgba(232,160,32,.08)', border:'1px solid rgba(232,160,32,.3)', borderRadius:7, padding:'.6rem .8rem', marginBottom:'1rem', fontSize:'.8rem', color:'var(--text2)', display:'flex', justifyContent:'space-between', alignItems:'center', gap:'.75rem', flexWrap:'wrap' }}>
+          <span>
+            {order.kunden_bestellnr
+              ? <>Bestellnummer des Kunden: <strong style={{ color:'var(--text1)', fontFamily:'DM Mono, monospace' }}>{order.kunden_bestellnr}</strong> – muss auf die Rechnung</>
+              : 'Der Kunde hat seine Bestellung als PDF angehängt'}
+          </span>
+          {order.hat_bestell_pdf && (
+            <a href={'/api/finance/orders/' + order.id + '/bestell-pdf'} target="_blank" rel="noreferrer"
+              style={{ padding:'.3rem .7rem', borderRadius:7, fontSize:'.78rem', background:'var(--bg2)', border:'1px solid var(--border)', color:'var(--text1)', textDecoration:'none', whiteSpace:'nowrap' }}>Bestell-PDF öffnen</a>
+          )}
+        </div>
+      )}
       {order.delivery_note && (
         <div style={{ background:'rgba(74,127,212,.08)', border:'1px solid rgba(74,127,212,.2)', borderRadius:7, padding:'.6rem .8rem', marginBottom:'1rem', fontSize:'.8rem', color:'var(--text2)' }}>
           📋 {order.delivery_note}
@@ -593,7 +612,7 @@ export default function Orders() {
                       <td style={{ padding:'.5rem .65rem', fontSize:'.8rem', color:'var(--text2)', whiteSpace:'nowrap' }}>{o.created_at ? new Date(o.created_at).toLocaleDateString('de-DE') : '—'}</td>
                       <td style={{ padding:'.5rem .65rem', fontSize:'.85rem', color:'var(--text1)', fontWeight:500, maxWidth:160, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{o.customer_name || '—'}</td>
                       <td style={{ padding:'.5rem .65rem', fontSize:'.78rem', color:'var(--text2)', whiteSpace:'nowrap' }}>{channelLabel(o)}</td>
-                      <td style={{ padding:'.5rem .65rem', fontSize:'.78rem', color:'var(--text2)' }}>{(o.items||[]).length} Pos.</td>
+                      <td style={{ padding:'.5rem .65rem', fontSize:'.78rem', color:'var(--text2)' }}>{(o.items||[]).length} Pos.{(o.kunden_bestellnr || o.hat_bestell_pdf) && <span title={[o.kunden_bestellnr && 'Bestellnummer des Kunden: ' + o.kunden_bestellnr, o.hat_bestell_pdf && 'Bestell-PDF vorhanden'].filter(Boolean).join(' · ')} style={{ marginLeft:'.4rem', padding:'.05rem .35rem', borderRadius:5, fontSize:'.68rem', border:'1px solid rgba(232,160,32,.4)', color:'var(--amber)', whiteSpace:'nowrap' }}>{o.kunden_bestellnr ? 'Best.-Nr.' : 'PDF'}</span>}</td>
                       <td style={{ padding:'.5rem .65rem', fontFamily:'DM Mono, monospace', fontSize:'.82rem', color:'var(--green)' }}>{net.toFixed(2)} €</td>
                       <td style={{ padding:'.5rem .65rem' }}><OrderStatusBadge order={o}/>
                         {(belegeJe[o.id] || []).map(b => (

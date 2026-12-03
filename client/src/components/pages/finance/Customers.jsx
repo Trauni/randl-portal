@@ -55,6 +55,8 @@ function DupModal({ portalCustomer, matches = [], onLink, onOverwrite, onForce, 
     { label:'Ort',          p: portalCustomer?.billing_city,   l: lexBill.city },
     { label:'E-Mail',       p: portalCustomer?.email,          l: lexEmail },
     { label:'E-Mail Rechn.', p: portalCustomer?.invoice_email, l: lex.emailAddresses?.office?.[0] },
+    { label:'Leitweg-ID', p: portalCustomer?.erechnung_leitweg_id, l: lex.xRechnung?.buyerReference },
+    { label:'Lieferantennr.', p: portalCustomer?.erechnung_lieferantennr, l: lex.xRechnung?.vendorNumberAtCustomer },
     { label:'Telefon',      p: portalCustomer?.phone,          l: lexPhone },
   ].map(r => ({ ...r, p: r.p || '—', l: r.l || '—' }));
   const btnBase = { flex:1, padding:'.6rem .5rem', borderRadius:7, cursor:'pointer', fontSize:'.78rem', fontWeight:500, display:'flex', flexDirection:'column', alignItems:'center', gap:'.18rem', lineHeight:1.3, minWidth:0 };
@@ -176,7 +178,10 @@ function CustomerDetail({ customer: init, onClose, onRefresh }) {
       const r = await fetch('/api/finance/customers/' + customer.id, { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(form) });
       const d = await r.json();
       if (d.error) throw new Error(d.error);
-      setCustomer(d); setEditing(false); setMsg('✓ Gespeichert'); onRefresh();
+      // #657: E-Rechnungs-Angaben gehen erst mit „Lexware aktualisieren“ in den Lexware-Kontakt
+      const erGeaendert = ['erechnung_leitweg_id', 'erechnung_lieferantennr'].some(k => (d[k] || '') !== (customer[k] || ''));
+      setCustomer(d); setEditing(false); onRefresh();
+      setMsg('✓ Gespeichert' + (erGeaendert && d.in_lexware ? ' – E-Rechnungs-Angaben jetzt mit „Lexware aktualisieren“ übertragen' : ''));
     } catch(e) { setMsg('✗ ' + e.message); }
     finally { setBusy(''); }
   };
@@ -345,6 +350,8 @@ function CustomerDetail({ customer: init, onClose, onRefresh }) {
           <Field label="PLZ / Ort">{customer.billing_zip} {customer.billing_city}</Field>
           <Field label="E-Mail">{customer.email}</Field>
           <Field label="E-Mail Rechnungen">{customer.invoice_email}</Field>
+          <Field label="Leitweg-ID (E-Rechnung)">{customer.erechnung_leitweg_id}</Field>
+          <Field label="Lieferantennr. beim Kunden">{customer.erechnung_lieferantennr}</Field>
           <Field label="Telefon">{customer.phone}</Field>
           <Field label="Letzte Bestellung">{customer.datum_letzte_lieferung ? new Date(customer.datum_letzte_lieferung).toLocaleDateString('de-DE') : '—'}</Field>
           <div style={{ display:'flex', gap:'.4rem', alignItems:'center' }}>
@@ -412,7 +419,7 @@ function CustomerDetail({ customer: init, onClose, onRefresh }) {
         <BelegeZu kundenNr={[customer.lexware_customer_number, customer.customer_number]} titel="Lieferscheine und Barverkäufe" />
       </>) : (<>
         <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'.5rem .75rem', marginBottom:'1rem' }}>
-          {[['name','Name'],['name2','Name2'],['name3','Name3'],['company_name','Firma'],['name_empfaenger','Empfänger'],['first_name','Vorname'],['last_name','Nachname'],['billing_street','Straße'],['billing_zip','PLZ'],['billing_city','Ort'],['email','E-Mail'],['invoice_email','E-Mail Rechnungen'],['phone','Telefon'],['mobile','Mobil'],['info_sped','Speditionsinfo']].map(([k,l]) => (
+          {[['name','Name'],['name2','Name2'],['name3','Name3'],['company_name','Firma'],['name_empfaenger','Empfänger'],['first_name','Vorname'],['last_name','Nachname'],['billing_street','Straße'],['billing_zip','PLZ'],['billing_city','Ort'],['email','E-Mail'],['invoice_email','E-Mail Rechnungen'],['phone','Telefon'],['mobile','Mobil'],['erechnung_leitweg_id','Leitweg-ID / Käuferreferenz (E-Rechnung)'],['erechnung_lieferantennr','Unsere Lieferantennr. beim Kunden'],['info_sped','Speditionsinfo']].map(([k,l]) => (
             <div key={k} style={{ gridColumn: k==='info_sped' ? '1/-1' : undefined }}>
               <div style={{ fontSize:'.68rem', color:'var(--text3)', marginBottom:'.2rem' }}>{l}</div>
               <input {...inp(k)}/>
