@@ -137,6 +137,13 @@ function CustomerCard({ entry, onUpdate, onRemove, onSend }) {
   const [editingItems, setEditingItems] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendMsg, setSendMsg] = useState('');
+  const [addresses, setAddresses] = useState([]);
+  useEffect(() => {
+    fetch('/api/finance/customers/' + entry.customer_id + '/delivery-addresses')
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (d) setAddresses(d.deliveryAddresses || []); })
+      .catch(() => {});
+  }, [entry.customer_id]);
   const items = Array.isArray(entry.items) ? entry.items : (typeof entry.items === 'string' ? JSON.parse(entry.items || '[]') : []);
   const isAussetzend = entry.aussetzen_von && entry.aussetzen_bis;
   const totalNet = items.reduce((s,i) => s + (parseFloat(i.unitPriceNet)||0)*(parseInt(i.quantity)||0), 0);
@@ -176,6 +183,16 @@ function CustomerCard({ entry, onUpdate, onRemove, onSend }) {
           {isAussetzend ? '⏸ Aussetzend' : 'Aussetzen'}
         </button>
       </div>
+      {addresses.length > 0 && (
+        <label style={{ display:'flex', alignItems:'center', gap:'.4rem', marginTop:'.4rem', fontSize:'.7rem', color:'var(--text3)', minWidth:0 }}>
+          Lieferadresse
+          <select value={entry.delivery_address_id || ''} onChange={e => onUpdate(entry.customer_id, { delivery_address_id: e.target.value ? Number(e.target.value) : null })}
+            style={{ background:'var(--bg0)', border:'1px solid var(--border)', borderRadius:5, padding:'.2rem .4rem', color:'var(--text1)', fontSize:'.72rem', flex:1, minWidth:0 }}>
+            <option value="">Rechnungsadresse</option>
+            {addresses.map(a => <option key={a.id} value={a.id}>{a.name1}{a.name2 ? ' ' + a.name2 : ''} – {a.strasse}, {a.plz} {a.ort}</option>)}
+          </select>
+        </label>
+      )}
       <div style={{ fontSize:'.72rem', color:'var(--text2)', marginTop:'.35rem' }}>
         Nächster Rhythmus: <strong style={{ color:'var(--text1)' }}>{fmtNext(entry.next)}</strong>
       </div>
