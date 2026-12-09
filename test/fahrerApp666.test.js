@@ -10,7 +10,10 @@ const express = require('express');
 const { erstelleFahrerAppRouter } = require('../src/routes/api/fahrer/app');
 const fahrerApp = require('../src/services/fahrerApp');
 
-const APK = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('rest einer apk')]);
+// Echte Manifeste der Fahrer-App (0.11.0-sammel626 = versionCode 38, 0.11.0 = 39), je allein in einem kleinen ZIP
+const fixture = (name) => fs.readFileSync(path.join(__dirname, 'fixtures', 'apk', name));
+const APK = fixture('fahrer-38.apk');
+const APK39 = fixture('fahrer-39.apk');
 
 let versionen;
 let ordnerPfad;
@@ -46,7 +49,8 @@ before(async () => {
 });
 after(() => server.close());
 
-function formular({ datei = APK, name = 'app-release.apk', versionCode = '38', versionName = '0.11.0', hinweis } = {}) {
+// versionCode/versionName im Formular schickt die Seite nicht mehr; im Test zeigen sie, dass das Portal sie übergeht
+function formular({ datei = APK, name = 'app-release.apk', versionCode, versionName, hinweis } = {}) {
   const fd = new FormData();
   if (versionCode != null) fd.append('versionCode', versionCode);
   if (versionName != null) fd.append('versionName', versionName);
@@ -64,7 +68,7 @@ test('Upload: Datei landet als fahrer-app-<versionCode>.apk, Download liefert si
   const { status, daten } = await hochladen(formular({ hinweis: 'Ladungsgewicht' }));
   assert.equal(status, 201, JSON.stringify(daten));
   assert.equal(daten.versionCode, 38);
-  assert.equal(daten.versionName, '0.11.0');
+  assert.equal(daten.versionName, '0.11.0-sammel626');
   assert.equal(daten.groesse, APK.length);
   assert.equal(daten.hochgeladenVon, 'Klaus Parzinger');
   assert.match(daten.sha256, /^[0-9a-f]{64}$/);
@@ -74,7 +78,7 @@ test('Upload: Datei landet als fahrer-app-<versionCode>.apk, Download liefert si
   const r = await fetch(`${basis}/download`, { headers: { 'x-test-user': 'sepp' } });
   assert.equal(r.status, 200);
   assert.equal(r.headers.get('content-type'), 'application/vnd.android.package-archive');
-  assert.match(r.headers.get('content-disposition'), /randl-fahrer-app-0\.11\.0\.apk/);
+  assert.match(r.headers.get('content-disposition'), /randl-fahrer-app-0\.11\.0-sammel626\.apk/);
   assert.deepEqual(Buffer.from(await r.arrayBuffer()), APK);
 });
 
@@ -92,23 +96,53 @@ test('Upload nur mit Recht, Liste der Versionen nur für Admins', async () => {
   assert.equal((await fetch(`${basis}/38`, { method: 'DELETE', headers: { 'x-test-user': 'sepp' } })).status, 403);
 });
 
-test('Upload prüft Datei, versionCode und versionName; versionCode muss steigen', async () => {
+test('Upload prüft Datei; versionCode muss steigen', async () => {
   assert.equal((await hochladen(formular({ name: 'app.zip' }))).status, 400);
   assert.equal((await hochladen(formular({ datei: Buffer.from('kein zip') }))).status, 400);
   assert.equal((await hochladen(formular({ datei: null }))).status, 400);
-  assert.equal((await hochladen(formular({ versionCode: '3.5' }))).status, 400);
-  assert.equal((await hochladen(formular({ versionCode: '0' }))).status, 400);
-  assert.equal((await hochladen(formular({ versionName: '' }))).status, 400);
-  assert.equal((await hochladen(formular({ versionName: '../x' }))).status, 400);
   assert.equal(versionen.length, 0);
 
   assert.equal((await hochladen(formular())).status, 201);
-  const gleich = await hochladen(formular({ versionName: '0.11.1' }));
+  const gleich = await hochladen(formular());
   assert.equal(gleich.status, 409);
   assert.match(gleich.daten.error, /größer als 38/);
-  assert.equal((await hochladen(formular({ versionCode: '39', versionName: '0.11.1' }))).status, 201);
-  assert.equal((await store.neueste()).versionName, '0.11.1');
+  assert.equal((await hochladen(formular({ datei: APK39 }))).status, 201);
+  assert.equal((await store.neueste()).versionName, '0.11.0');
   assert.deepEqual(fs.readdirSync(path.join(ordnerPfad, '.tmp')), []);
+});
+
+test('versionCode und versionName kommen aus der APK, nicht aus dem Formular (Fehler vom 09.12.2026)', async () => {
+  // Fall vom ersten Upload: APK mit versionCode 37/38, im Formular eine höhere Zahl eingetragen
+  const { status, daten } = await hochladen(formular({ versionCode: '99', versionName: '9.9.9' }));
+  assert.equal(status, 201, JSON.stringify(daten));
+  assert.equal(daten.versionCode, 38);
+  assert.equal(daten.versionName, '0.11.0-sammel626');
+  assert.deepEqual(fs.readdirSync(ordnerPfad).filter((f) => f !== '.tmp'), ['fahrer-app-38.apk']);
+});
+
+test('APK ohne lesbares Manifest oder mit fremdem package wird abgelehnt, nichts bleibt liegen', async () => {
+  const ohne = await hochladen(formular({ datei: fixture('ohne-manifest.apk') }));
+  assert.equal(ohne.status, 400);
+  assert.equal(ohne.daten.code, 'apk_unlesbar');
+  assert.match(ohne.daten.error, /kein AndroidManifest/);
+
+  const kaputt = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('rest einer apk')]);
+  assert.equal((await hochladen(formular({ datei: kaputt }))).daten.code, 'apk_unlesbar');
+
+  const fremd = await hochladen(formular({ datei: fixture('fremd-39.apk') }));
+  assert.equal(fremd.status, 400);
+  assert.equal(fremd.daten.code, 'falsche_app');
+  assert.match(fremd.daten.error, /de\.fremd\.fahrer/);
+
+  assert.equal(versionen.length, 0);
+  assert.deepEqual(fs.readdirSync(ordnerPfad).filter((f) => f !== '.tmp'), []);
+  assert.deepEqual(fs.readdirSync(path.join(ordnerPfad, '.tmp')), []);
+});
+
+test('apkManifest liest package, versionCode und versionName aus dem binären Manifest', async () => {
+  const { leseApk } = require('../src/utils/apkManifest');
+  assert.deepEqual(await leseApk(path.join(__dirname, 'fixtures', 'apk', 'fahrer-39.apk')),
+    { package: 'de.randl.fahrer', versionCode: 39, versionName: '0.11.0' });
 });
 
 test('Entfernen löscht Zeile und Datei; ohne Version liefert Download 404', async () => {
@@ -124,9 +158,9 @@ test('Entfernen löscht Zeile und Datei; ohne Version liefert Download 404', asy
 test('Feld app für /heute: neueste Version, url unter https://randlweb.de/, sonst null', async () => {
   assert.equal(await fahrerApp.fuerHeute(store), null);
   await hochladen(formular());
-  await hochladen(formular({ versionCode: '40', versionName: '0.12.0' }));
+  await hochladen(formular({ datei: APK39 }));
   const app = await fahrerApp.fuerHeute(store);
-  assert.deepEqual(app, { versionCode: 40, versionName: '0.12.0', url: 'https://randlweb.de/fahrer-app' });
+  assert.deepEqual(app, { versionCode: 39, versionName: '0.11.0', url: 'https://randlweb.de/fahrer-app' });
   assert.ok(app.url.startsWith('https://randlweb.de/'), 'die App öffnet nichts anderes');
 });
 
