@@ -21,6 +21,7 @@ import EinkaufspreiseWeiter from './components/pages/finance/EinkaufspreiseWeite
 import ArtikelListe from './components/pages/finance/ArtikelListe';
 import ArtikelDetail from './components/pages/finance/ArtikelDetail';
 import Einstellungen from './components/pages/finance/Einstellungen';
+import FahrerApp from './components/pages/FahrerApp';
 import Belege from './components/pages/finance/Belege';
 import Disposition from './components/pages/finance/Disposition';
 import { CmsPage, CmsEditorPage } from './components/pages/content/CmsEditor'
@@ -44,7 +45,9 @@ function AuthGuard({ children }) {
     )
   }
   if (!user) {
-    window.location.href = '/auth/login'
+    // Nach dem Login zurück auf die aufgerufene Seite (z. B. /fahrer-app aus dem Update-Hinweis der App, #666)
+    const ziel = window.location.pathname + window.location.search
+    window.location.href = ziel && ziel !== '/' ? '/auth/login?redirect=' + encodeURIComponent(ziel) : '/auth/login'
     return null
   }
   return children
@@ -74,6 +77,7 @@ function AppRoutes() {
           hasArea('metallarbeiten.vorgaenge') ? <MetallZuordnen /> : <Navigate to="/dashboard" replace />
         } />
         <Route path="profil" element={<Profile />} />
+        <Route path="fahrer-app" element={<FahrerApp />} />
         {/* HR-Sektion */}
         <Route path="hr/urlaubskalender" element={
           hasArea('hr.urlaubskalender') ? <VacationCalendar /> : <Navigate to="/dashboard" replace />

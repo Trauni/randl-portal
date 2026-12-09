@@ -17,6 +17,7 @@ export const FELD = {
   bezadr: ['bezadr', 'ADR-Benennung', 'text', 'für das Beförderungspapier, z. B. ARGON, VERDICHTET, 2.2, ( E ), Bef.kat.3'],
   ggvs_faktor: ['ggvs_faktor', 'Beförderungskategorie', 'select:50,3,1', 'ADR 1.1.3.6: Faktor 50 = Kat. 1, 3 = Kat. 2, 1 = Kat. 3 (daraus die Punkte der Ladeliste)'],
   fuellgewicht_kg: ['fuellgewicht_kg', 'Gewicht (kg)', 'text', 'kg je Gebinde'],
+  leergewicht_kg: ['leergewicht_kg', 'Leergewicht (kg)', 'text', 'Tara der leeren Flasche, für Netto/Tara/Brutto in der Fahrer-App (#572)'],
   fuellmenge: ['fuellmenge', 'Füllmenge', 'text', 'Zahl, Einheit im nächsten Feld'],
   fuellmenge_einheit: ['fuellmenge_einheit', 'Einheit', 'select:kg,l', 'kg bei Brenngas/CO², Liter bei Technikgasen'],
   preis_netto_cent: ['preis_netto_cent', 'Netto-Preis (Cent)', 'text', 'z. B. 2926 für 29,26 €'],
@@ -28,7 +29,7 @@ export const FELD = {
 // Felder der Mehrfachbearbeitung (wie auf der Artikelstamm-Seite, dazu Gasart und Preisgruppe)
 export const EDIT_FELDER = [
   FELD.typ, FELD.un_nr, FELD.gefahrklasse, FELD.ggvs_faktor, FELD.preis_netto_cent, FELD.mwst_satz, FELD.fuellgewicht_kg,
-  FELD.fuellmenge, FELD.fuellmenge_einheit, FELD.bezadr, FELD.pfand_artikel_nr, FELD.kaufflasche_artikel_nr,
+  FELD.leergewicht_kg, FELD.fuellmenge, FELD.fuellmenge_einheit, FELD.bezadr, FELD.pfand_artikel_nr, FELD.kaufflasche_artikel_nr,
   FELD.gasart, FELD.ek_gruppe, FELD.shop_sichtbar, FELD.aktiv,
 ];
 

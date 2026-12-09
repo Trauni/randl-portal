@@ -116,6 +116,8 @@ let basis;
 // Kundenstamm mit Stand für Fahrer-Tablet und Notfall-Handy (#612); je Test austauschbar.
 const STAMM_STAND = '2026-11-13T04:00:00.000Z';
 let stammMitStand;
+// Neueste Fahrer-App (#666); je Test austauschbar.
+let neuesteApp;
 const angemeldet = new Map([['sepp', SEPP], ['sepp-handy', SEPP_HANDY], ['anna', ANNA], ['lager', LAGER], ['lager2', LAGER2]]);
 
 // Frische Daten je Test; der Router sieht über den Proxy immer den aktuellen Speicher.
@@ -124,6 +126,7 @@ beforeEach(() => {
   store = ramSpeicher();
   befuelle(store);
   stammMitStand = async () => ({ stand: STAMM_STAND, kunden: KUNDENSTAMM });
+  neuesteApp = async () => null;
 });
 
 before(async () => {
@@ -139,6 +142,7 @@ before(async () => {
   app.use('/api/fahrer', erstelleTourRouter({
     store: proxyStore, requireFahrer, holeKundenstamm: async () => KUNDENSTAMM,
     holeKundenstammMitStand: () => stammMitStand(), kundenstammFristMs: 50, uhr: () => uhrMs,
+    holeNeuesteApp: () => neuesteApp(),
   }));
   await new Promise((r) => { server = app.listen(0, '127.0.0.1', r); });
   basis = `http://127.0.0.1:${server.address().port}/api/fahrer`;
@@ -187,6 +191,7 @@ test('heute: nur freigegebene/laufende Touren des Fahrers von heute, mit Stopps,
     id: '7801200', bezeichnung: 'Propan 11 kg', typ: 'F', aktiv: true, gasart: 'Propan', kategorie: 'propan', faktor: 11,
     druckText: 'UN 1965 · Klasse 2.1', unNr: '1965', gefahrklasse: '2.1', ggvsFaktor: 3, befoerderungskategorie: 2,
     adrBezeichnung: null, fuellgewichtKg: null, fuellmenge: null, fuellmengeEinheit: null, inhaltL: null, preisNettoCent: 2926, mwstSatz: 19, pfandArtikelId: '2801200', kaufflascheArtikelId: null,
+    leergewichtKg: null,
   });
   assert.equal(daten.artikel[1].faktor, null);
   assert.equal(daten.artikel[1].druckText, ''); // kein Gefahrgut-Eintrag → kein Druckzeilen-Text
@@ -560,6 +565,71 @@ test('heute: inaktive Artikel kommen nur mit, wenn eine Tourposition sie noch br
   assert.ok(ids.includes('ALT1'));
   assert.ok(!ids.includes('ALT2'));
   assert.equal(daten.artikel.find((a) => a.id === 'ALT1').aktiv, false);
+});
+
+// ── Artikelstamm nur bei Änderung (#626), Leergewicht (#572), App-Version (#666) ──────────────────────────
+test('heute (#626): gleicher artikelStand → Feld artikel fehlt, Stand kommt trotzdem; anderer Stand → ganze Liste', async () => {
+  const erst = (await rufe('/heute')).daten;
+  assert.match(erst.artikelStand, /^a1-[0-9a-f]{24}$/);
+  assert.equal(erst.artikel.length, 2);
+
+  const gleich = (await rufe(`/heute?artikelStand=${encodeURIComponent(erst.artikelStand)}`)).daten;
+  assert.equal(gleich.artikelStand, erst.artikelStand);
+  assert.ok(!('artikel' in gleich), 'Feld fehlt ganz (eine leere Liste würde den Stamm auf dem Gerät leeren)');
+  assert.equal(gleich.touren.length, 1, 'der Rest der Antwort bleibt');
+
+  const alt = (await rufe('/heute?artikelStand=a1-veraltet')).daten;
+  assert.equal(alt.artikel.length, 2);
+  assert.equal(alt.artikelStand, erst.artikelStand);
+});
+
+test('heute (#626): Stand ändert sich, wenn ein Artikel inaktiv wird, gelöscht wird oder ein Feld sich ändert', async () => {
+  const stand = async () => (await rufe('/heute')).daten.artikelStand;
+  store.artikelListe.push({ artikel_nr: 'T010', bezeichnung: 'Argon 10 l', aktiv: 1 });
+  const s0 = await stand();
+
+  store.artikelListe.find((a) => a.artikel_nr === 'T010').preis_netto_cent = 4500;
+  const s1 = await stand();
+  assert.notEqual(s1, s0, 'Preisänderung');
+
+  store.artikelListe.find((a) => a.artikel_nr === 'T010').aktiv = 0;
+  const s2 = await stand();
+  assert.notEqual(s2, s1, 'inaktiv gesetzt: fällt aus der Liste, ohne dass sich ein geaendert_am der übrigen ändert');
+
+  store.artikelListe = store.artikelListe.filter((a) => a.artikel_nr !== 'T010');
+  assert.equal(await stand(), s2, 'gleiche Liste, gleicher Stand');
+  store.artikelListe = store.artikelListe.filter((a) => a.artikel_nr !== 'T002');
+  assert.notEqual(await stand(), s2, 'gelöscht');
+});
+
+test('heute (#626): Lager-Gerät lässt artikel bei gleichem Stand genauso weg', async () => {
+  const erst = (await rufe('/heute', { fahrer: 'lager' })).daten;
+  assert.ok(erst.artikel.length > 0);
+  const gleich = (await rufe(`/heute?artikelStand=${encodeURIComponent(erst.artikelStand)}`, { fahrer: 'lager' })).daten;
+  assert.equal(gleich.artikelStand, erst.artikelStand);
+  assert.ok(!('artikel' in gleich));
+  assert.equal(gleich.kunden.length, 2);
+});
+
+test('heute (#572): leergewichtKg als Zahl oder null, eine Änderung ändert artikelStand', async () => {
+  const vorher = (await rufe('/heute')).daten;
+  assert.equal(vorher.artikel.find((a) => a.id === '7801200').leergewichtKg, null);
+  store.artikelListe.find((a) => a.artikel_nr === '7801200').leergewicht_kg = '12.50';
+  const nachher = (await rufe(`/heute?artikelStand=${encodeURIComponent(vorher.artikelStand)}`)).daten;
+  assert.notEqual(nachher.artikelStand, vorher.artikelStand);
+  assert.equal(nachher.artikel.find((a) => a.id === '7801200').leergewichtKg, 12.5);
+});
+
+test('heute (#666): Feld app mit der neuesten Version, sonst null; ein Lesefehler lässt den Abruf nicht scheitern', async () => {
+  assert.equal((await rufe('/heute')).daten.app, null);
+  const app = { versionCode: 38, versionName: '0.11.0', url: 'https://randlweb.de/fahrer-app' };
+  neuesteApp = async () => app;
+  assert.deepEqual((await rufe('/heute')).daten.app, app);
+  assert.deepEqual((await rufe('/heute', { fahrer: 'lager' })).daten.app, app, 'Lager-Gerät genauso');
+  neuesteApp = async () => { throw new Error('DB weg'); };
+  const { status, daten } = await rufe('/heute');
+  assert.equal(status, 200);
+  assert.equal(daten.app, null);
 });
 
 // ── Lagerverkauf (#516) ──────────────────────────────────────────────────────

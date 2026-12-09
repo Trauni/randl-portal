@@ -196,6 +196,7 @@ export default function Sidebar({ user }) {
           <NavItem to="/profil" icon="profile"  label="Profil & Daten" collapsed={collapsed}/>
           <NavItem to="/urlaub" icon="vacation" label="Mein Urlaub"    collapsed={collapsed}/>
           <NavItem to="/zeit"   icon="clock"    label="Meine Zeiterfassung" collapsed={collapsed}/>
+          <NavItem to="/fahrer-app" icon="products" label="Fahrer-App" collapsed={collapsed}/>
         </NavSection>
 
         {showArtikel && (

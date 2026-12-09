@@ -8,6 +8,9 @@
  *                                 adresse, barzahler, aktiv }] }. Mit ?kundenstammStand=<Stand des Geräts> fehlt das Feld, wenn sich
  *                                 nichts geändert hat. Es fehlt auch, wenn der Shop nicht (rechtzeitig) antwortet: Die Touren hängen
  *                                 nie am Kundenstamm, das Gerät behält seinen alten.
+ *                                 Artikelstamm (#626): artikelStand geht immer mit. Mit ?artikelStand=<Stand des Geräts> fehlt das
+ *                                 Feld artikel, wenn sich nichts geändert hat (gilt auch für Lager-Geräte). Je Artikel leergewichtKg (#572).
+ *                                 app (#666): { versionCode, versionName, url } der neuesten hochgeladenen Fahrer-App, sonst null.
  *   POST /api/fahrer/ereignisse   Bearer, { ereignisse: [...] } → { ergebnisse: [{ id, status, code?, meldung?, markierung? }], lsStand }
  *
  * Ereignisse kommen so, wie die App sie in die Outbox schreibt (fahrer-app/www/speicher.js):
@@ -29,6 +32,7 @@
  * Zuladen (#616): tour.zugeladen { tour_id, zugeladen_am, adr_punkte, positionen: [{ artikelId, bezeichnung, zugeladen, leergutAb }] }
  * wird nur im Original gespeichert, Tour und Stopps bleiben unverändert. Ausgewertet wird es später (#572).
  */
+const crypto = require('crypto');
 const express = require('express');
 const { FahrerFehler } = require('../../../services/fahrerKrypto');
 const { sicher } = require('./index');
@@ -89,9 +93,11 @@ function markierungFuer(tour, geraetId) {
  * @param {() => Promise<{ stand: string|null, kunden: object[] }>} [deps.holeKundenstammMitStand]
  *        Fahrer-Tablet und Notfall-Handy (#612): derselbe Stamm mit Stand. Fehlt die Funktion, bekommen sie keinen.
  * @param {number} [deps.kundenstammFristMs]  wie lange /heute auf den Stamm wartet
+ * @param {() => Promise<{ versionCode: number, versionName: string, url: string }|null>} [deps.holeNeuesteApp]
+ *        neueste hochgeladene Fahrer-App (#666). Fehlt die Funktion, ist das Feld app immer null.
  * @param {() => number} [deps.uhr]    Millisekunden, für Tests
  */
-function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () => [], holeKundenstammMitStand = null, kundenstammFristMs = KUNDENSTAMM_FRIST_MS, uhr = Date.now }) {
+function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () => [], holeKundenstammMitStand = null, kundenstammFristMs = KUNDENSTAMM_FRIST_MS, holeNeuesteApp = null, uhr = Date.now }) {
   // ── Fachregeln je Ereignis: liefern { aenderungen, markierung, tourId, stoppId } oder werfen Abgelehnt ──
 
   async function tourDesFahrers(roh, fahrer) {
@@ -294,7 +300,7 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
    * (#612) und die Sonder-PIN fürs Storno nur als Hash. Ist der Shop nicht erreichbar, schlägt der Abruf fehl:
    * Die App behält dann ihren alten Stand, statt mit leerer Kundenliste weiterzumachen.
    */
-  async function heuteLager(fahrer, jetztMs, datum) {
+  async function heuteLager(fahrer, jetztMs, datum, standDesGeraets) {
     const [artikel, staende, kundenRoh, pin] = await Promise.all([
       store.artikel([]), store.staende(fahrer.geraetId), holeKundenstamm(), store.einstellung('storno_pin'),
     ]);
@@ -304,10 +310,10 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
       geraet: { kennung: fahrer.kennung, lsStand: staende.lsStand, bvStand: staende.bvStand },
       touren: [],
       kunden: kundenRoh.map((k) => ({ id: String(k.id), name: k.name, adresse: k.adresse || null, hinweise: null })),
-      artikelStand: artikelStand(artikel),
-      artikel: artikel.map(artikelFuerApp),
+      ...artikelFelder(artikel, standDesGeraets),
       andereGeraete: [],
       stornoPin: pinFuerApp(pin),
+      app: await neuesteApp(),
     };
   }
 
@@ -325,6 +331,20 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
     } catch (err) {
       console.error(`[Fahrer] ${fahrer.kennung}: Kundenstamm nicht geliefert (${err.message})`);
       return undefined;
+    }
+  }
+
+  /**
+   * Neueste Fahrer-App zum Herunterladen (#666): { versionCode, versionName, url } oder null. Ein Fehler beim Lesen
+   * lässt den Abruf nicht scheitern, dann eben null (die App zeigt keinen Hinweis).
+   */
+  async function neuesteApp() {
+    if (!holeNeuesteApp) return null;
+    try {
+      return (await holeNeuesteApp()) || null;
+    } catch (err) {
+      console.error(`[Fahrer] neueste App nicht gelesen (${err.message})`);
+      return null;
     }
   }
 
@@ -356,7 +376,8 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
   router.get('/heute', requireFahrer, sicher(async (req, res) => {
     const jetztMs = uhr();
     const datum = tagInBerlin(jetztMs);
-    if (req.fahrer.rolle === 'lager') return res.json(await heuteLager(req.fahrer, jetztMs, datum));
+    const artikelStandDesGeraets = typeof req.query.artikelStand === 'string' ? req.query.artikelStand : null;
+    if (req.fahrer.rolle === 'lager') return res.json(await heuteLager(req.fahrer, jetztMs, datum, artikelStandDesGeraets));
     const alle = await store.ladbareTouren(req.fahrer.mitarbeiterId, datum);
     // Läuft eine Tour schon auf einem anderen Gerät, lädt dieses Gerät sie nicht (Übernahme kommt mit #544).
     const touren = alle.filter((t) => !t.geraet_id || t.geraet_id === req.fahrer.geraetId);
@@ -365,10 +386,11 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
     const stopps = await store.stoppsZuTouren(touren.map((t) => t.id));
     const positionen = await store.positionenZuStopps(stopps.map((s) => s.id));
     const standDesGeraets = typeof req.query.kundenstammStand === 'string' ? req.query.kundenstammStand : null;
-    const [artikel, lsStand, kundenstamm] = await Promise.all([
+    const [artikel, lsStand, kundenstamm, app] = await Promise.all([
       store.artikel(positionen.map((p) => p.artikel_nr)),
       store.lsStand(req.fahrer.geraetId),
       kundenstammFuerGeraet(req.fahrer, standDesGeraets),
+      neuesteApp(),
     ]);
 
     const kunden = new Map();
@@ -392,9 +414,9 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
       })),
       kunden: [...kunden.values()],
       kundenstamm, // undefined fällt aus dem JSON: Das Gerät behält dann seinen Stamm (#612)
-      artikelStand: artikelStand(artikel),
-      artikel: artikel.map(artikelFuerApp),
+      ...artikelFelder(artikel, artikelStandDesGeraets),
       andereGeraete: andere.map((t) => ({ tourId: id(t.id), name: t.bezeichnung, kennung: t.geraet_kennung || null })),
+      app,
     });
   }));
 
@@ -433,13 +455,30 @@ function artikelFuerApp(a) {
     inhaltL: a.fuellmenge_einheit === 'l' ? zahl(a.fuellmenge) : null,
     preisNettoCent: zahl(a.preis_netto_cent), mwstSatz: zahl(a.mwst_satz), pfandArtikelId: a.pfand_artikel_nr || null,
     kaufflascheArtikelId: a.kaufflasche_artikel_nr || null,
+    leergewichtKg: zahl(a.leergewicht_kg),
   };
 }
 
-/** Jüngste Änderung im Stamm – damit die App später nur bei Änderung neu lädt. */
-function artikelStand(artikel) {
-  const zeiten = artikel.map((a) => a.geaendert_am && new Date(a.geaendert_am).getTime()).filter(Number.isFinite);
-  return zeiten.length ? new Date(Math.max(...zeiten)).toISOString() : null;
+/**
+ * Stand des Artikelstamms (#626): Prüfsumme über die Liste, so wie sie ans Gerät geht. Sie ändert sich mit jedem
+ * ausgelieferten Feld (auch leergewichtKg, #572) und wenn ein Artikel inaktiv gesetzt oder gelöscht wird und darum
+ * aus der Liste fällt. Ein Zeitstempel (jüngstes geaendert_am) merkt Letzteres nicht.
+ * Für die App ist der Stand nur eine Zeichenkette, sie vergleicht ihn auf Gleichheit.
+ */
+function artikelStand(liste) {
+  if (!liste.length) return null;
+  return 'a1-' + crypto.createHash('sha256').update(JSON.stringify(liste)).digest('hex').slice(0, 24);
 }
 
-module.exports = { erstelleTourRouter, artikelFuerApp, tagInBerlin, pinFuerApp, MAX_EREIGNISSE };
+/**
+ * Felder artikelStand und artikel für /heute (#626). Hat das Gerät schon diesen Stand, fehlt artikel ganz: Das Gerät
+ * behält dann seinen Stamm. Eine leere Liste würde ihn leeren, darum nie [] statt Weglassen. artikelStand geht immer mit.
+ */
+function artikelFelder(zeilen, standDesGeraets) {
+  const liste = zeilen.map(artikelFuerApp);
+  const stand = artikelStand(liste);
+  if (stand && standDesGeraets === stand) return { artikelStand: stand };
+  return { artikelStand: stand, artikel: liste };
+}
+
+module.exports = { erstelleTourRouter, artikelFuerApp, artikelStand, artikelFelder, tagInBerlin, pinFuerApp, MAX_EREIGNISSE };
