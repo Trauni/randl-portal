@@ -23,6 +23,7 @@ export const ALL_AREAS = ['metallarbeiten.kunden', 'metallarbeiten.vorgaenge',
   'zeltplanung',   // neu 14.08.2026 — Zeltplaner
   'zeltverleih.projekte', // neu 05.11.2026 — Zeltprojekte aus Rentman (#461)
   'fahrer.geraete', // neu 12.11.2026 — Geräte der Fahrer-App koppeln und sperren (#541)
+  'fahrer.app', // neu 09.12.2026 — Fahrer-App (APK) im Portal hochladen (#666), nur Geschäftsführung und Backoffice
 ];
 
 export const ROLE_AREAS = {
@@ -33,7 +34,7 @@ export const ROLE_AREAS = {
 
 export const ACCESS_TAGS = {
   geschaeftsfuehrung: { label: 'Geschäftsführung', allow: ALL_AREAS },
-  backoffice:         { label: 'Backoffice',       allow: ['metallarbeiten.kunden', 'metallarbeiten.vorgaenge', 'gashandel', 'gashandel.preise', 'artikel.einkauf', 'artikel.bearbeiten', 'it', 'content', 'hr.zeitauswertung', 'hr.urlaubskalender', 'zeltverleih.projekte', 'fahrer.geraete'] }, // Urlaubskalender inkl. Genehmigen (07.11.2026)
+  backoffice:         { label: 'Backoffice',       allow: ['metallarbeiten.kunden', 'metallarbeiten.vorgaenge', 'gashandel', 'gashandel.preise', 'artikel.einkauf', 'artikel.bearbeiten', 'it', 'content', 'hr.zeitauswertung', 'hr.urlaubskalender', 'zeltverleih.projekte', 'fahrer.geraete', 'fahrer.app'] }, // Urlaubskalender inkl. Genehmigen (07.11.2026)
   gashandel:          { label: 'Gashandel',        allow: ['gashandel', 'gashandel.preise', 'artikel.einkauf', 'artikel.bearbeiten', 'fahrer.geraete'] }, // Preise ändern auch für Gruppe Gashandel (#328)
   metallarbeiten:     { label: 'Maschinenbau',     allow: ['metallarbeiten.kunden', 'metallarbeiten.vorgaenge'] },
   zeltverleih:        { label: 'Zeltverleih',      allow: ['zeltplanung', 'zeltverleih.projekte'] },   // Zeltplaner, Zeltprojekte (#461)

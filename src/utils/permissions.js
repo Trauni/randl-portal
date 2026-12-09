@@ -31,6 +31,7 @@ const ALL_AREAS = [
   'metallarbeiten.kunden', // neu 16.10.2026 — Metallkunden-Merker (#366)
   'metallarbeiten.vorgaenge', // neu 16.10.2026 — Vorgaenge, In Lexware anlegen (#365)
   'fahrer.geraete', // neu 12.11.2026 — Geräte der Fahrer-App koppeln und sperren (#541)
+  'fahrer.app', // neu 09.12.2026 — Fahrer-App (APK) im Portal hochladen (#666), nur Geschäftsführung und Backoffice
 ];
 
 const ROLE_AREAS = {
@@ -41,7 +42,7 @@ const ROLE_AREAS = {
 
 const ACCESS_TAGS = {
   geschaeftsfuehrung: { label: 'Geschäftsführung', allow: ALL_AREAS },
-  backoffice:         { label: 'Backoffice',       allow: ['gashandel', 'gashandel.preise', 'artikel.einkauf', 'artikel.bearbeiten', 'it', 'content', 'hr.zeitauswertung', 'hr.urlaubskalender', 'metallarbeiten.kunden', 'metallarbeiten.vorgaenge', 'zeltverleih.projekte', 'fahrer.geraete'] }, // Urlaubskalender inkl. Genehmigen (07.11.2026)
+  backoffice:         { label: 'Backoffice',       allow: ['gashandel', 'gashandel.preise', 'artikel.einkauf', 'artikel.bearbeiten', 'it', 'content', 'hr.zeitauswertung', 'hr.urlaubskalender', 'metallarbeiten.kunden', 'metallarbeiten.vorgaenge', 'zeltverleih.projekte', 'fahrer.geraete', 'fahrer.app'] }, // Urlaubskalender inkl. Genehmigen (07.11.2026)
   gashandel:          { label: 'Gashandel',        allow: ['gashandel', 'gashandel.preise', 'artikel.einkauf', 'artikel.bearbeiten', 'fahrer.geraete'] }, // Preise ändern auch für Gruppe Gashandel (#328)
   metallarbeiten:     { label: 'Maschinenbau',     allow: ['metallarbeiten.kunden', 'metallarbeiten.vorgaenge'] },
   zeltverleih:        { label: 'Zeltverleih',      allow: ['zeltplanung', 'zeltverleih.projekte'] },   // Zeltplaner, Zeltprojekte (#461)

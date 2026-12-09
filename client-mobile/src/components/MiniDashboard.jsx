@@ -4,6 +4,7 @@ import DashboardHinweise from './DashboardHinweise.jsx'
 import Schnellaktionen from './Schnellaktionen.jsx'
 import Abwesend from './Abwesend.jsx'
 import SerLexwarePanel from './SerLexwarePanel.jsx'
+import FahrerAppKarte from './FahrerAppKarte.jsx'
 import { Gauge, Users, CalendarClock, PackageX, Package, Building2, ShoppingBag, Plane } from 'lucide-react'
 
 // Verifiziert gegen echte Antworten (09.08.2026, Nutzer kparzinger):
@@ -12,7 +13,7 @@ import { Gauge, Users, CalendarClock, PackageX, Package, Building2, ShoppingBag,
 // GET /api/dashboard/bestellungen       -> { bestellungen: [{ id, kunde, angelegt, serStatus, storniert }] }  -- 403 ohne "gashandel"
 //
 // Aufbau von oben nach unten: Stoppuhr, Aufmerksamkeit (ungelesen, offene Freigaben),
-// Schnellaktionen, Abwesenheiten, Gashandel, Zelte, eigene Anträge, Kennzahlen (eingeklappt).
+// Schnellaktionen, Abwesenheiten, Gashandel, Zelte, eigene Anträge, Kennzahlen (eingeklappt), Fahrer-App (#666).
 
 const formatDate = (iso) => (iso ? new Date(iso).toLocaleDateString('de-DE') : '–')
 
@@ -122,6 +123,8 @@ export default function MiniDashboard({ hasArea, onNavigate, ungelesen = 0 }) {
           </div>
         </details>
       )}
+
+      <FahrerAppKarte />
     </section>
   )
 }
