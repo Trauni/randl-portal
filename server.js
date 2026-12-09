@@ -199,11 +199,11 @@ app.use('/api/fahrer', require('cors')({ origin: ['https://localhost', 'capacito
     holeNeuesteApp: () => require('./src/services/fahrerApp').fuerHeute(),
   }));
 app.use('/api/fahrer-ladebasen', requireArea('fahrer.geraete'), require('./src/routes/api/fahrer/ladebasen').erstelleLadebasenRouter({ store: require('./src/services/fahrerLadebasen') }));
-// #666: Fahrer-App herunterladen (alle Mitarbeiter mit Login) und hochladen (Recht fahrer.geraete)
+// #666: Fahrer-App herunterladen (alle Mitarbeiter mit Login) und hochladen (Recht fahrer.app: Geschäftsführung, Backoffice)
 app.use('/api/fahrer-app', requireArea('dashboard'), require('./src/routes/api/fahrer/app').erstelleFahrerAppRouter({
   store: require('./src/services/fahrerApp'),
   ordner: () => require('./src/services/fahrerApp').ordner(),
-  darfHochladen: (req) => require('./src/utils/permissions').hasArea(req.session.user.role, req.session.user.accessTags, 'fahrer.geraete'),
+  darfHochladen: (req) => require('./src/utils/permissions').hasArea(req.session.user.role, req.session.user.accessTags, 'fahrer.app'),
 }));
 // #518: Tourplanung im Büro (Bestellungen kommen aus der Shop-API)
 app.use('/api/fahrer-touren', requireArea('fahrer.geraete'), require('./src/routes/api/fahrer/planung').erstellePlanungRouter({

@@ -142,3 +142,12 @@ test('Ablage liegt außerhalb des Webroots (neben public_html), wenn FAHRER_APP_
     if (alt !== undefined) process.env.FAHRER_APP_DIR = alt;
   }
 });
+
+test('Upload-Recht fahrer.app: nur Geschäftsführung und Backoffice, nicht Gashandel und nicht Mitarbeiter', () => {
+  const { hasArea } = require('../src/utils/permissions');
+  assert.equal(hasArea('mitarbeiter', ['geschaeftsfuehrung'], 'fahrer.app'), true);
+  assert.equal(hasArea('mitarbeiter', ['backoffice'], 'fahrer.app'), true);
+  assert.equal(hasArea('mitarbeiter', ['gashandel'], 'fahrer.app'), false);
+  assert.equal(hasArea('mitarbeiter', [], 'fahrer.app'), false);
+  assert.equal(hasArea('freelancer', [], 'dashboard'), true, 'Download für alle mit Login (Bereich dashboard)');
+});

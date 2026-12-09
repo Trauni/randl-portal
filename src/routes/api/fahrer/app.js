@@ -61,7 +61,7 @@ function erstelleFahrerAppRouter({ store, ordner, darfHochladen }) {
   }).single('datei');
 
   const nurHochladen = (req) => {
-    if (!darfHochladen(req)) throw new FahrerFehler(403, 'keine_berechtigung', 'Hochladen dürfen nur Admins der Fahrer-App');
+    if (!darfHochladen(req)) throw new FahrerFehler(403, 'keine_berechtigung', 'Hochladen dürfen nur Geschäftsführung und Backoffice');
   };
 
   router.get('/', sicher(async (req, res) => {
@@ -82,7 +82,7 @@ function erstelleFahrerAppRouter({ store, ordner, darfHochladen }) {
 
   router.post('/', (req, res, next) => {
     // vor dem Upload prüfen, damit ohne Recht keine Datei auf der Platte landet
-    if (!darfHochladen(req)) return res.status(403).json({ error: 'Hochladen dürfen nur Admins der Fahrer-App', code: 'keine_berechtigung' });
+    if (!darfHochladen(req)) return res.status(403).json({ error: 'Hochladen dürfen nur Geschäftsführung und Backoffice', code: 'keine_berechtigung' });
     upload(req, res, (fehler) => sicher(async () => {
       const tmp = req.file?.path;
       try {

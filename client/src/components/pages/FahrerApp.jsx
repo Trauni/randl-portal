@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Panel } from '../ui';
 
-// #666 Fahrer-App verteilen: neueste Release-APK herunterladen (alle mit Login), hochladen nur mit Recht fahrer.geraete.
+// #666 Fahrer-App verteilen: neueste Release-APK herunterladen (alle mit Login), hochladen nur mit Recht fahrer.app (Geschäftsführung, Backoffice).
 // Die App verlinkt bei „Update verfügbar“ auf diese Seite (https://randlweb.de/fahrer-app).
 
 const datum = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : '–');
