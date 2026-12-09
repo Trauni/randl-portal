@@ -8,7 +8,8 @@ const { gibNichtGelieferteFrei } = require('./fahrerTouren');
 
 const TOUR = `t.id, DATE_FORMAT(t.datum, '%Y-%m-%d') AS datum, t.bezeichnung, t.employee_id, t.fahrzeug, t.ladebasis_id, t.status,
   t.version, t.geraet_id, t.gestartet_am, t.beendet_am, t.beendet_durch, t.buero_check_am, t.buero_check_von, e.full_name AS fahrer_name, l.name AS ladebasis_name,
-  (SELECT COUNT(*) FROM fahrer_stopp s WHERE s.tour_id = t.id) AS stopps`;
+  (SELECT COUNT(*) FROM fahrer_stopp s WHERE s.tour_id = t.id) AS stopps,
+  (SELECT COUNT(*) FROM fahrer_beleg b WHERE b.tour_id = t.id) AS belege`;
 const TOUR_VON = 'fahrer_tour t LEFT JOIN employees e ON e.id = t.employee_id LEFT JOIN fahrer_ladebasis l ON l.id = t.ladebasis_id';
 
 /** Aktive Mitarbeiter für die Fahrer-Auswahl. */
@@ -204,7 +205,7 @@ async function sortiere(tourId, stoppIds) {
  * Statuswechsel durch das Büro. von = erlaubte Ausgangszustände (Rennen mit dem Tablet: WHERE status IN).
  * stornieren gibt die Bestellungen wieder frei; beenden bucht das Büro-Ende.
  */
-async function setzeStatus(tourId, aktion, von, nach, jetzt) {
+async function setzeStatus(tourId, aktion, von, nach, jetzt, protokoll = null) {
   const conn = await getPool().getConnection();
   try {
     await conn.beginTransaction();
@@ -215,6 +216,8 @@ async function setzeStatus(tourId, aktion, von, nach, jetzt) {
     if (!r.affectedRows) { await conn.rollback(); return false; }
     if (nach === 'beendet') await gibNichtGelieferteFrei(conn, tourId);
     if (nach === 'storniert') await conn.execute('UPDATE fahrer_stopp SET bestell_sperre = NULL, status = IF(status = \'offen\', \'storniert\', status) WHERE tour_id = ?', [tourId]);
+    // #625: Protokoll in derselben Transaktion – ein Storno ohne Eintrag gibt es nicht
+    if (protokoll) await schreibeProtokoll(conn, tourId, { aktion, ...protokoll, am: jetzt });
     await conn.commit();
     return true;
   } catch (err) {
@@ -280,12 +283,42 @@ async function loescheVorlage(id) {
   return r.affectedRows > 0;
 }
 
-async function loesche(tourId) {
-  await getPool().execute('DELETE FROM fahrer_tour WHERE id = ?', [tourId]);
+/**
+ * Tour löschen (#625): nur ohne Belege. Die Bedingung steht im DELETE selbst, damit ein Beleg, der zwischen Prüfung und
+ * Löschen eingeht, die Tour nicht verwaist zurücklässt. Liefert false, wenn die Tour (inzwischen) Belege hat.
+ */
+async function loesche(tourId, protokoll = null) {
+  const conn = await getPool().getConnection();
+  try {
+    await conn.beginTransaction();
+    const [r] = await conn.execute(
+      'DELETE FROM fahrer_tour WHERE id = ? AND NOT EXISTS (SELECT 1 FROM fahrer_beleg b WHERE b.tour_id = ?)', [tourId, tourId]);
+    if (!r.affectedRows) { await conn.rollback(); return false; }
+    if (protokoll) await schreibeProtokoll(conn, tourId, { aktion: 'geloescht', ...protokoll });
+    await conn.commit();
+    return true;
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+// ── Vorgangsprotokoll der Tour (#625) ──
+async function schreibeProtokoll(conn, tourId, { aktion, von = null, am, grund = null }) {
+  await conn.execute('INSERT INTO fahrer_tour_protokoll (tour_id, aktion, von, am, grund) VALUES (?, ?, ?, ?, ?)', [tourId, aktion, von, am, grund]);
+}
+async function protokolliere(tourId, eintrag) {
+  await schreibeProtokoll(getPool(), tourId, eintrag);
+}
+async function protokoll(tourId) {
+  const [rows] = await getPool().execute('SELECT id, aktion, von, am, grund FROM fahrer_tour_protokoll WHERE tour_id = ? ORDER BY am, id', [tourId]);
+  return rows;
 }
 
 module.exports = {
-  lexwareBelege,
+  lexwareBelege, protokolliere, protokoll,
   vorlagen, vorlageNachId, speichereVorlage, loescheVorlage,
   fahrer, touren, tourNachId, stopps, legeAn, aendereKopf, belegteBestellungen, unbekannteArtikel, artikelFuerLadeliste, zuladungen, geliefertJeArtikel, setzeBueroCheck, loescheBueroCheck,
   fuegeStoppHinzu, entferneStopp, aendereStopp, sortiere, setzeStatus, loesche,

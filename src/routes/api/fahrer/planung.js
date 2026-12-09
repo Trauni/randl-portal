@@ -14,17 +14,18 @@
  *   POST   /api/fahrer-touren/:id/als-vorlage        { name } – Vorlage aus den Stopps dieser Tour
  *   GET    /api/fahrer-touren/:id                    Tour mit Stopps
  *   PATCH  /api/fahrer-touren/:id                    Kopfdaten (nur Entwurf)
- *   DELETE /api/fahrer-touren/:id                    nur leere oder stornierte Tour
+ *   DELETE /api/fahrer-touren/:id                    nur leere oder stornierte Tour, und nur ohne Belege (#625)
  *   GET    /api/fahrer-touren/:id/ladeliste         Ladeliste: Flaschen, Menge, Punkte nach ADR 1.1.3.6, erwartetes Leergut (#607)
  *   GET    /api/fahrer-touren/:id/zuladungen        Vom Fahrer unterwegs zugeladene Ware (tour.zugeladen, #639)
  *   GET    /api/fahrer-touren/:id/bestand           Fahrzeugbestand: geladen, zugeladen, geliefert, voll und Leergut an Bord, ADR-Punkte (#639)
  *   POST   /api/fahrer-touren/:id/buero-check       Büro-Check an der beendeten Tour: Fahrzeug abgeladen, Tour erledigt (#639)
+ *   GET    /api/fahrer-touren/:id/protokoll         Vorgangsprotokoll der Tour: Büro-Aktionen mit wer, wann, Begründung (#625)
  *   DELETE /api/fahrer-touren/:id/buero-check       Büro-Check zurücknehmen (nicht mehr, sobald ein Beleg in Lexware steht, #644)
  *   POST   /api/fahrer-touren/:id/bestellungen       { bestellIds: [...] } → hängt je Bestellung einen Stopp an (Entwurf)
  *   PUT    /api/fahrer-touren/:id/reihenfolge        { stoppIds: [...] }
  *   PATCH  /api/fahrer-touren/:id/stopps/:stoppId    { lieferzeit?, hinweise?, adresse? }  (adresse: #579, von Hand nachtragen)
  *   DELETE /api/fahrer-touren/:id/stopps/:stoppId    Bestellung wird wieder frei
- *   POST   /api/fahrer-touren/:id/:aktion            aktion = freigeben | zurueck | stornieren | beenden
+ *   POST   /api/fahrer-touren/:id/:aktion            aktion = freigeben | zurueck | stornieren { grund } (Pflicht, #625) | beenden
  *
  * Ladebasis der Tour: PUT /api/fahrer-ladebasen/touren/:tourId (#514).
  */
@@ -38,6 +39,7 @@ const { sicher } = require('./index');
 
 const DATUM = /^\d{4}-\d{2}-\d{2}$/;
 const text = (v, max) => String(v ?? '').trim().slice(0, max);
+const wer = (req) => text(req.session?.user?.fullName || req.session?.user?.username || '', 120) || null;
 const ganzzahl = (v) => (v != null && v !== '' && Number.isInteger(Number(v)) ? Number(v) : null);
 const heute = (jetzt) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date(jetzt));
 const plusTage = (iso, n) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -46,6 +48,7 @@ const tourAnsicht = (t) => ({
   id: t.id, datum: t.datum, bezeichnung: t.bezeichnung, employeeId: t.employee_id, fahrerName: t.fahrer_name || null,
   fahrzeug: t.fahrzeug || null, ladebasisId: t.ladebasis_id ?? null, ladebasisName: t.ladebasis_name || null,
   status: t.status, version: t.version, beendetDurch: t.beendet_durch || null, stopps: Number(t.stopps) || 0,
+  belege: Number(t.belege) || 0, // #625: mit Belegen nur stornieren, nicht löschen
   // #639: Das Büro hat bestätigt, dass das Fahrzeug abgeladen ist. Die Tour gilt damit als erledigt.
   bueroCheck: t.buero_check_am ? { am: new Date(t.buero_check_am).toISOString(), von: t.buero_check_von || null } : null,
 });
@@ -259,6 +262,12 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
     res.json(rechneBestand({ stopps: stoppListe, zugeladen, geliefert, artikel }));
   }));
 
+  router.get('/:id/protokoll', sicher(async (req, res) => {
+    const t = await oder404(req.params.id);
+    const zeilen = store.protokoll ? await store.protokoll(t.id) : [];
+    res.json(zeilen.map((z) => ({ id: z.id, aktion: z.aktion, von: z.von || null, am: new Date(z.am).toISOString(), grund: z.grund || null })));
+  }));
+
   router.post('/:id/buero-check', sicher(async (req, res) => {
     const t = await oder404(req.params.id);
     if (t.status !== 'beendet') throw new FahrerFehler(409, 'status_unpassend', `Tour ist „${t.status}“, der Büro-Check geht erst nach dem Ende der Tour`);
@@ -268,6 +277,7 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
     if (!(await store.setzeBueroCheck(t.id, { von, jetzt: new Date(uhr()) }))) {
       throw new FahrerFehler(409, 'status_unpassend', 'Der Status der Tour hat sich inzwischen geändert');
     }
+    if (store.protokolliere) await store.protokolliere(t.id, { aktion: 'buero_check', von, am: new Date(uhr()) });
     res.json(tourAnsicht(await store.tourNachId(t.id)));
   }));
 
@@ -278,6 +288,7 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
     const inLexware = store.lexwareBelege ? await store.lexwareBelege(t.id) : 0;
     if (inLexware) throw new FahrerFehler(409, 'schon_in_lexware', `${inLexware === 1 ? 'Ein Beleg' : `${inLexware} Belege`} dieser Tour ${inLexware === 1 ? 'steht' : 'stehen'} schon als Lieferschein in Lexware, der Büro-Check bleibt`);
     if (!(await store.loescheBueroCheck(t.id))) throw new FahrerFehler(409, 'nicht_geprueft', 'Für diese Tour gibt es keinen Büro-Check');
+    if (store.protokolliere) await store.protokolliere(t.id, { aktion: 'buero_check_zurueck', von: wer(req), am: new Date(uhr()) });
     res.json(tourAnsicht(await store.tourNachId(t.id)));
   }));
 
@@ -290,8 +301,10 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
 
   router.delete('/:id', sicher(async (req, res) => {
     const t = await oder404(req.params.id);
-    plan.pruefeLoeschbar(t, Number(t.stopps) || 0);
-    await store.loesche(t.id);
+    plan.pruefeLoeschbar(t, Number(t.stopps) || 0, Number(t.belege) || 0);
+    if (!(await store.loesche(t.id, { von: wer(req), am: new Date(uhr()) }))) {
+      throw new FahrerFehler(409, 'tour_hat_belege', 'Zur Tour ist inzwischen ein Beleg eingegangen, sie lässt sich nur stornieren');
+    }
     res.json({ id: t.id });
   }));
 
@@ -355,8 +368,10 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
       const liste = await store.stopps(t.id);
       if (!liste.length) throw new FahrerFehler(422, 'tour_leer', 'Tour ohne Stopps kann nicht freigegeben werden');
     }
+    // #625: Storno nur mit Begründung; jeder Statuswechsel im Büro steht im Protokoll der Tour
+    const grund = nach === 'storniert' ? plan.stornoGrund(req.body?.grund) : null;
     const von = [t.status]; // Rennen mit dem Tablet: nur wechseln, wenn der Status noch so ist
-    if (!(await store.setzeStatus(t.id, req.params.aktion, von, nach, new Date(uhr())))) {
+    if (!(await store.setzeStatus(t.id, req.params.aktion, von, nach, new Date(uhr()), { von: wer(req), grund }))) {
       throw new FahrerFehler(409, 'status_unpassend', 'Der Status der Tour hat sich inzwischen geändert');
     }
     res.json(tourAnsicht(await store.tourNachId(t.id)));
