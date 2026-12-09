@@ -4,10 +4,12 @@
  *   GET /api/fahrer-belege?von&bis&geraet&art&storniert&lager&q   Liste (Tage im Format YYYY-MM-DD, bis einschließlich)
  *   GET /api/fahrer-belege/geraete                                 Geräte für den Filter
  *   GET /api/fahrer-belege/vorgaenge?von&bis&geraet&typ&status     Protokoll aller Ereignisse der Geräte
- *   GET /api/fahrer-belege/zu?kunde=1,2&bestellung=uuid,uuid       Belege zu Kunden/Bestellungen, ohne Zeitraum
+ *   GET /api/fahrer-belege/zu?kunde=1,2&bestellung=uuid,uuid&tour=7   Belege zu Kunden/Bestellungen/Touren, ohne Zeitraum
  *   GET /api/fahrer-belege/pdf?…                                   PDF der gefilterten Liste
  *   GET /api/fahrer-belege/:nummer                                 Beleg mit Positionen, Unterschrift und Verlauf
  *   GET /api/fahrer-belege/:nummer/pdf                             Beleg als PDF
+ *   GET /api/fahrer-belege/:nummer/lexware                         Abgleich, geplante Lexware-Zeilen, Sperren, Status (#644)
+ *   POST /api/fahrer-belege/:nummer/lexware                        Lieferschein-Entwurf in Lexware anlegen, danach Shop-Bestellung fertig
  */
 const express = require('express');
 const { FahrerFehler } = require('../../../services/fahrerKrypto');
@@ -21,9 +23,10 @@ const MAX_TAGE = 93;
  * @param {object} deps
  * @param {object} deps.store   services/fahrerBelege.js
  * @param {() => Promise<object[]>} [deps.holeKundenstamm]  Namen für Kundennummern ohne Stopp (Lager)
+ * @param {object} [deps.lieferschein]  services/fahrerLieferschein.js erstelleLieferscheinDienst(...) (#644)
  * @param {() => number} [deps.uhr]
  */
-function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], uhr = Date.now }) {
+function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], lieferschein = null, uhr = Date.now }) {
   const router = express.Router();
 
   function zeitraum(q) {
@@ -53,6 +56,13 @@ function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], uhr = D
     kunde: b.kunde_name || (b.kunde_nr ? n.get(String(b.kunde_nr)) || null : null), unterzeichner: b.unterzeichner || null,
     zahlart: b.zahlart || null, nettoCent: b.summe_netto_cent ?? null, bruttoCent: b.summe_brutto_cent ?? null,
     markierung: b.markierung || null, storniertAm: b.storniert_am || null, stornoGrund: b.storno_grund || null, stornoVerkaeufer: b.storno_verkaeufer || null,
+    // #644/#519: an Lexware übergeben (Lieferschein-Entwurf), Fehler der letzten Übergabe, Shop-Bestellung fertig
+    lexware: b.lexware_id || b.lexware_fehler ? {
+      id: b.lexware_id || null, am: b.lexware_am || null, von: b.lexware_von || null,
+      fehler: b.lexware_id ? null : b.lexware_fehler || null, fehlerAm: b.lexware_id ? null : b.lexware_fehler_am || null,
+      bestellungFertigAm: b.bestellung_fertig_am || null, bestellungFehler: b.bestellung_fehler || null,
+    } : null,
+    tourAbgeschlossen: b.tour_id ? Boolean(b.buero_check_am) || b.tour_status === 'storniert' : null,
     positionen: b.positionen != null && typeof b.positionen === 'number' ? b.positionen : undefined,
     menge: b.menge != null ? Number(b.menge) : undefined, leergut: b.leergut != null ? Number(b.leergut) : undefined,
   });
@@ -72,9 +82,9 @@ function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], uhr = D
   const liste = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 200);
 
   router.get('/zu', sicher(async (req, res) => {
-    const kundenNr = liste(req.query.kunde), bestellIds = liste(req.query.bestellung);
-    if (!kundenNr.length && !bestellIds.length) throw new FahrerFehler(400, 'filter_fehlt', 'Kunde oder Bestellung angeben');
-    const rows = await store.zuordnung({ kundenNr, bestellIds });
+    const kundenNr = liste(req.query.kunde), bestellIds = liste(req.query.bestellung), tourIds = liste(req.query.tour);
+    if (!kundenNr.length && !bestellIds.length && !tourIds.length) throw new FahrerFehler(400, 'filter_fehlt', 'Kunde, Bestellung oder Tour angeben');
+    const rows = await store.zuordnung({ kundenNr, bestellIds, tourIds });
     const n = await namen(rows);
     res.json({ belege: rows.map((b) => ansicht(b, n)) });
   }));
@@ -140,6 +150,34 @@ function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], uhr = D
       belege: [{ ...b, kundeName: b.kunde_name || n.get(String(b.kunde_nr)) || null }],
       titel: `${b.belegart === 'BV' ? 'Barverkauf' : 'Lieferschein'} ${b.ls_nummer}`, tagesliste: false, datei: `${b.ls_nummer}.pdf`,
     });
+  }));
+
+  // ── Lieferschein in Lexware (#644, #611) ──
+  const nurMitDienst = () => { if (!lieferschein) throw new FahrerFehler(503, 'nicht_eingerichtet', 'Lexware-Lieferschein ist nicht eingerichtet'); };
+
+  router.get('/:nummer/lexware', sicher(async (req, res) => {
+    nurMitDienst();
+    const v = await lieferschein.vorbereiten(String(req.params.nummer));
+    if (!v) throw new FahrerFehler(404, 'nicht_gefunden', 'Beleg nicht gefunden');
+    res.json({
+      moeglich: v.moeglich, status: v.status, abgleich: v.abgleich || [], zeilen: v.zeilen || [], sperren: v.sperren || [],
+      kunde: v.kunde || null, bestellung: v.bestellung ? { id: v.bestellung.id, done: Boolean(v.bestellung.done), kundenBestellnr: v.bestellung.kunden_bestellnr || null } : null,
+      kannErstellen: Boolean(v.moeglich && !v.status.lexwareId && !(v.sperren || []).length),
+    });
+  }));
+
+  router.post('/:nummer/lexware', sicher(async (req, res) => {
+    nurMitDienst();
+    const u = req.session?.user;
+    const von = String(u?.fullName || u?.username || '').slice(0, 120) || null;
+    try {
+      const r = await lieferschein.uebergeben(String(req.params.nummer), von);
+      console.log(`[Lieferschein] ${req.params.nummer} → Lexware ${r.lexwareId} (${von || '?'}), Bestellung: ${r.bestellung}`);
+      res.status(201).json(r);
+    } catch (err) {
+      if (err.status && err.code) throw new FahrerFehler(err.status, err.code, err.message);
+      throw err;
+    }
   }));
 
   return router;

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { Panel, Tag, AdrPlate, GasCylinder } from '../../ui';
+import { BelegeZu } from './BelegPopup';
 
 // #607 Disposition (früher Tourplanung #518): Tour anlegen, offene Bestellungen zuordnen, Stopps sortieren, freigeben.
 // Die Pflege der Tourvorlagen und die Ladebasen liegen seit #608 unter Einstellungen.
@@ -509,6 +510,15 @@ export default function Disposition() {
                 {(tour.status === 'storniert' || !stopps.length) && (
                   <button className="btn btn-secondary" onClick={() => { if (window.confirm('Tour entfernen?')) sicher(async () => { await api(`/api/fahrer-touren/${tour.id}`, 'DELETE'); setTour(null); setLadeliste(null); setZugeladen(null); setBestand(null); await alles(); }); }}>Entfernen</button>)}
               </div>
+              {['unterwegs', 'beendet', 'storniert'].includes(tour.status) && (
+                // #644/#611: Belege der Tour; nach dem Büro-Check je Beleg „Lieferschein in Lexware erstellen“
+                <div style={{ padding: '0 16px 14px' }}>
+                  <BelegeZu tourIds={[tour.id]} titel="Belege der Tour" max={100}
+                    hinweis={tour.bueroCheck || tour.status === 'storniert'
+                      ? 'Beleg anklicken: Abgleich mit der Bestellung und „Lieferschein in Lexware erstellen“ (Entwurf).'
+                      : 'Lieferscheine in Lexware gibt es nach dem Büro-Check (Tour abgeschlossen).'} />
+                </div>
+              )}
             </>
           ) : <div className="ui-panel-body ui-table-sub">Tour links wählen oder oben neu anlegen.</div>}
           <OffeneBestellungen offen={offen} auswahl={auswahl} setAuswahl={setAuswahl} onHinzu={hinzufuegen} aktiv={entwurf} />

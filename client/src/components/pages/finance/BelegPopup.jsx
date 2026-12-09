@@ -4,8 +4,8 @@ import { Tag } from '../../ui';
 // #516 Beleg der Fahrer-App als Popup, dazu eine kurze Belegliste für Kunden- und Bestellansicht.
 // Gemeinsam genutzt von Belege, Kunden und Bestellungen. Recht fahrer.geraete: ohne Recht bleibt die Liste leer.
 
-const api = async (url) => {
-  const r = await fetch(url);
+const api = async (url, method = 'GET') => {
+  const r = await fetch(url, { method });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error(d.error || 'Fehler'); e.status = r.status; throw e; }
   return d;
@@ -41,10 +41,105 @@ export function Abgestellt({ b }) {
   return <Tag tone="warn">abgestellt{b.abstellort ? `: ${b.abstellort}` : ''}</Tag>;
 }
 
-function BelegInhalt({ nummer, onZu }) {
+/** #644/#519: an Lexware übergeben (Lieferschein-Entwurf) oder letzte Übergabe gescheitert. */
+export function LexwareStatus({ b }) {
+  if (b.lexware?.id) return <Tag tone="ok">in Lexware</Tag>;
+  if (b.lexware?.fehler) return <Tag tone="err">Lexware-Fehler</Tag>;
+  return null;
+}
+
+const auffaellig = { background: 'var(--warn-bg)', color: 'var(--warn-fg)', fontWeight: 600 };
+
+/**
+ * #644/#611: Abgleich bestellt ↔ geliefert ↔ Leergut, die geplanten Lexware-Zeilen und der Knopf
+ * „Lieferschein in Lexware erstellen“ (Entwurf). Erst nach dem Abschluss der Tour (Büro-Check).
+ */
+function LexwareLieferschein({ nummer, onGeaendert }) {
+  const [v, setV] = useState(null);
+  const [fehler, setFehler] = useState('');
+  const [laeuft, setLaeuft] = useState(false);
+  const [meldung, setMeldung] = useState(null);
+  const laden = () => api(`/api/fahrer-belege/${encodeURIComponent(nummer)}/lexware`).then(setV).catch((e) => setFehler(e.message));
+  useEffect(() => { setV(null); setFehler(''); setMeldung(null); laden(); }, [nummer]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (fehler) return <div className="alert alert-error">Lexware-Lieferschein: {fehler}</div>;
+  if (!v) return <div style={{ color: 'var(--text3)' }}>Lexware-Abgleich lädt …</div>;
+  if (!v.moeglich) return null;
+
+  const erstellen = async () => {
+    if (!window.confirm('Lieferschein als Entwurf in Lexware anlegen? Danach wird die Shop-Bestellung auf fertig gesetzt.')) return;
+    setLaeuft(true); setMeldung(null);
+    try {
+      const r = await api(`/api/fahrer-belege/${encodeURIComponent(nummer)}/lexware`, 'POST');
+      const best = { fertig: ' Die Shop-Bestellung ist jetzt fertig.', war_fertig: ' Die Shop-Bestellung war schon fertig.', keine: '', fehler: ` ${r.hinweis || ''}` }[r.bestellung] || '';
+      setMeldung({ fehler: r.bestellung === 'fehler', text: `Entwurf in Lexware angelegt. Bitte dort prüfen und abschließen.${best}` });
+    } catch (e) { setMeldung({ fehler: true, text: e.message }); }
+    setLaeuft(false);
+    await laden();
+    onGeaendert?.();
+  };
+
+  const s = v.status || {};
+  const abw = v.abgleich.some((z) => z.abweichungMenge || z.abweichungLeergut || z.nichtBestellt);
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+      <div style={{ fontWeight: 600 }}>Lieferschein in Lexware</div>
+      {v.abgleich.length > 0 && v.abgleich[0].bestellt != null && (
+        <div style={{ overflowX: 'auto' }}>
+          <table className="ui-table">
+            <thead><tr><th>Abgleich</th><th style={{ textAlign: 'right' }}>Bestellt</th><th style={{ textAlign: 'right' }}>Geliefert</th><th style={{ textAlign: 'right' }}>Leergut erwartet</th><th style={{ textAlign: 'right' }}>Leergut zurück</th></tr></thead>
+            <tbody>
+              {v.abgleich.map((z, i) => (
+                <tr key={i}>
+                  <td>{z.bezeichnung}<div className="ui-table-sub">{z.artikelNr}{z.nichtBestellt ? ' · nicht bestellt' : ''}</div></td>
+                  <td style={{ textAlign: 'right' }}>{zahl(z.bestellt)}</td>
+                  <td style={{ textAlign: 'right', ...(z.abweichungMenge ? auffaellig : {}) }}>{zahl(z.geliefert)}</td>
+                  <td style={{ textAlign: 'right' }}>{zahl(z.leergutErwartet)}</td>
+                  <td style={{ textAlign: 'right', ...(z.abweichungLeergut ? auffaellig : {}) }}>{zahl(z.leergut)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="ui-table-sub" style={{ marginTop: 4 }}>{abw ? 'Gelb: weicht von der Bestellung ab. Weniger geliefert als bestellt: der Rest verfällt, die Bestellung gilt trotzdem als erledigt.' : 'Geliefert wie bestellt.'}</div>
+        </div>
+      )}
+      {s.lexwareId ? (
+        <div className="alert alert-info" role="status">
+          ✓ An Lexware übergeben am {zeit(s.am)}{s.von ? ` von ${s.von}` : ''} (Entwurf). Abschließen in Lexware.
+          {s.bestellungFertigAm && <div>Shop-Bestellung auf fertig gesetzt am {zeit(s.bestellungFertigAm)}.</div>}
+          {s.bestellungFehler && <div style={{ color: 'var(--err-fg)' }}>{s.bestellungFehler}</div>}
+        </div>
+      ) : (
+        <>
+          {v.zeilen.length > 0 && (
+            <div>
+              <div className="ui-table-sub" style={{ marginBottom: 4 }}>So geht der Lieferschein an Lexware{v.kunde?.name ? ` (Kunde ${v.kunde.name}${v.kunde.lexwareNr ? `, ${v.kunde.lexwareNr}` : ''})` : ''}:</div>
+              <table className="ui-table">
+                <tbody>
+                  {v.zeilen.map((z, i) => (
+                    <tr key={i}>{z.art === 'text'
+                      ? <td colSpan={3} style={{ fontStyle: 'italic' }}>{z.name}</td>
+                      : <><td>{z.name}</td><td style={{ textAlign: 'right' }}>{zahl(z.menge)} {z.einheit}</td><td style={{ textAlign: 'right' }}>{z.nettoPreis == null ? '' : `${Number(z.nettoPreis).toLocaleString('de-DE', { minimumFractionDigits: 2 })} € netto`}</td></>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {v.sperren.length > 0 && <div className="alert alert-error">{v.sperren.map((x, i) => <div key={i}>{x}</div>)}</div>}
+          {s.fehler && <div className="alert alert-error">Letzter Versuch am {zeit(s.fehlerAm)} gescheitert: {s.fehler}</div>}
+          <div><button className="btn btn-primary" disabled={!v.kannErstellen || laeuft} onClick={erstellen}>{laeuft ? 'Wird angelegt …' : 'Lieferschein in Lexware erstellen'}</button></div>
+        </>
+      )}
+      {meldung && <div className={`alert ${meldung.fehler ? 'alert-error' : 'alert-info'}`} role="status">{meldung.text}</div>}
+    </div>
+  );
+}
+
+function BelegInhalt({ nummer, onZu, onGeaendert }) {
   const [b, setB] = useState(null);
   const [fehler, setFehler] = useState('');
-  useEffect(() => { setB(null); api(`/api/fahrer-belege/${encodeURIComponent(nummer)}`).then(setB).catch((e) => setFehler(e.message)); }, [nummer]);
+  const neu = () => api(`/api/fahrer-belege/${encodeURIComponent(nummer)}`).then(setB).catch((e) => setFehler(e.message));
+  useEffect(() => { setB(null); neu(); }, [nummer]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!b) return <div style={{ color: 'var(--text3)', padding: 8 }}>{fehler || 'Lade …'}</div>;
   const bv = b.belegart === 'BV';
   return (
@@ -53,7 +148,7 @@ function BelegInhalt({ nummer, onZu }) {
         <div style={{ fontWeight: 600, fontSize: 17, color: 'var(--text1)', paddingRight: 40 }}>{bv ? 'Barverkauf' : 'Lieferschein'} {b.nummer}</div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 14, color: 'var(--text2)' }}>
           <span>{zeit(b.erstelltAm)} · Gerät {b.geraet}{b.verkaeufer ? ` · Verkäufer ${b.verkaeufer}` : b.fahrer ? ` · Fahrer ${b.fahrer}` : ''}{b.tour ? ` · Tour ${b.tour.name}` : ''}{b.bestellung ? ` · Bestellung ${b.bestellung.ref || `#${String(b.bestellung.id).slice(-8).toUpperCase()}`}` : ''}</span>
-          {b.storniertAm && <Tag tone="err">storniert</Tag>}<OhneBestellung b={b} /><Abgestellt b={b} /><Markierung b={b} />
+          {b.storniertAm && <Tag tone="err">storniert</Tag>}<OhneBestellung b={b} /><Abgestellt b={b} /><Markierung b={b} /><LexwareStatus b={b} />
           <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
             <a className="btn btn-secondary btn-sm" href={`/api/fahrer-belege/${encodeURIComponent(b.nummer)}/pdf`} target="_blank" rel="noreferrer">PDF</a>
             <button className="btn btn-secondary btn-sm" onClick={onZu}>Schließen</button>
@@ -93,6 +188,7 @@ function BelegInhalt({ nummer, onZu }) {
             <span style={{ fontSize: 14, color: 'var(--text2)' }}>Unterschrift: {b.unterzeichner || '–'}</span>
           </div>
         )}
+        {!bv && !b.storniertAm && <LexwareLieferschein nummer={b.nummer} onGeaendert={() => { neu(); onGeaendert?.(); }} />}
         <div>
           <div style={{ fontWeight: 600, marginBottom: 6 }}>Verlauf</div>
           <table className="ui-table">
@@ -114,7 +210,7 @@ function BelegInhalt({ nummer, onZu }) {
 }
 
 /** Beleg im Popup: bleibt an der Stelle, an der man in der Liste ist. Esc oder Klick daneben schließt. */
-export function BelegPopup({ nummer, onZu }) {
+export function BelegPopup({ nummer, onZu, onGeaendert }) {
   useEffect(() => {
     const taste = (e) => { if (e.key === 'Escape') onZu(); };
     window.addEventListener('keydown', taste);
@@ -126,7 +222,7 @@ export function BelegPopup({ nummer, onZu }) {
       style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.7)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
       <div style={{ position: 'relative', background: 'var(--bg1)', border: '1px solid var(--border)', borderRadius: 10, padding: '1.25rem 1.5rem', width: '100%', maxWidth: 900, maxHeight: '90vh', overflowY: 'auto' }}>
         <button onClick={onZu} aria-label="Schließen" style={{ position: 'absolute', top: 12, right: 12, background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text2)', cursor: 'pointer', padding: '.2rem .55rem', fontSize: '.8rem' }}>✕</button>
-        <BelegInhalt nummer={nummer} onZu={onZu} />
+        <BelegInhalt nummer={nummer} onZu={onZu} onGeaendert={onGeaendert} />
       </div>
     </div>
   );
@@ -136,23 +232,25 @@ export function BelegPopup({ nummer, onZu }) {
  * Kurze Belegliste zu Kunden (kundenNr: Lexware- und SER-Nummer) oder Bestellungen (bestellIds). Klick öffnet das Popup.
  * Ohne Recht fahrer.geraete (403) wird nichts angezeigt.
  */
-export function BelegeZu({ kundenNr = [], bestellIds = [], titel = 'Belege der Fahrer-App', max = 20 }) {
-  const kn = kundenNr.filter(Boolean).join(','), bi = bestellIds.filter(Boolean).join(',');
+export function BelegeZu({ kundenNr = [], bestellIds = [], tourIds = [], titel = 'Belege der Fahrer-App', max = 20, hinweis = null }) {
+  const kn = kundenNr.filter(Boolean).join(','), bi = bestellIds.filter(Boolean).join(','), ti = tourIds.filter(Boolean).join(',');
   const [belege, setBelege] = useState(null);
   const [verboten, setVerboten] = useState(false);
   const [offen, setOffen] = useState(null);
+  const [stand, setStand] = useState(0);
   useEffect(() => {
-    if (!kn && !bi) { setBelege([]); return; }
+    if (!kn && !bi && !ti) { setBelege([]); return; }
     let aktiv = true;
-    const q = new URLSearchParams({ ...(kn ? { kunde: kn } : {}), ...(bi ? { bestellung: bi } : {}) });
+    const q = new URLSearchParams({ ...(kn ? { kunde: kn } : {}), ...(bi ? { bestellung: bi } : {}), ...(ti ? { tour: ti } : {}) });
     api(`/api/fahrer-belege/zu?${q}`).then((d) => aktiv && setBelege(d.belege || []))
       .catch((e) => { if (!aktiv) return; if (e.status === 403 || e.status === 401) setVerboten(true); setBelege([]); });
     return () => { aktiv = false; };
-  }, [kn, bi]);
+  }, [kn, bi, ti, stand]);
   if (verboten) return null;
   return (
     <div style={{ marginTop: '1rem' }}>
       <div style={{ fontSize: '.78rem', fontWeight: 600, color: 'var(--text1)', marginBottom: '.5rem' }}>{titel}{belege ? ` (${belege.length})` : ''}</div>
+      {hinweis && <div className="ui-table-sub" style={{ marginBottom: '.5rem' }}>{hinweis}</div>}
       {!belege ? <div style={{ color: 'var(--text3)', fontSize: '.8rem' }}>Lade …</div>
         : !belege.length ? <div style={{ color: 'var(--text3)', fontSize: '.8rem' }}>Keine Belege.</div> : (
           <div style={{ background: 'var(--bg2)', borderRadius: 8, overflow: 'hidden' }}>
@@ -167,13 +265,14 @@ export function BelegeZu({ kundenNr = [], bestellIds = [], titel = 'Belege der F
                   <span>{zahl(b.menge)} / {zahl(b.leergut)} leer</span>
                   {b.belegart === 'BV' && <span style={{ textDecoration: b.storniertAm ? 'line-through' : undefined }}>{euro(b.bruttoCent)}</span>}
                   {b.storniertAm && <Tag tone="err">storniert</Tag>}
+                  <Abgestellt b={b} /><LexwareStatus b={b} />
                 </div>
               </div>
             ))}
             {belege.length > max && <div style={{ padding: '.4rem .75rem', fontSize: '.75rem', color: 'var(--text3)' }}>… und {belege.length - max} weitere unter Gashandel → Belege</div>}
           </div>
         )}
-      {offen && <BelegPopup nummer={offen} onZu={() => setOffen(null)} />}
+      {offen && <BelegPopup nummer={offen} onZu={() => setOffen(null)} onGeaendert={() => setStand((x) => x + 1)} />}
     </div>
   );
 }

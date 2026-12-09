@@ -19,7 +19,7 @@
  *   GET    /api/fahrer-touren/:id/zuladungen        Vom Fahrer unterwegs zugeladene Ware (tour.zugeladen, #639)
  *   GET    /api/fahrer-touren/:id/bestand           Fahrzeugbestand: geladen, zugeladen, geliefert, voll und Leergut an Bord, ADR-Punkte (#639)
  *   POST   /api/fahrer-touren/:id/buero-check       Büro-Check an der beendeten Tour: Fahrzeug abgeladen, Tour erledigt (#639)
- *   DELETE /api/fahrer-touren/:id/buero-check       Büro-Check zurücknehmen
+ *   DELETE /api/fahrer-touren/:id/buero-check       Büro-Check zurücknehmen (nicht mehr, sobald ein Beleg in Lexware steht, #644)
  *   POST   /api/fahrer-touren/:id/bestellungen       { bestellIds: [...] } → hängt je Bestellung einen Stopp an (Entwurf)
  *   PUT    /api/fahrer-touren/:id/reihenfolge        { stoppIds: [...] }
  *   PATCH  /api/fahrer-touren/:id/stopps/:stoppId    { lieferzeit?, hinweise?, adresse? }  (adresse: #579, von Hand nachtragen)
@@ -273,7 +273,11 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
 
   router.delete('/:id/buero-check', sicher(async (req, res) => {
     const t = await oder404(req.params.id);
-    if (!t.buero_check_am || !(await store.loescheBueroCheck(t.id))) throw new FahrerFehler(409, 'nicht_geprueft', 'Für diese Tour gibt es keinen Büro-Check');
+    if (!t.buero_check_am) throw new FahrerFehler(409, 'nicht_geprueft', 'Für diese Tour gibt es keinen Büro-Check');
+    // #644: Lieferscheine entstehen erst nach dem Abschluss; stehen schon welche in Lexware, bleibt die Tour abgeschlossen
+    const inLexware = store.lexwareBelege ? await store.lexwareBelege(t.id) : 0;
+    if (inLexware) throw new FahrerFehler(409, 'schon_in_lexware', `${inLexware === 1 ? 'Ein Beleg' : `${inLexware} Belege`} dieser Tour ${inLexware === 1 ? 'steht' : 'stehen'} schon als Lieferschein in Lexware, der Büro-Check bleibt`);
+    if (!(await store.loescheBueroCheck(t.id))) throw new FahrerFehler(409, 'nicht_geprueft', 'Für diese Tour gibt es keinen Büro-Check');
     res.json(tourAnsicht(await store.tourNachId(t.id)));
   }));
 

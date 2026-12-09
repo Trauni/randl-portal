@@ -31,6 +31,8 @@ const BELEG_FELDER = `b.ls_nummer, b.belegart, b.geraet_id, g.kennung AS geraet_
   COALESCE(s.kunde_name, b.kunde_name) AS kunde_name, COALESCE(s.kunde_adresse, b.kunde_adresse) AS kunde_adresse,
   b.erstellt_am, b.eingegangen_am, b.unterzeichner, b.verkaeufer, b.zahlart, b.summe_netto_cent, b.summe_brutto_cent,
   b.markierung, b.storniert_am, b.storno_grund, b.storno_verkaeufer,
+  b.lexware_id, b.lexware_am, b.lexware_von, b.lexware_fehler, b.lexware_fehler_am, b.bestellung_fertig_am, b.bestellung_fehler,
+  t.status AS tour_status, t.buero_check_am,
   NULLIF(JSON_UNQUOTE(JSON_EXTRACT(ev0.payload, '$.art')), 'null') AS art,
   NULLIF(JSON_UNQUOTE(JSON_EXTRACT(ev0.payload, '$.abstellort')), 'null') AS abstellort`;
 const BELEG_JOIN = `fahrer_beleg b
@@ -130,14 +132,16 @@ async function lagerTag({ von, bis, stornoSeit }) {
  * kundenNr: Kundennummern (Lexware und SER, der Beleg trägt die Nummer, die beim Stopp stand),
  * bestellIds: webshop_orders.id, verknüpft über den Stopp der Tourplanung (fahrer_stopp.bestell_id).
  */
-async function zuordnung({ kundenNr = [], bestellIds = [], limit = 200 }) {
+async function zuordnung({ kundenNr = [], bestellIds = [], tourIds = [], limit = 200 }) {
   const kn = [...new Set(kundenNr.map((x) => String(x).trim()).filter(Boolean))];
   const bi = [...new Set(bestellIds.map((x) => String(x).trim()).filter(Boolean))];
-  if (!kn.length && !bi.length) return [];
+  const ti = [...new Set(tourIds.map(Number).filter((x) => Number.isInteger(x) && x > 0))];
+  if (!kn.length && !bi.length && !ti.length) return [];
   const oder = [];
   const werte = [];
   if (kn.length) { oder.push('b.kunde_nr IN (?)'); werte.push(kn); }
   if (bi.length) { oder.push('s.bestell_id IN (?)'); werte.push(bi); }
+  if (ti.length) { oder.push('b.tour_id IN (?)'); werte.push(ti); }
   const [rows] = await getPool().query(
     `SELECT ${BELEG_FELDER},
        (SELECT COALESCE(SUM(p.geliefert), 0) FROM fahrer_beleg_position p WHERE p.ls_nummer = b.ls_nummer) AS menge,
@@ -153,4 +157,61 @@ async function geraete() {
   return rows;
 }
 
-module.exports = { berlinTagesbeginn, berlinTag, naechsterTag, liste, detail, positionenZu, vorgaenge, lagerTag, zuordnung, geraete };
+// ── Lieferschein in Lexware (#644, #611) ─────────────────────────────────────────────────────────────────────────
+
+/** Beleg mit allem, was der Lieferschein braucht: Tourstatus, Büro-Check, Lexware-Status, Positionen. */
+async function belegFuerLexware(nummer) {
+  const pool = getPool();
+  const [rows] = await pool.execute(`SELECT ${BELEG_FELDER}, b.lexware_sperre FROM ${BELEG_JOIN} WHERE b.ls_nummer = ?`, [nummer]);
+  if (!rows[0]) return null;
+  const [positionen] = await pool.execute(
+    'SELECT artikel_nr, bezeichnung, soll, geliefert, leergut FROM fahrer_beleg_position WHERE ls_nummer = ? ORDER BY id', [nummer]);
+  return { ...rows[0], positionen };
+}
+
+/** Bestellte Mengen des Stopps (Soll aus der Planung). */
+async function bestelltePositionen(stoppId) {
+  const [rows] = await getPool().execute('SELECT artikel_nr, soll_menge, soll_leergut FROM fahrer_stopp_position WHERE stopp_id = ? ORDER BY id', [stoppId]);
+  return rows;
+}
+
+/** Artikel mit Lexware-ID und Flaschenbezug, dazu die Pfand- und Kaufflaschen-Artikel. { [artikel_nr]: Zeile } */
+async function artikelZu(nummern) {
+  const SPALTEN = 'artikel_nr, bezeichnung, typ, lexware_id, pfand_artikel_nr, kaufflasche_artikel_nr';
+  const karte = {};
+  let offen = [...new Set(nummern.filter(Boolean))];
+  for (let runde = 0; runde < 2 && offen.length; runde++) {
+    const [rows] = await getPool().query(`SELECT ${SPALTEN} FROM gas_artikel WHERE artikel_nr IN (?)`, [offen]);
+    for (const r of rows) karte[r.artikel_nr] = r;
+    offen = [...new Set(rows.flatMap((r) => [r.pfand_artikel_nr, r.kaufflasche_artikel_nr]).filter((n) => n && !karte[n]))];
+  }
+  return karte;
+}
+
+/** Übergabe beginnen: nur, wenn noch kein Lieferschein da ist und keine andere Übergabe läuft (2 Minuten). */
+async function sperreSetzen(nummer, jetzt) {
+  const [r] = await getPool().execute(
+    `UPDATE fahrer_beleg SET lexware_sperre = ?
+      WHERE ls_nummer = ? AND lexware_id IS NULL AND (lexware_sperre IS NULL OR lexware_sperre < DATE_SUB(?, INTERVAL 2 MINUTE))`,
+    [jetzt, nummer, jetzt]);
+  return r.affectedRows > 0;
+}
+async function sperreLoesen(nummer) {
+  await getPool().execute('UPDATE fahrer_beleg SET lexware_sperre = NULL WHERE ls_nummer = ?', [nummer]);
+}
+async function uebergabeSpeichern(nummer, { id, am, von }) {
+  await getPool().execute(
+    'UPDATE fahrer_beleg SET lexware_id = ?, lexware_am = ?, lexware_von = ?, lexware_fehler = NULL, lexware_fehler_am = NULL, lexware_sperre = NULL WHERE ls_nummer = ?',
+    [id, am, von || null, nummer]);
+}
+async function fehlerSpeichern(nummer, text, am) {
+  await getPool().execute('UPDATE fahrer_beleg SET lexware_fehler = ?, lexware_fehler_am = ? WHERE ls_nummer = ?', [text, am, nummer]);
+}
+async function bestellungSpeichern(nummer, { am = null, fehler = null }) {
+  await getPool().execute('UPDATE fahrer_beleg SET bestellung_fertig_am = ?, bestellung_fehler = ? WHERE ls_nummer = ?', [am, fehler, nummer]);
+}
+
+module.exports = {
+  berlinTagesbeginn, berlinTag, naechsterTag, liste, detail, positionenZu, vorgaenge, lagerTag, zuordnung, geraete,
+  belegFuerLexware, bestelltePositionen, artikelZu, sperreSetzen, sperreLoesen, uebergabeSpeichern, fehlerSpeichern, bestellungSpeichern,
+};

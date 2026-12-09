@@ -96,6 +96,11 @@ async function setzeBueroCheck(tourId, { von, jetzt }) {
     [jetzt, von, tourId]);
   return r.affectedRows > 0;
 }
+/** Belege der Tour, die schon als Lieferschein in Lexware stehen (#644): dann bleibt der Büro-Check. */
+async function lexwareBelege(tourId) {
+  const [[r]] = await getPool().execute('SELECT COUNT(*) AS n FROM fahrer_beleg WHERE tour_id = ? AND lexware_id IS NOT NULL', [tourId]);
+  return Number(r.n) || 0;
+}
 async function loescheBueroCheck(tourId) {
   const [r] = await getPool().execute(
     'UPDATE fahrer_tour SET buero_check_am = NULL, buero_check_von = NULL WHERE id = ? AND buero_check_am IS NOT NULL', [tourId]);
@@ -280,6 +285,7 @@ async function loesche(tourId) {
 }
 
 module.exports = {
+  lexwareBelege,
   vorlagen, vorlageNachId, speichereVorlage, loescheVorlage,
   fahrer, touren, tourNachId, stopps, legeAn, aendereKopf, belegteBestellungen, unbekannteArtikel, artikelFuerLadeliste, zuladungen, geliefertJeArtikel, setzeBueroCheck, loescheBueroCheck,
   fuegeStoppHinzu, entferneStopp, aendereStopp, sortiere, setzeStatus, loesche,
