@@ -126,7 +126,7 @@ function verbinde({ stamm, lexware = [], ser = [], lexwareVerfuegbar = true }) {
       gasart: a?.gasart ?? null,
       un_nr: a?.un_nr ?? null, gefahrklasse: a?.gefahrklasse ?? null,
       befoerderungskategorie: a?.befoerderungskategorie ?? null, ggvs_faktor: a?.ggvs_faktor ?? null,
-      bezadr: a?.bezadr ?? null, fuellgewicht_kg: a?.fuellgewicht_kg ?? null,
+      bezadr: a?.bezadr ?? null, fuellgewicht_kg: a?.fuellgewicht_kg ?? null, leergewicht_kg: a?.leergewicht_kg ?? null,
       fuellmenge: a?.fuellmenge ?? null, fuellmenge_einheit: a?.fuellmenge_einheit ?? null,
       mwst_satz: a?.mwst_satz ?? null,
       pfand_artikel_nr: a?.pfand_artikel_nr ?? null, kaufflasche_artikel_nr: a?.kaufflasche_artikel_nr ?? null,

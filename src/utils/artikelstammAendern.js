@@ -32,6 +32,7 @@ const FELDER = {
   gefahrklasse: { parse: v => { const t = String(v).trim(); if (!/^\d(\.\d)?$/.test(t)) throw new Error('Gefahrklasse wie 2.1'); return t; }, nullable: true },
   ggvs_faktor: { parse: zahl(1, 50, true), nullable: true },
   fuellgewicht_kg: { parse: zahl(0, 9999), nullable: true },
+  leergewicht_kg: { parse: zahl(0, 9999), nullable: true }, // Tara der Flasche (#572), SER kennt es nicht
   bezadr: { parse: txt(120), nullable: true },
   fuellmenge: { parse: zahl(0, 99999), nullable: true },
   fuellmenge_einheit: { parse: v => { const t = String(v).trim().toLowerCase(); if (t !== 'kg' && t !== 'l') throw new Error('kg oder l erwartet'); return t; }, nullable: true },

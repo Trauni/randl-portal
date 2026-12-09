@@ -47,6 +47,8 @@ function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], uhr = D
     tour: b.tour_id ? { id: b.tour_id, name: b.tour_name } : null,
     bestellung: b.bestell_id || b.auftrag_ref ? { id: b.bestell_id || null, ref: b.auftrag_ref || null } : null,
     ohneBestellung: Boolean(b.manuell), // #646: vom Fahrer unterwegs angelegt, Kunde aus der Kundensuche der App
+    // #574: Ware abgestellt, der Fahrer hat selbst unterschrieben; abstellort wie in der App erfasst
+    abgestellt: b.art === 'abgestellt', abstellort: b.art === 'abgestellt' ? b.abstellort || null : null,
     kundeNr: b.kunde_nr || null, kundeAdresse: b.kunde_adresse || null,
     kunde: b.kunde_name || (b.kunde_nr ? n.get(String(b.kunde_nr)) || null : null), unterzeichner: b.unterzeichner || null,
     zahlart: b.zahlart || null, nettoCent: b.summe_netto_cent ?? null, bruttoCent: b.summe_brutto_cent ?? null,

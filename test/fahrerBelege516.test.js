@@ -166,6 +166,12 @@ before(async () => {
           tour_id: 1, tour_name: 'Dienstag Obing', manuell: 1, kunde_nr: '10999', kunde_name: 'Hofladen Aigner', kunde_adresse: 'Dorfstr. 3, 83119 Obing',
           positionen: [pos(nr, { preis_netto_cent: null, mwst_satz: null })], ereignisse: [] };
       }
+      // #574: abgestellt, der Fahrer hat unterschrieben (art und abstellort aus dem Original-Ereignis)
+      if (nr === 'LS-T1-0010') {
+        return { ...bv(nr, Date.UTC(2026, 10, 24, 11)), belegart: 'LS', geraet_kennung: 'T1', geraet_rolle: 'tablet', verkaeufer: null, zahlart: null,
+          kunde_nr: '10511', art: 'abgestellt', abstellort: 'Garage links', positionen: [pos(nr)], ereignisse: [] };
+      }
+      if (nr === 'LS-T1-0011') return { ...bv(nr, Date.UTC(2026, 10, 24, 11)), belegart: 'LS', art: 'kunde', abstellort: 'egal', positionen: [pos(nr)], ereignisse: [] };
       return null;
     },
     async lagerTag() { return []; },
@@ -187,6 +193,14 @@ async function rufe(pfad, { methode = 'GET', body } = {}) {
   const typ = r.headers.get('content-type') || '';
   return { status: r.status, typ, daten: typ.includes('json') ? await r.json() : Buffer.from(await r.arrayBuffer()) };
 }
+
+test('Belege-API (#574): abgestellter Beleg mit Abstellort, normaler Beleg ohne Kennzeichen', async () => {
+  const ab = (await rufe('/belege/LS-T1-0010')).daten;
+  assert.deepEqual([ab.abgestellt, ab.abstellort], [true, 'Garage links']);
+  const normal = (await rufe('/belege/LS-T1-0011')).daten;
+  assert.deepEqual([normal.abgestellt, normal.abstellort], [false, null]);
+  assert.equal((await rufe('/belege?von=2026-11-24')).daten.belege[0].abgestellt, false);
+});
 
 test('Belege-API (#646): Beleg ohne Bestellung mit Kunde, Adresse und Kennzeichen; andere Belege ohne', async () => {
   const d = await rufe('/belege/LS-T1-0009');

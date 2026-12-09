@@ -22,7 +22,7 @@
  *   DELETE /api/fahrer-touren/:id/buero-check       Büro-Check zurücknehmen
  *   POST   /api/fahrer-touren/:id/bestellungen       { bestellIds: [...] } → hängt je Bestellung einen Stopp an (Entwurf)
  *   PUT    /api/fahrer-touren/:id/reihenfolge        { stoppIds: [...] }
- *   PATCH  /api/fahrer-touren/:id/stopps/:stoppId    { lieferzeit?, hinweise? }
+ *   PATCH  /api/fahrer-touren/:id/stopps/:stoppId    { lieferzeit?, hinweise?, adresse? }  (adresse: #579, von Hand nachtragen)
  *   DELETE /api/fahrer-touren/:id/stopps/:stoppId    Bestellung wird wieder frei
  *   POST   /api/fahrer-touren/:id/:aktion            aktion = freigeben | zurueck | stornieren | beenden
  *
@@ -49,9 +49,21 @@ const tourAnsicht = (t) => ({
   // #639: Das Büro hat bestätigt, dass das Fahrzeug abgeladen ist. Die Tour gilt damit als erledigt.
   bueroCheck: t.buero_check_am ? { am: new Date(t.buero_check_am).toISOString(), von: t.buero_check_von || null } : null,
 });
+/**
+ * #579: Hinweis für die Disposition, wenn der Fahrer mit der Adresse nicht hinfindet: 'fehlt' oder 'ohne_strasse'
+ * (nur „PLZ Ort“, so bleibt es, wenn der Shop-Kunde keine Straße hat oder beim Anlegen nicht erreichbar war). Sonst null.
+ * Adressen kommen als „Straße, PLZ Ort“ (fahrerPlanung.lieferadresse); ohne Komma fehlt die Straße.
+ */
+function adresseHinweis(adresse) {
+  const a = String(adresse || '').trim();
+  if (!a) return 'fehlt';
+  return a.includes(',') ? null : 'ohne_strasse';
+}
+
 const stoppAnsicht = (s) => ({
   id: s.id, reihenfolge: s.reihenfolge, auftragRef: s.auftrag_ref, bestellId: s.bestell_id || null, kundeNr: s.kunde_nr,
-  kundeName: s.kunde_name, adresse: s.kunde_adresse || null, hinweise: s.hinweise || null, lieferzeit: s.lieferzeit || null,
+  kundeName: s.kunde_name, adresse: s.kunde_adresse || null, adresseHinweis: adresseHinweis(s.kunde_adresse),
+  hinweise: s.hinweise || null, lieferzeit: s.lieferzeit || null,
   status: s.status, positionen: s.positionen,
 });
 
@@ -319,6 +331,8 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
     await store.aendereStopp(t.id, stoppId, {
       lieferzeit: 'lieferzeit' in k ? text(k.lieferzeit, 60) || null : alt.lieferzeit,
       hinweise: 'hinweise' in k ? text(k.hinweise, 500) || null : alt.hinweise,
+      // #579: Adresse von Hand nachtragen, wenn sie aus dem Shop nicht vollständig kam
+      kundeAdresse: 'adresse' in k ? text(k.adresse, 255) || null : alt.kunde_adresse,
     });
     res.json({ ok: true });
   }));

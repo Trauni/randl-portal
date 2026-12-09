@@ -105,17 +105,26 @@ function AusVorlage({ vorlagen, onAngelegt, onFehler, onClose }) {
   );
 }
 
-function Stopp({ s, index, anzahl, gesperrt, namen, onHoch, onRunter, onEntfernen, onSpeichern }) {
+// #579: Der Fahrer braucht Straße und Ort für Navigation und Beleg
+const ADRESSE_HINWEIS = { fehlt: 'Adresse fehlt', ohne_strasse: 'Straße fehlt' };
+
+function Stopp({ s, index, anzahl, gesperrt, namen, onHoch, onRunter, onEntfernen, onSpeichern, ziehen }) {
   const [edit, setEdit] = useState(null);
+  // #576: Im Entwurf per Drag und Drop sortieren (die Pfeile bleiben, z. B. für Tastatur und Touch)
+  const ziehbar = !gesperrt && !edit && !!ziehen;
   return (
-    <li style={{ display: 'grid', gridTemplateColumns: '36px minmax(0, 1fr) auto', gap: 12, alignItems: 'start', padding: '12px 16px', borderTop: '1px solid var(--border)' }}>
+    <li draggable={ziehbar} onDragStart={ziehbar ? (e) => ziehen.start(e, s) : undefined} onDragOver={ziehen ? (e) => ziehen.ueber(e, s) : undefined}
+      onDrop={ziehen ? (e) => ziehen.ablegen(e, s) : undefined} onDragEnd={ziehen ? ziehen.ende : undefined}
+      style={{ display: 'grid', gridTemplateColumns: '36px minmax(0, 1fr) auto', gap: 12, alignItems: 'start', padding: '12px 16px', borderTop: ziehen?.ziel === s.id ? '2px solid var(--r)' : '1px solid var(--border)',
+        cursor: ziehbar ? 'grab' : undefined, opacity: ziehen?.quelle === s.id ? 0.45 : 1 }}>
       <span style={{ fontFamily: 'var(--font-display)', fontSize: 30, lineHeight: 1, color: 'var(--r)', textAlign: 'center' }}>{index + 1}</span>
       <div>
         <b>{s.kundeName}</b> <span className="ui-table-sub">#{s.kundeNr} · {s.auftragRef}</span>
-        <div className="ui-table-sub">{s.adresse || 'Adresse fehlt'}</div>
+        <div className="ui-table-sub">{s.adresse || ''}{s.adresseHinweis && <>{s.adresse ? ' ' : ''}<Tag tone="warn">{ADRESSE_HINWEIS[s.adresseHinweis]}</Tag></>}</div>
         <div style={{ fontSize: 14, marginTop: 2 }}>{s.positionen.map((p) => (p.soll === 0 && p.leergut > 0 ? `nur ${p.leergut} Leergut ${namen[p.artikelNr] || p.artikelNr}` : `${p.soll} ${namen[p.artikelNr] || p.artikelNr}`)).join(', ')}</div>
         {edit ? (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr auto', gap: 8, marginTop: 6 }}>
+            <input className="form-input" placeholder="Straße, PLZ Ort" aria-label="Adresse" value={edit.adresse} onChange={(e) => setEdit((x) => ({ ...x, adresse: e.target.value }))} style={{ gridColumn: '1 / 4' }} />
             <input className="form-input" placeholder="Lieferzeit" aria-label="Lieferzeit" value={edit.lieferzeit} onChange={(e) => setEdit((x) => ({ ...x, lieferzeit: e.target.value }))} />
             <input className="form-input" placeholder="Hinweise" aria-label="Hinweise" value={edit.hinweise} onChange={(e) => setEdit((x) => ({ ...x, hinweise: e.target.value }))} />
             <button className="btn btn-primary btn-sm" onClick={async () => { await onSpeichern(s, edit); setEdit(null); }}>OK</button>
@@ -128,7 +137,7 @@ function Stopp({ s, index, anzahl, gesperrt, namen, onHoch, onRunter, onEntferne
         <div style={{ display: 'flex', gap: 4, alignItems: 'start', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           <button className="btn btn-secondary btn-sm" disabled={index === 0} onClick={() => onHoch(s)} title="nach oben" aria-label="nach oben">↑</button>
           <button className="btn btn-secondary btn-sm" disabled={index === anzahl - 1} onClick={() => onRunter(s)} title="nach unten" aria-label="nach unten">↓</button>
-          <button className="btn btn-secondary btn-sm" onClick={() => setEdit({ lieferzeit: s.lieferzeit || '', hinweise: s.hinweise || '' })}>Ändern</button>
+          <button className="btn btn-secondary btn-sm" onClick={() => setEdit({ adresse: s.adresse || '', lieferzeit: s.lieferzeit || '', hinweise: s.hinweise || '' })}>Ändern</button>
           <button className="btn btn-secondary btn-sm" onClick={() => onEntfernen(s)} title="Bestellung wird wieder frei">Entfernen</button>
         </div>
       )}
@@ -376,6 +385,29 @@ export default function Disposition() {
     setAuswahl([]);
     await alles(tour.id);
   });
+  // #576: Drag und Drop der Stopps im Entwurf, gleiche API wie die Pfeile
+  const [zug, setZug] = useState({ quelle: null, ziel: null });
+  const ziehen = entwurf ? {
+    quelle: zug.quelle, ziel: zug.ziel,
+    start: (e, s) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(s.id)); setZug({ quelle: s.id, ziel: null }); },
+    ueber: (e, s) => { if (zug.quelle == null) return; e.preventDefault(); if (zug.ziel !== s.id) setZug((z) => ({ ...z, ziel: s.id })); },
+    ablegen: (e, s) => {
+      e.preventDefault();
+      const von = zug.quelle;
+      setZug({ quelle: null, ziel: null });
+      if (von == null || von === s.id) return;
+      const ids = stopps.map((x) => x.id).filter((id) => id !== von);
+      ids.splice(ids.indexOf(s.id), 0, von);   // vor dem Stopp einsetzen, auf den gezogen wurde
+      sicher(async () => { await api(`/api/fahrer-touren/${tour.id}/reihenfolge`, 'PUT', { stoppIds: ids }); await alles(tour.id); });
+    },
+    ende: () => setZug({ quelle: null, ziel: null }),
+  } : null;
+  // #575: Ladebasis auch bei freigegebener Tour ändern (eigene API, das Tablet lädt die Tour dann neu)
+  const ladebasisSetzen = (wert) => sicher(async () => {
+    await api(`/api/fahrer-ladebasen/touren/${tour.id}`, 'PUT', { ladebasisId: wert === '' ? null : Number(wert) });
+    await alles(tour.id);
+  });
+  const ohneAdresse = stopps.filter((s) => s.adresseHinweis).length;
   const kopfSpeichern = () => sicher(async () => {
     await api(`/api/fahrer-touren/${tour.id}`, 'PATCH', { employeeId: Number(kopf.employeeId), fahrzeug: kopf.fahrzeug, ladebasisId: kopf.ladebasisId === '' ? null : Number(kopf.ladebasisId) });
     await alles(tour.id);
@@ -432,12 +464,23 @@ export default function Disposition() {
                     {kopfGeaendert && <button className="btn btn-primary" onClick={kopfSpeichern}>Speichern</button>}
                   </div>
                 ) : (
-                  <div className="ui-table-sub">{tour.fahrerName} · {tour.fahrzeug || 'kein Fahrzeug'} · Ladebasis: {tour.ladebasisName || 'keine'}{tour.status === 'freigegeben' && ' · gesperrt'}{tour.bueroCheck && ` · Büro-Check ${uhrzeit(tour.bueroCheck.am)}${tour.bueroCheck.von ? ` von ${tour.bueroCheck.von}` : ''}`}</div>
+                  <div className="ui-table-sub" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                    <span>{tour.fahrerName} · {tour.fahrzeug || 'kein Fahrzeug'} · Ladebasis:</span>
+                    {tour.status === 'freigegeben' ? (
+                      <select className="form-select" aria-label="Ladebasis" style={{ width: 'auto', padding: '3px 6px', fontSize: 13 }} value={tour.ladebasisId ?? ''} onChange={(e) => ladebasisSetzen(e.target.value)}>
+                        <option value="">keine</option>{basen.filter((b) => b.aktiv || b.id === tour.ladebasisId).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                      </select>
+                    ) : <span>{tour.ladebasisName || 'keine'}</span>}
+                    <span>{tour.status === 'freigegeben' && ' · gesperrt'}{tour.bueroCheck && ` · Büro-Check ${uhrzeit(tour.bueroCheck.am)}${tour.bueroCheck.von ? ` von ${tour.bueroCheck.von}` : ''}`}</span>
+                  </div>
+                )}
+                {ohneAdresse > 0 && ['entwurf', 'freigegeben'].includes(tour.status) && (
+                  <div className="alert alert-info" role="status">{ohneAdresse === 1 ? '1 Stopp hat' : `${ohneAdresse} Stopps haben`} keine vollständige Adresse. Der Fahrer sieht sie so auf dem Tablet und dem Beleg.{entwurf ? ' Im Stopp unter „Ändern“ nachtragen.' : ' Zum Nachtragen die Tour zurück in den Entwurf nehmen.'}</div>
                 )}
               </div>
               <ol style={{ listStyle: 'none', margin: 0, padding: 0 }}>
                 {stopps.map((s, i) => (
-                  <Stopp key={s.id} s={s} index={i} anzahl={stopps.length} gesperrt={!entwurf} namen={namen}
+                  <Stopp key={s.id} s={s} index={i} anzahl={stopps.length} gesperrt={!entwurf} namen={namen} ziehen={ziehen}
                     onHoch={(x) => verschiebe(x, -1)} onRunter={(x) => verschiebe(x, 1)}
                     onEntfernen={(x) => sicher(async () => { await api(`/api/fahrer-touren/${tour.id}/stopps/${x.id}`, 'DELETE'); await alles(tour.id); })}
                     onSpeichern={(x, e) => sicher(async () => { await api(`/api/fahrer-touren/${tour.id}/stopps/${x.id}`, 'PATCH', e); await ladeTour(tour.id); })} />

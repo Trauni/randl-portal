@@ -8,7 +8,8 @@
  *  - Es zählt die Füllmenge aus dem Stamm (bei verdichteten Gasen ist das nach ADR der Fassungsraum in Litern).
  *  - Leergut, das zurückkommt, ist in der Rechnung nicht enthalten.
  *  - Erwartetes Leergut (#614): bestellte Menge der Position (leergut), sonst Tausch 1:1 zur Vollmenge.
- *    Nur bei Füllungen mit Pfandflasche; wird eine Kaufflasche mitverkauft, kommt nichts zurück.
+ *    Füllung gegen Füllung (#645, Entscheidung 26.11.2026): auch bei Füllungen mit Kaufflasche, wie im Shop und in
+ *    sollLeergut. Gezählt wird beim Pfandartikel, ohne Pfandartikel bei der Füllung selbst.
  *  - Positionen ohne Faktor oder Füllmenge zählen 0 Punkte und werden als "unvollständig" gemeldet; die Summe ist dann nur eine Untergrenze.
  */
 
@@ -37,16 +38,19 @@ function adrLuecken(artikelNummern, artikel) {
  *   leergut: bestelltes Leergut, null/fehlt = unbekannt (dann wie soll)
  * artikel: { [artikelNr]: Zeile aus gas_artikel (inkl. Pfandartikel für die Bezeichnung) }
  */
-/** Leergut kommt zurück, wenn die Füllung an einer Pfandflasche hängt und keine Kaufflasche mitverkauft wird. */
+/**
+ * Füllung gegen Füllung (#645): Leergut kommt bei jeder Füllung mit Flasche zurück, also mit Pfandflasche oder mit
+ * Kaufflasche. Schlüssel ist der Pfandartikel; eine Füllung mit Kaufflasche hat keinen, dann die Füllung selbst.
+ */
 function erwartetesLeergut(p, a, menge, artikel, leergut) {
-  if (!a?.pfand_artikel_nr || (a.kaufflasche_artikel_nr && menge > 0)) return;
+  if (!a?.pfand_artikel_nr && !a?.kaufflasche_artikel_nr) return;
   const bestellt = p.leergut == null || p.leergut === '' ? null : Number(p.leergut);
   const anzahl = bestellt != null && Number.isFinite(bestellt) && bestellt >= 0 ? bestellt : menge;
   if (anzahl <= 0) return;
-  const pf = artikel[a.pfand_artikel_nr];
-  const l = leergut.get(a.pfand_artikel_nr) || { artikelNr: a.pfand_artikel_nr, bezeichnung: pf?.bezeichnung || a.pfand_artikel_nr, anzahl: 0 };
+  const nr = a.pfand_artikel_nr || a.artikel_nr || p.artikelNr;
+  const l = leergut.get(nr) || { artikelNr: nr, bezeichnung: artikel[nr]?.bezeichnung || a.bezeichnung || nr, anzahl: 0 };
   l.anzahl += anzahl;
-  leergut.set(a.pfand_artikel_nr, l);
+  leergut.set(nr, l);
 }
 
 function rechneLadeliste(stopps, artikel, grenze = GRENZE) {

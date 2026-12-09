@@ -17,7 +17,7 @@ const TYPEN = { F: 'Füllung', P: 'Pfand / Leergut', S: 'Kaufflasche (Steuer/Nut
 // Gasart gibt es nur bei Füllungen (eine Kappe hat keine)
 const felderStamm = (typ) => [FELD.bezeichnung, FELD.typ, ...(typ === 'F' ? [FELD.gasart] : []), FELD.mwst_satz, FELD.shop_sichtbar, FELD.aktiv];
 const FELDER_FLASCHEN = [FELD.pfand_artikel_nr, FELD.kaufflasche_artikel_nr];
-const FELDER_ADR = [FELD.un_nr, FELD.gefahrklasse, FELD.bezadr, FELD.ggvs_faktor, FELD.fuellgewicht_kg, FELD.fuellmenge, FELD.fuellmenge_einheit];
+const FELDER_ADR = [FELD.un_nr, FELD.gefahrklasse, FELD.bezadr, FELD.ggvs_faktor, FELD.fuellgewicht_kg, FELD.leergewicht_kg, FELD.fuellmenge, FELD.fuellmenge_einheit];
 
 const Haken = ({ ok }) => (ok === 'ok'
   ? <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10.5l4 4 8-9" fill="none" stroke="var(--ok-fg)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>

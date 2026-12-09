@@ -29,6 +29,13 @@ test('Gefahrklasse, Preis und Komma-Zahlen', () => {
   assert.equal(pruefeAenderung({ aktiv: false }).werte.aktiv, 0);
 });
 
+test('Leergewicht (#572): pflegbar, Komma-Zahl, leer = null; der SER-Import kennt das Feld nicht', () => {
+  assert.equal(pruefeAenderung({ leergewicht_kg: '16,00' }).werte.leergewicht_kg, 16);
+  assert.equal(pruefeAenderung({ leergewicht_kg: '' }).werte.leergewicht_kg, null);
+  assert.match(pruefeAenderung({ leergewicht_kg: '-1' }).fehler[0], /leergewicht_kg/);
+  assert.ok(!require('../src/utils/artikelstammImport').FELDER.includes('leergewicht_kg'), 'Import darf es nie überschreiben');
+});
+
 test('unbekannte Felder und leere Eingabe werden abgelehnt', () => {
   assert.match(pruefeAenderung({ artikel_nr: 'X' }).fehler[0], /nicht änderbar/);
   assert.match(pruefeAenderung({}).fehler[0], /Keine Änderung/);
