@@ -177,7 +177,8 @@ async function belegePdf({ titel, untertitel, belege, tagesliste = true, erstell
     text(info, RAND, { gr: 9, farbe: GRAU }); y -= 13;
     text(`Kunde: ${kundeText(b)}${b.kunde_nr && !kundeText(b).includes(b.kunde_nr) ? ` (${b.kunde_nr})` : ''}`, RAND, { gr: 10 }); y -= 14;
     if (b.storniert_am) {
-      text(`STORNIERT am ${zeitDe(b.storniert_am)}${b.storno_verkaeufer ? ` von ${b.storno_verkaeufer}` : ''}: ${b.storno_grund || ''}`, RAND, { gr: 10, f: fett, farbe: ROT }); y -= 14;
+      const wer = b.storno_von ? ` im Büro von ${b.storno_von}` : b.storno_verkaeufer ? ` von ${b.storno_verkaeufer}` : '';
+      text(`STORNIERT am ${zeitDe(b.storniert_am)}${wer}: ${b.storno_grund || ''}`, RAND, { gr: 10, f: fett, farbe: ROT }); y -= 14;
     }
     y -= 2;
     const bvB = b.belegart === 'BV';
@@ -198,6 +199,18 @@ async function belegePdf({ titel, untertitel, belege, tagesliste = true, erstell
           p.preis_netto_cent == null ? '–' : euro(Math.round(Number(p.geliefert) * Number(p.preis_netto_cent)))]
         : mitSoll ? [name, p.soll == null ? '' : zahl(p.soll), zahl(p.geliefert), zahl(p.leergut)] : [name, zahl(p.geliefert), zahl(p.leergut)];
       zeile(werte.map((t, i) => ({ ...sp[i], t })));
+    }
+    // #669: Die Tabelle zeigt den unterschriebenen Stand; eine Büro-Korrektur steht als Vermerk darunter
+    const korr = pos.filter((p) => p.geliefert_korr != null || p.leergut_korr != null);
+    if (b.korrigiert_am && korr.length) {
+      y -= 2; platz(14);
+      text(`Korrigiert im Büro am ${zeitDe(b.korrigiert_am)}${b.korrigiert_von ? ` von ${b.korrigiert_von}` : ''}: ${b.korrektur_grund || ''}`, RAND, { gr: 9, f: fett }); y -= 12;
+      for (const p of korr) {
+        const t = [];
+        if (p.geliefert_korr != null) t.push(`geliefert ${zahl(p.geliefert)} → ${zahl(p.geliefert_korr)}`);
+        if (p.leergut_korr != null) t.push(`Leergut ${zahl(p.leergut)} → ${zahl(p.leergut_korr)}`);
+        platz(12); text(`${p.bezeichnung}: ${t.join(', ')}`, RAND + 10, { gr: 9 }); y -= 12;
+      }
     }
     if (bvB) {
       const s = summen(pos);

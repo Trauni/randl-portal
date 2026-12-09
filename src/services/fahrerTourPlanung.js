@@ -118,10 +118,11 @@ async function zuladungen(tourId) {
   return rows;
 }
 
-/** Geliefert und Leergut je Artikel aus den Belegen der Tour (#639). Stornierte Belege zählen nicht. */
+/** Geliefert und Leergut je Artikel aus den Belegen der Tour (#639). Stornierte Belege zählen nicht, Büro-Korrekturen schon (#669). */
 async function geliefertJeArtikel(tourId) {
   const [rows] = await getPool().execute(
-    `SELECT p.artikel_nr, MAX(p.bezeichnung) AS bezeichnung, SUM(p.geliefert) AS geliefert, SUM(p.leergut) AS leergut
+    `SELECT p.artikel_nr, MAX(p.bezeichnung) AS bezeichnung,
+            SUM(COALESCE(p.geliefert_korr, p.geliefert)) AS geliefert, SUM(COALESCE(p.leergut_korr, p.leergut)) AS leergut
        FROM fahrer_beleg b JOIN fahrer_beleg_position p ON p.ls_nummer = b.ls_nummer
       WHERE b.tour_id = ? AND b.storniert_am IS NULL
       GROUP BY p.artikel_nr, CASE WHEN p.artikel_nr IS NULL THEN p.bezeichnung END`, [tourId]);

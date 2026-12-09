@@ -26,13 +26,17 @@ function naechsterTag(tag) {
   return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
 }
 
+// #669: Hat das Büro korrigiert, gelten die korrigierten Mengen (Bestand, Summen, Lexware). Der unterschriebene Stand bleibt.
+const G = 'COALESCE(p.geliefert_korr, p.geliefert)';
+const L = 'COALESCE(p.leergut_korr, p.leergut)';
+
 const BELEG_FELDER = `b.ls_nummer, b.belegart, b.geraet_id, g.kennung AS geraet_kennung, g.rolle AS geraet_rolle, b.employee_id,
   e.full_name AS fahrer_name, b.tour_id, t.bezeichnung AS tour_name, b.stopp_id, s.auftrag_ref, s.bestell_id, b.kunde_nr, b.manuell,
   COALESCE(s.kunde_name, b.kunde_name) AS kunde_name, COALESCE(s.kunde_adresse, b.kunde_adresse) AS kunde_adresse,
   b.erstellt_am, b.eingegangen_am, b.unterzeichner, b.verkaeufer, b.zahlart, b.summe_netto_cent, b.summe_brutto_cent,
   b.markierung, b.storniert_am, b.storno_grund, b.storno_verkaeufer,
   b.lexware_id, b.lexware_am, b.lexware_von, b.lexware_fehler, b.lexware_fehler_am, b.bestellung_fertig_am, b.bestellung_fehler,
-  t.status AS tour_status, t.buero_check_am,
+  t.status AS tour_status, t.buero_check_am, b.korrigiert_am, b.korrigiert_von, b.korrektur_grund, b.storno_von,
   NULLIF(JSON_UNQUOTE(JSON_EXTRACT(ev0.payload, '$.art')), 'null') AS art,
   NULLIF(JSON_UNQUOTE(JSON_EXTRACT(ev0.payload, '$.abstellort')), 'null') AS abstellort`;
 const BELEG_JOIN = `fahrer_beleg b
@@ -62,8 +66,8 @@ async function liste({ von, bis, geraetId, belegart, nurLager, storniert, suche,
   const [rows] = await getPool().query(
     `SELECT ${BELEG_FELDER},
        (SELECT COUNT(*) FROM fahrer_beleg_position p WHERE p.ls_nummer = b.ls_nummer) AS positionen,
-       (SELECT COALESCE(SUM(p.geliefert), 0) FROM fahrer_beleg_position p WHERE p.ls_nummer = b.ls_nummer) AS menge,
-       (SELECT COALESCE(SUM(p.leergut), 0) FROM fahrer_beleg_position p WHERE p.ls_nummer = b.ls_nummer) AS leergut
+       (SELECT COALESCE(SUM(${G}), 0) FROM fahrer_beleg_position p WHERE p.ls_nummer = b.ls_nummer) AS menge,
+       (SELECT COALESCE(SUM(${L}), 0) FROM fahrer_beleg_position p WHERE p.ls_nummer = b.ls_nummer) AS leergut
      FROM ${BELEG_JOIN} WHERE ${wo.join(' AND ')} ORDER BY b.erstellt_am DESC, b.ls_nummer DESC LIMIT ${Math.min(Number(limit) || 500, 2000)}`,
     werte);
   return rows;
@@ -75,20 +79,22 @@ async function detail(nummer) {
   const [rows] = await pool.execute(`SELECT ${BELEG_FELDER}, b.unterschrift_png FROM ${BELEG_JOIN} WHERE b.ls_nummer = ?`, [nummer]);
   if (!rows[0]) return null;
   const [positionen] = await pool.execute(
-    'SELECT artikel_nr, bezeichnung, soll, geliefert, leergut, preis_netto_cent, mwst_satz FROM fahrer_beleg_position WHERE ls_nummer = ? ORDER BY id', [nummer]);
+    'SELECT id, artikel_nr, bezeichnung, soll, geliefert, leergut, geliefert_korr, leergut_korr, preis_netto_cent, mwst_satz FROM fahrer_beleg_position WHERE ls_nummer = ? ORDER BY id', [nummer]);
+  const [korrekturen] = await pool.execute(
+    'SELECT id, art, am, von, grund, aenderungen FROM fahrer_beleg_korrektur WHERE ls_nummer = ? ORDER BY am, id', [nummer]);
   const [ereignisse] = await pool.execute(
     `SELECT ev.id, ev.uuid, ev.typ, ev.lfd, ev.geraet_zeit, ev.eingegangen_am, ev.status, ev.fehler_code, ev.fehler_text, ev.markierung, g.kennung AS geraet_kennung
        FROM fahrer_ereignis ev LEFT JOIN fahrer_geraet g ON g.id = ev.geraet_id
       WHERE ev.typ IN ('beleg.erstellt', 'beleg.storniert') AND JSON_UNQUOTE(JSON_EXTRACT(ev.payload, '$.ls_nummer')) = ?
       ORDER BY ev.id`, [nummer]);
-  return { ...rows[0], positionen, ereignisse };
+  return { ...rows[0], positionen, ereignisse, korrekturen };
 }
 
 /** Positionen mehrerer Belege auf einmal (Sammelmail, PDF). */
 async function positionenZu(nummern) {
   if (!nummern.length) return [];
   const [rows] = await getPool().query(
-    'SELECT ls_nummer, artikel_nr, bezeichnung, soll, geliefert, leergut, preis_netto_cent, mwst_satz FROM fahrer_beleg_position WHERE ls_nummer IN (?) ORDER BY ls_nummer, id', [nummern]);
+    'SELECT ls_nummer, artikel_nr, bezeichnung, soll, geliefert, leergut, geliefert_korr, leergut_korr, preis_netto_cent, mwst_satz FROM fahrer_beleg_position WHERE ls_nummer IN (?) ORDER BY ls_nummer, id', [nummern]);
   return rows;
 }
 
@@ -144,8 +150,8 @@ async function zuordnung({ kundenNr = [], bestellIds = [], tourIds = [], limit =
   if (ti.length) { oder.push('b.tour_id IN (?)'); werte.push(ti); }
   const [rows] = await getPool().query(
     `SELECT ${BELEG_FELDER},
-       (SELECT COALESCE(SUM(p.geliefert), 0) FROM fahrer_beleg_position p WHERE p.ls_nummer = b.ls_nummer) AS menge,
-       (SELECT COALESCE(SUM(p.leergut), 0) FROM fahrer_beleg_position p WHERE p.ls_nummer = b.ls_nummer) AS leergut
+       (SELECT COALESCE(SUM(${G}), 0) FROM fahrer_beleg_position p WHERE p.ls_nummer = b.ls_nummer) AS menge,
+       (SELECT COALESCE(SUM(${L}), 0) FROM fahrer_beleg_position p WHERE p.ls_nummer = b.ls_nummer) AS leergut
      FROM ${BELEG_JOIN} WHERE ${oder.join(' OR ')} ORDER BY b.erstellt_am DESC, b.ls_nummer DESC LIMIT ${Math.min(Number(limit) || 200, 1000)}`,
     werte);
   return rows;
@@ -164,8 +170,9 @@ async function belegFuerLexware(nummer) {
   const pool = getPool();
   const [rows] = await pool.execute(`SELECT ${BELEG_FELDER}, b.lexware_sperre FROM ${BELEG_JOIN} WHERE b.ls_nummer = ?`, [nummer]);
   if (!rows[0]) return null;
+  // #669: Der Lieferschein nimmt die korrigierten Mengen
   const [positionen] = await pool.execute(
-    'SELECT artikel_nr, bezeichnung, soll, geliefert, leergut FROM fahrer_beleg_position WHERE ls_nummer = ? ORDER BY id', [nummer]);
+    `SELECT p.id, p.artikel_nr, p.bezeichnung, p.soll, ${G} AS geliefert, ${L} AS leergut FROM fahrer_beleg_position p WHERE p.ls_nummer = ? ORDER BY p.id`, [nummer]);
   return { ...rows[0], positionen };
 }
 
@@ -211,7 +218,66 @@ async function bestellungSpeichern(nummer, { am = null, fehler = null }) {
   await getPool().execute('UPDATE fahrer_beleg SET bestellung_fertig_am = ?, bestellung_fehler = ? WHERE ls_nummer = ?', [am, fehler, nummer]);
 }
 
+// ── Büro-Korrektur und Storno (#669) ─────────────────────────────────────────────────────────────────────────────
+
+/** Beleg mit Positionen (unterschriebener Stand und bisherige Korrektur), für die Korrektur. */
+async function belegFuerKorrektur(nummer) {
+  const pool = getPool();
+  const [rows] = await pool.execute(
+    'SELECT ls_nummer, belegart, storniert_am, lexware_id, lexware_sperre FROM fahrer_beleg WHERE ls_nummer = ?', [nummer]);
+  if (!rows[0]) return null;
+  const [positionen] = await pool.execute(
+    'SELECT id, artikel_nr, bezeichnung, geliefert, leergut, geliefert_korr, leergut_korr FROM fahrer_beleg_position WHERE ls_nummer = ? ORDER BY id', [nummer]);
+  return { ...rows[0], positionen };
+}
+
+/**
+ * Eine Transaktion mit gesperrter Belegzeile. Die Bedingungen gelten noch einmal unter der Sperre: Lieferschein, nicht
+ * storniert, nicht in Lexware, keine laufende Übergabe (2 Minuten). Sonst false, ohne etwas zu ändern.
+ */
+async function aenderbar(nummer, jetzt, fn) {
+  const conn = await getPool().getConnection();
+  try {
+    await conn.beginTransaction();
+    const [[b]] = await conn.execute(
+      `SELECT ls_nummer FROM fahrer_beleg
+        WHERE ls_nummer = ? AND belegart = 'LS' AND storniert_am IS NULL AND lexware_id IS NULL
+          AND (lexware_sperre IS NULL OR lexware_sperre < DATE_SUB(?, INTERVAL 2 MINUTE)) FOR UPDATE`, [nummer, jetzt]);
+    if (!b) { await conn.rollback(); return false; }
+    await fn(conn);
+    await conn.commit();
+    return true;
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+/** Korrektur speichern: zeilen [{ id, geliefertKorr, leergutKorr }], dazu Protokoll. */
+async function korrekturSpeichern(nummer, { zeilen, aenderungen, am, von, grund }) {
+  return aenderbar(nummer, am, async (conn) => {
+    for (const z of zeilen) {
+      await conn.execute('UPDATE fahrer_beleg_position SET geliefert_korr = ?, leergut_korr = ? WHERE id = ? AND ls_nummer = ?',
+        [z.geliefertKorr, z.leergutKorr, z.id, nummer]);
+    }
+    await conn.execute('UPDATE fahrer_beleg SET korrigiert_am = ?, korrigiert_von = ?, korrektur_grund = ? WHERE ls_nummer = ?', [am, von, grund, nummer]);
+    await conn.execute('INSERT INTO fahrer_beleg_korrektur (ls_nummer, art, am, von, grund, aenderungen) VALUES (?, ?, ?, ?, ?, ?)',
+      [nummer, 'korrektur', am, von, grund, JSON.stringify(aenderungen)]);
+  });
+}
+
+/** Storno im Büro: wie der Storno am Gerät (storniert_am, storno_grund), dazu wer im Portal. */
+async function stornoSpeichern(nummer, { am, von, grund }) {
+  return aenderbar(nummer, am, async (conn) => {
+    await conn.execute('UPDATE fahrer_beleg SET storniert_am = ?, storno_grund = ?, storno_von = ? WHERE ls_nummer = ?', [am, grund, von, nummer]);
+    await conn.execute('INSERT INTO fahrer_beleg_korrektur (ls_nummer, art, am, von, grund) VALUES (?, ?, ?, ?, ?)', [nummer, 'storno', am, von, grund]);
+  });
+}
+
 module.exports = {
   berlinTagesbeginn, berlinTag, naechsterTag, liste, detail, positionenZu, vorgaenge, lagerTag, zuordnung, geraete,
   belegFuerLexware, bestelltePositionen, artikelZu, sperreSetzen, sperreLoesen, uebergabeSpeichern, fehlerSpeichern, bestellungSpeichern,
+  belegFuerKorrektur, korrekturSpeichern, stornoSpeichern,
 };
