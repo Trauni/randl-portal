@@ -152,11 +152,16 @@ function OffeneBestellungen({ offen, auswahl, setAuswahl, onHinzu, aktiv }) {
     return s ? offen.filter((b) => `${b.kundeName} ${b.kundeNr} ${b.adresse}`.toLowerCase().includes(s)) : offen;
   }, [offen, q]);
   const umschalten = (id) => setAuswahl((a) => (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]));
+  const zurTour = (klasse) => (
+    <button className={`btn ${klasse}`} disabled={!aktiv || !auswahl.length} onClick={onHinzu}>{auswahl.length ? `${auswahl.length} ausgewählte zur Tour` : 'Ausgewählte zur Tour'}</button>
+  );
   return (
     <div style={{ borderTop: '6px solid var(--bg0)' }}>
       <div style={{ padding: '14px 16px 8px', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <h3 className="ui-panel-title" style={{ marginRight: 'auto', fontSize: 20 }}>Offene Bestellungen ({offen.length})</h3>
         <input type="search" className="form-input" style={{ width: 220 }} placeholder="Kunde, Nummer oder Ort" aria-label="Bestellungen suchen" value={q} onChange={(e) => setQ(e.target.value)} />
+        {/* Auch oben, damit man bei langer Liste nicht bis ganz unten scrollen muss */}
+        {zurTour('btn-primary')}
       </div>
       {!aktiv && <div className="ui-table-sub" style={{ padding: '0 16px 10px' }}>Tour im Entwurf wählen, um Bestellungen zuzuordnen.</div>}
       {gefiltert.map((b) => (
@@ -176,7 +181,7 @@ function OffeneBestellungen({ offen, auswahl, setAuswahl, onHinzu, aktiv }) {
       ))}
       {!gefiltert.length && <div className="ui-table-sub" style={{ padding: '0 16px 14px' }}>Keine offenen Bestellungen.</div>}
       <div style={{ padding: '12px 16px 16px' }}>
-        <button className="btn btn-secondary" disabled={!aktiv || !auswahl.length} onClick={onHinzu}>{auswahl.length ? `${auswahl.length} ausgewählte zur Tour` : 'Ausgewählte zur Tour'}</button>
+        {zurTour('btn-secondary')}
       </div>
     </div>
   );
