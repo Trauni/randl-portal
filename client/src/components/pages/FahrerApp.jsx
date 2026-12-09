@@ -66,8 +66,6 @@ export default function FahrerApp() {
 
 function Hochladen({ versionen, neueste, onGeaendert }) {
   const [datei, setDatei] = useState(null);
-  const [versionCode, setVersionCode] = useState('');
-  const [versionName, setVersionName] = useState('');
   const [hinweis, setHinweis] = useState('');
   const [laeuft, setLaeuft] = useState(false);
   const [meldung, setMeldung] = useState(null);
@@ -76,15 +74,13 @@ function Hochladen({ versionen, neueste, onGeaendert }) {
     e.preventDefault();
     if (!datei) return setMeldung({ fehler: true, text: 'Bitte eine .apk-Datei wählen' });
     const fd = new FormData();
-    fd.append('versionCode', versionCode);
-    fd.append('versionName', versionName);
     fd.append('hinweis', hinweis);
     fd.append('datei', datei);
     setLaeuft(true); setMeldung(null);
     try {
       const v = await json(await fetch('/api/fahrer-app', { method: 'POST', body: fd }));
-      setMeldung({ text: `${v.versionName} (${v.versionCode}) ist online. Die Geräte sehen sie beim nächsten Abgleich.` });
-      setDatei(null); setVersionCode(''); setVersionName(''); setHinweis('');
+      setMeldung({ text: `Aus der APK gelesen: ${v.versionName} (versionCode ${v.versionCode}). Sie ist online, die Geräte sehen sie beim nächsten Abgleich.` });
+      setDatei(null); setHinweis('');
       e.target.reset();
       onGeaendert();
     } catch (err) { setMeldung({ fehler: true, text: err.message }); }
@@ -100,19 +96,11 @@ function Hochladen({ versionen, neueste, onGeaendert }) {
     <Panel title="Neue Version hochladen">
       <div className="ui-panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <p style={{ margin: 0, color: 'var(--text2)' }}>
-          Nur die signierte Release-APK. versionCode und versionName stehen in <code>fahrer-app/android/app/build.gradle</code>.
+          Nur die signierte Release-APK. Version und versionCode liest das Portal aus der Datei selbst.
           {neueste && <> Der versionCode muss größer als {neueste.versionCode} sein.</>}
         </p>
         <form onSubmit={hochladen} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <input className="form-input" type="file" accept=".apk,application/vnd.android.package-archive" onChange={(e) => setDatei(e.target.files?.[0] || null)} />
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>versionCode
-              <input className="form-input" inputMode="numeric" value={versionCode} onChange={(e) => setVersionCode(e.target.value)} style={{ width: 140 }} required />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>versionName
-              <input className="form-input" value={versionName} onChange={(e) => setVersionName(e.target.value)} placeholder="0.11.0" style={{ width: 180 }} required />
-            </label>
-          </div>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>Was ist neu (optional, steht auf der Download-Seite)
             <textarea className="form-input" rows={2} maxLength={500} value={hinweis} onChange={(e) => setHinweis(e.target.value)} />
           </label>

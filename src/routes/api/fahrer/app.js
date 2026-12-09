@@ -3,11 +3,14 @@
  *
  *   GET    /api/fahrer-app                 { neueste, darfHochladen, versionen? } – versionen nur für darfHochladen
  *   GET    /api/fahrer-app/download        neueste APK als Datei (404, solange keine hochgeladen ist)
- *   POST   /api/fahrer-app                 multipart: datei (.apk), versionCode, versionName, hinweis? – nur darfHochladen
+ *   POST   /api/fahrer-app                 multipart: datei (.apk), hinweis? – nur darfHochladen
  *   DELETE /api/fahrer-app/:versionCode    Version samt Datei entfernen (Fehlgriff beim Hochladen) – nur darfHochladen
  *
  * Die Datei liegt außerhalb des Webroots (services/fahrerApp.js) und geht nur über diese Route raus.
  * versionCode muss größer sein als alle schon hochgeladenen: Die Geräte vergleichen nur ihn mit der eigenen Version.
+ * versionCode, versionName und package kommen aus der APK selbst (AndroidManifest.xml), nicht aus dem Formular:
+ * Beim ersten Upload (09.12.2026) stand im Formular ein höherer versionCode als in der Datei, die App meldete danach
+ * weiter „Update verfügbar“. Ist das Manifest nicht lesbar oder das package nicht de.randl.fahrer, wird abgelehnt.
  */
 const express = require('express');
 const fs = require('fs');
@@ -16,10 +19,12 @@ const crypto = require('crypto');
 const multer = require('multer');
 const { FahrerFehler } = require('../../../services/fahrerKrypto');
 const { sicher } = require('./index');
+const { leseApk, ApkFehler } = require('../../../utils/apkManifest');
 
 const MAX_BYTES = 200 * 1024 * 1024;
 const VERSION_NAME = /^[0-9A-Za-z][0-9A-Za-z._+-]{0,39}$/;
 const ZIP_KOPF = Buffer.from([0x50, 0x4b, 0x03, 0x04]); // APK ist ein ZIP
+const PAKET = 'de.randl.fahrer';
 
 async function sha256Von(datei) {
   const hash = crypto.createHash('sha256');
@@ -92,10 +97,21 @@ function erstelleFahrerAppRouter({ store, ordner, darfHochladen }) {
         if (!/\.apk$/i.test(req.file.originalname || '')) throw new FahrerFehler(400, 'ungueltig', 'Nur .apk-Dateien');
         if (!(await kopfVon(tmp)).equals(ZIP_KOPF)) throw new FahrerFehler(400, 'ungueltig', 'Die Datei ist keine APK');
 
-        const versionCode = Number(String(req.body?.versionCode ?? '').trim());
-        if (!Number.isInteger(versionCode) || versionCode < 1 || versionCode > 2100000000) throw new FahrerFehler(400, 'ungueltig', 'versionCode: ganze Zahl ab 1');
-        const versionName = String(req.body?.versionName ?? '').trim();
-        if (!VERSION_NAME.test(versionName)) throw new FahrerFehler(400, 'ungueltig', 'versionName wie 0.11.0 (Ziffern, Buchstaben, . - _ +)');
+        let manifest;
+        try {
+          manifest = await leseApk(tmp);
+        } catch (err) {
+          if (err instanceof ApkFehler || err instanceof RangeError || err?.code?.startsWith?.('Z_')) {
+            throw new FahrerFehler(400, 'apk_unlesbar', `Die APK lässt sich nicht lesen: ${err.message}`);
+          }
+          throw err;
+        }
+        if (manifest.package !== PAKET) {
+          throw new FahrerFehler(400, 'falsche_app', `Das ist nicht die Fahrer-App (package ${manifest.package || 'fehlt'}, erwartet ${PAKET})`);
+        }
+        const { versionCode, versionName } = manifest;
+        if (!Number.isInteger(versionCode) || versionCode < 1 || versionCode > 2100000000) throw new FahrerFehler(400, 'apk_unlesbar', 'In der APK steht kein gültiger versionCode');
+        if (!versionName || !VERSION_NAME.test(versionName)) throw new FahrerFehler(400, 'apk_unlesbar', `In der APK steht kein gültiger versionName (${versionName || 'fehlt'})`);
         const hinweis = String(req.body?.hinweis ?? '').trim().slice(0, 500) || null;
 
         const bisher = await store.neueste();
