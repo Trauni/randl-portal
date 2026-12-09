@@ -26,10 +26,23 @@ function pruefeBearbeitbar(tour) {
   if (tour.status !== 'entwurf') throw new FahrerFehler(409, 'tour_gesperrt', `Tour ist „${tour.status}“ und nicht mehr änderbar (erst zurück in den Entwurf)`);
 }
 
-/** Löschen nur bei leerer oder stornierter Tour. */
-function pruefeLoeschbar(tour, anzahlStopps) {
+/**
+ * Löschen nur bei leerer oder stornierter Tour, und nie mit Belegen (#625, Entscheidung Klaus 09.12.2026):
+ * Eine Tour mit Belegen lässt sich nur stornieren, sonst blieben Belege ohne Tour zurück.
+ */
+function pruefeLoeschbar(tour, anzahlStopps, anzahlBelege = 0) {
+  if (anzahlBelege > 0) {
+    throw new FahrerFehler(409, 'tour_hat_belege', `Die Tour hat ${anzahlBelege === 1 ? 'einen Beleg' : `${anzahlBelege} Belege`} und lässt sich nur stornieren, nicht löschen`);
+  }
   if (tour.status === 'storniert' || anzahlStopps === 0) return;
   throw new FahrerFehler(409, 'tour_nicht_loeschbar', 'Nur leere oder stornierte Touren können entfernt werden');
+}
+
+/** Begründung beim Storno (#625): Pflicht, mindestens ein paar Zeichen, höchstens 500. */
+function stornoGrund(wert) {
+  const g = String(wert ?? '').replace(/\s+/g, ' ').trim();
+  if (g.length < 3) throw new FahrerFehler(400, 'grund_fehlt', 'Bitte eine Begründung für den Storno angeben');
+  return g.slice(0, 500);
 }
 
 /**
@@ -185,4 +198,5 @@ function stoppsAusVorlage(vorlageKunden, offeneBestellungen) {
   return { stopps, ohneBestellung, fehler };
 }
 
-module.exports = { lieferadresse, kundeAnsicht, vorlageKundenAusStopps, stoppsAusVorlage, wechsel, pruefeBearbeitbar, pruefeLoeschbar, istOffen, artikelNr, bestellAnsicht, stoppAusBestellung };
+module.exports = {
+  stornoGrund, lieferadresse, kundeAnsicht, vorlageKundenAusStopps, stoppsAusVorlage, wechsel, pruefeBearbeitbar, pruefeLoeschbar, istOffen, artikelNr, bestellAnsicht, stoppAusBestellung };

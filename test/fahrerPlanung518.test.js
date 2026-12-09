@@ -75,10 +75,12 @@ let kundenTreffer = [{ name: 'Gasthof Rosenheim', lexware_customer_number: '1000
 const kundenStamm = { 'cust-1': { billing_street: 'Salmering 1a', billing_zip: '83134', billing_city: 'Prutting' }, 'cust-2': { billing_street: 'Hauptstr. 5', billing_zip: '83022', billing_city: 'Rosenheim', shipping_street: 'Lager 3', shipping_zip: '83024', shipping_city: 'Rosenheim' } };
 let touren; let stopps; let bestellungen; let naechsteId; let vorlagen; let ereignisse = []; let geliefert = [];
 const lexwareBelegeJeTour = new Map(); // #644: Belege der Tour, die schon in Lexware stehen
+const belegeJeTour = new Map(); // #625: Belege der Tour (dann nur stornieren)
+let protokollZeilen = [];
 const aktive = () => new Set(stopps.filter((s) => s.sperre).map((s) => s.sperre));
 const ramStore = {
-  async touren() { return touren.map((t) => ({ ...t, stopps: stopps.filter((s) => s.tour_id === t.id).length })); },
-  async tourNachId(id) { const t = touren.find((x) => x.id === id); return t ? { ...t, stopps: stopps.filter((s) => s.tour_id === id).length } : null; },
+  async touren() { return touren.map((t) => ({ ...t, stopps: stopps.filter((s) => s.tour_id === t.id).length, belege: belegeJeTour.get(t.id) || 0 })); },
+  async tourNachId(id) { const t = touren.find((x) => x.id === id); return t ? { ...t, stopps: stopps.filter((s) => s.tour_id === id).length, belege: belegeJeTour.get(id) || 0 } : null; },
   async stopps(id) { return stopps.filter((s) => s.tour_id === id).sort((a, b) => a.reihenfolge - b.reihenfolge); },
   async legeAn(k) { const t = { id: naechsteId++, datum: k.datum, bezeichnung: k.bezeichnung, employee_id: k.employeeId, fahrzeug: k.fahrzeug, ladebasis_id: k.ladebasisId, status: 'entwurf', version: 1 }; touren.push(t); return t; },
   async aendereKopf(id, k) { const t = touren.find((x) => x.id === id); if (t.status !== 'entwurf') return false; Object.assign(t, { datum: k.datum, bezeichnung: k.bezeichnung, employee_id: k.employeeId, fahrzeug: k.fahrzeug, ladebasis_id: k.ladebasisId, version: t.version + 1 }); return true; },
@@ -98,9 +100,10 @@ const ramStore = {
   async entferneStopp(tourId, stoppId) { stopps = stopps.filter((s) => s.id !== stoppId); },
   async aendereStopp(tourId, stoppId, w) { Object.assign(stopps.find((s) => s.id === stoppId), { lieferzeit: w.lieferzeit, hinweise: w.hinweise, kunde_adresse: w.kundeAdresse }); },
   async sortiere(tourId, ids) { ids.forEach((id, i) => { stopps.find((s) => s.id === id).reihenfolge = i + 1; }); },
-  async setzeStatus(id, aktion, von, nach) {
+  async setzeStatus(id, aktion, von, nach, jetzt, protokoll) {
     const t = touren.find((x) => x.id === id);
     if (!von.includes(t.status)) return false;
+    if (protokoll) protokollZeilen.push({ id: protokollZeilen.length + 1, tour_id: id, aktion, am: jetzt, ...protokoll });
     t.status = nach; t.version += 1;
     if (nach === 'storniert') stopps.filter((s) => s.tour_id === id).forEach((s) => { s.sperre = null; });
     return true;
@@ -108,7 +111,14 @@ const ramStore = {
   async setzeBueroCheck(id, { von, jetzt }) { const t = touren.find((x) => x.id === id); if (t.status !== 'beendet' || t.buero_check_am) return false; Object.assign(t, { buero_check_am: jetzt, buero_check_von: von }); return true; },
   async lexwareBelege(id) { return lexwareBelegeJeTour.get(id) || 0; },
   async loescheBueroCheck(id) { const t = touren.find((x) => x.id === id); if (!t.buero_check_am) return false; Object.assign(t, { buero_check_am: null, buero_check_von: null }); return true; },
-  async loesche(id) { touren = touren.filter((t) => t.id !== id); },
+  async loesche(id, protokoll) {
+    if (belegeJeTour.get(id)) return false;
+    touren = touren.filter((t) => t.id !== id);
+    if (protokoll) protokollZeilen.push({ id: protokollZeilen.length + 1, tour_id: id, aktion: 'geloescht', ...protokoll });
+    return true;
+  },
+  async protokolliere(id, e) { protokollZeilen.push({ id: protokollZeilen.length + 1, tour_id: id, ...e }); },
+  async protokoll(id) { return protokollZeilen.filter((z) => z.tour_id === id); },
   async vorlagen() { return vorlagen; },
   async vorlageNachId(id) { return vorlagen.find((v) => v.id === id) || null; },
   async speichereVorlage(id, v) {
@@ -122,7 +132,7 @@ const ramStore = {
 
 let server; let basis;
 beforeEach(() => {
-  naechsteId = 100; touren = []; stopps = []; vorlagen = [];
+  naechsteId = 100; touren = []; stopps = []; vorlagen = []; protokollZeilen = [];
   bestellungen = [bestellung(B1), bestellung(B2, { customer_name: 'Zweiter' })];
 });
 before(async () => {
@@ -153,7 +163,8 @@ test('Ablauf: Bestellungen zuordnen, belegte verschwinden aus „offen“, Doppe
   assert.deepEqual((await rufe('GET', '/offene-bestellungen')).daten.map((b) => b.id), [B2]);
   assert.equal((await rufe('POST', `/${t.id}/bestellungen`, { bestellIds: [B1] })).daten.code, 'bestellung_nicht_offen');
   assert.equal((await rufe('POST', `/${t.id}/freigeben`)).daten.status, 'freigegeben');
-  assert.equal((await rufe('POST', `/${t.id}/stornieren`)).daten.status, 'storniert');
+  assert.equal((await rufe('POST', `/${t.id}/stornieren`)).daten.code, 'grund_fehlt', 'Storno ohne Begründung abgelehnt (#625)');
+  assert.equal((await rufe('POST', `/${t.id}/stornieren`, { grund: 'Fahrer krank' })).daten.status, 'storniert');
   assert.equal((await rufe('GET', '/offene-bestellungen')).daten.length, 2);
 });
 
@@ -420,4 +431,35 @@ test('Ladeliste (#607): Punkte, Leergut und Hinweis an offenen Bestellungen ohne
   assert.equal((await rufe('GET', '/99999/ladeliste')).status, 404);
   const offen = (await rufe('GET', '/offene-bestellungen')).daten;
   assert.deepEqual(offen[0].adrFehlt, ['7801100']);
+});
+
+test('Tour mit Belegen (#625): nur stornieren mit Begründung, nicht löschen; alles im Protokoll', async () => {
+  const t = await neueTour();
+  belegeJeTour.set(t.id, 2);
+  try {
+    assert.equal((await rufe('GET', `/${t.id}`)).daten.belege, 2);
+    const weg = await rufe('DELETE', `/${t.id}`);
+    assert.equal(weg.status, 409);
+    assert.equal(weg.daten.code, 'tour_hat_belege');
+    assert.equal((await rufe('POST', `/${t.id}/stornieren`, { grund: '  x ' })).daten.code, 'grund_fehlt');
+    assert.equal((await rufe('POST', `/${t.id}/stornieren`, { grund: 'Kunde hat abgesagt,  Ware zurück im Lager' })).daten.status, 'storniert');
+    assert.equal((await rufe('DELETE', `/${t.id}`)).daten.code, 'tour_hat_belege', 'auch storniert nicht löschbar');
+    const p = (await rufe('GET', `/${t.id}/protokoll`)).daten;
+    assert.equal(p.length, 1);
+    assert.equal(p[0].aktion, 'stornieren');
+    assert.equal(p[0].grund, 'Kunde hat abgesagt, Ware zurück im Lager');
+    assert.ok(p[0].am);
+  } finally { belegeJeTour.delete(t.id); }
+  // ohne Belege: storniert lässt sich löschen, das Löschen steht im Protokoll
+  assert.equal((await rufe('DELETE', `/${t.id}`)).status, 200);
+  assert.ok(protokollZeilen.some((z) => z.tour_id === t.id && z.aktion === 'geloescht'));
+});
+
+test('stornoGrund (#625): Pflicht, Leerraum zusammengefasst, höchstens 500 Zeichen', () => {
+  assert.throws(() => plan.stornoGrund(''), (e) => e.code === 'grund_fehlt');
+  assert.throws(() => plan.stornoGrund(undefined), (e) => e.code === 'grund_fehlt');
+  assert.equal(plan.stornoGrund(' a\n b '), 'a b');
+  assert.equal(plan.stornoGrund('y'.repeat(600)).length, 500);
+  assert.throws(() => plan.pruefeLoeschbar({ status: 'storniert' }, 0, 1), (e) => e.code === 'tour_hat_belege');
+  assert.doesNotThrow(() => plan.pruefeLoeschbar({ status: 'storniert' }, 3, 0));
 });

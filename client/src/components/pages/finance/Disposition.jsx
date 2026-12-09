@@ -328,6 +328,32 @@ function Zugeladen({ z }) {
   );
 }
 
+const PROTOKOLL_AKTION = {
+  freigeben: 'freigegeben', zurueck: 'zurück in Entwurf', stornieren: 'storniert', beenden: 'im Büro beendet',
+  buero_check: 'Büro-Check', buero_check_zurueck: 'Büro-Check zurückgenommen', geloescht: 'gelöscht',
+};
+
+/** #625: Vorgangsprotokoll der Tour – Büro-Aktionen mit wer, wann und Begründung. */
+function Protokoll({ tourId, stand }) {
+  const [zeilen, setZeilen] = useState([]);
+  useEffect(() => {
+    let aktiv = true;
+    api(`/api/fahrer-touren/${tourId}/protokoll`).then((z) => aktiv && setZeilen(z)).catch(() => aktiv && setZeilen([]));
+    return () => { aktiv = false; };
+  }, [tourId, stand]);
+  if (!zeilen.length) return null;
+  return (
+    <div style={{ padding: '0 16px 14px' }}>
+      <div style={{ fontSize: '.78rem', fontWeight: 600, color: 'var(--text1)', marginBottom: '.4rem' }}>Protokoll</div>
+      {zeilen.map((z) => (
+        <div key={z.id} className="ui-table-sub">
+          {new Date(z.am).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {PROTOKOLL_AKTION[z.aktion] || z.aktion}{z.von ? ` von ${z.von}` : ''}{z.grund ? `: ${z.grund}` : ''}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function Disposition() {
   const [von, setVon] = useState(heute());
   const [touren, setTouren] = useState(null);
@@ -378,6 +404,13 @@ export default function Disposition() {
   const aktion = (name, bestaetigung) => async () => {
     if (bestaetigung && !window.confirm(bestaetigung)) return;
     await sicher(async () => { await api(`/api/fahrer-touren/${tour.id}/${name}`, 'POST'); await alles(tour.id); });
+  };
+  // #625: Storno nur mit Begründung; sie steht im Protokoll der Tour
+  const stornieren = async () => {
+    const grund = window.prompt(`Tour stornieren? Die Bestellungen werden wieder frei.${tour.belege ? ` Die Tour hat ${tour.belege} Beleg${tour.belege === 1 ? '' : 'e'}, sie bleiben erhalten.` : ''}\n\nBegründung (Pflicht):`);
+    if (grund == null) return;
+    if (grund.trim().length < 3) { setFehler('Storno abgebrochen: Bitte eine Begründung angeben.'); return; }
+    await sicher(async () => { await api(`/api/fahrer-touren/${tour.id}/stornieren`, 'POST', { grund: grund.trim() }); await alles(tour.id); });
   };
   const verschiebe = (s, richtung) => sicher(async () => {
     const ids = stopps.map((x) => x.id);
@@ -498,7 +531,7 @@ export default function Disposition() {
                 {stopps.length > 0 && <button className="btn btn-secondary" onClick={() => { const n = window.prompt('Name der Vorlage', tour.bezeichnung); if (n && n.trim()) sicher(async () => { await api(`/api/fahrer-touren/${tour.id}/als-vorlage`, 'POST', { name: n.trim() }); await ladeVorlagen(); }); }}>Als Vorlage speichern</button>}
                 {tour.status === 'freigegeben' && <button className="btn btn-secondary" onClick={aktion('zurueck', 'Tour zurück in den Entwurf? Das Tablet lädt sie dann nicht mehr.')}>Zurück in Entwurf</button>}
                 {['entwurf', 'freigegeben', 'unterwegs'].includes(tour.status) && (
-                  <button className="btn btn-secondary" style={{ color: 'var(--err-fg)' }} onClick={aktion('stornieren', 'Tour stornieren? Die Bestellungen werden wieder frei.')}>Stornieren</button>)}
+                  <button className="btn btn-secondary" style={{ color: 'var(--err-fg)' }} onClick={stornieren}>Stornieren</button>)}
                 {tour.status === 'unterwegs' && <button className="btn btn-secondary" onClick={aktion('beenden', 'Tour im Büro beenden? Nur für den Notfall, wenn das Tablet sie nicht beenden kann.')}>Im Büro beenden</button>}
                 {tour.status === 'beendet' && !tour.bueroCheck && (
                   <button className="btn btn-primary" onClick={() => {
@@ -507,9 +540,10 @@ export default function Disposition() {
                   }}>Büro-Check: Fahrzeug abgeladen</button>)}
                 {tour.bueroCheck && (
                   <button className="btn btn-secondary" onClick={() => { if (window.confirm('Büro-Check zurücknehmen? Die Tour steht dann wieder auf „Beendet“.')) sicher(async () => { await api(`/api/fahrer-touren/${tour.id}/buero-check`, 'DELETE'); await alles(tour.id); }); }}>Büro-Check zurücknehmen</button>)}
-                {(tour.status === 'storniert' || !stopps.length) && (
+                {!tour.belege && (tour.status === 'storniert' || !stopps.length) && (
                   <button className="btn btn-secondary" onClick={() => { if (window.confirm('Tour entfernen?')) sicher(async () => { await api(`/api/fahrer-touren/${tour.id}`, 'DELETE'); setTour(null); setLadeliste(null); setZugeladen(null); setBestand(null); await alles(); }); }}>Entfernen</button>)}
               </div>
+              <Protokoll tourId={tour.id} stand={`${tour.status}|${tour.version}|${tour.bueroCheck?.am || ''}`} />
               {['unterwegs', 'beendet', 'storniert'].includes(tour.status) && (
                 // #644/#611: Belege der Tour; nach dem Büro-Check je Beleg „Lieferschein in Lexware erstellen“
                 <div style={{ padding: '0 16px 14px' }}>
