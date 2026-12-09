@@ -172,9 +172,10 @@ async function entferneStopp(tourId, stoppId) {
   });
 }
 
-async function aendereStopp(tourId, stoppId, { lieferzeit, hinweise }) {
+async function aendereStopp(tourId, stoppId, { lieferzeit, hinweise, kundeAdresse }) {
   return imEntwurf(tourId, async (conn) => {
-    const [r] = await conn.execute('UPDATE fahrer_stopp SET lieferzeit = ?, hinweise = ? WHERE id = ? AND tour_id = ?', [lieferzeit, hinweise, stoppId, tourId]);
+    const [r] = await conn.execute('UPDATE fahrer_stopp SET lieferzeit = ?, hinweise = ?, kunde_adresse = ? WHERE id = ? AND tour_id = ?',
+      [lieferzeit, hinweise, kundeAdresse ?? null, stoppId, tourId]);
     if (!r.affectedRows) throw new FahrerFehler(404, 'stopp_nicht_gefunden', 'Stopp gehört nicht zu dieser Tour');
   });
 }

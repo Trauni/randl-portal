@@ -1,6 +1,7 @@
 /**
  * Belege und Vorgänge der Fahrer-App für das Büro (#516, #519): Lesen aus fahrer_beleg, fahrer_beleg_position und
  * fahrer_ereignis. Tour-Belege, Lieferscheine und Barverkäufe vom Lager-Tablet, Stornos.
+ * Abgestellt (#574): art und abstellort stehen nur im Original-Ereignis (beleg.erstellt), nicht in fahrer_beleg.
  * Der Kunde steht am Stopp. Ein Beleg ohne Bestellung (#646, manuell = 1) hat keinen Stopp und trägt Name und Adresse selbst.
  * Zeiträume kommen als Date-Grenzen [von, bis) aus dem Aufrufer (deutsche Tagesgrenzen, siehe berlinTag).
  */
@@ -29,12 +30,15 @@ const BELEG_FELDER = `b.ls_nummer, b.belegart, b.geraet_id, g.kennung AS geraet_
   e.full_name AS fahrer_name, b.tour_id, t.bezeichnung AS tour_name, b.stopp_id, s.auftrag_ref, s.bestell_id, b.kunde_nr, b.manuell,
   COALESCE(s.kunde_name, b.kunde_name) AS kunde_name, COALESCE(s.kunde_adresse, b.kunde_adresse) AS kunde_adresse,
   b.erstellt_am, b.eingegangen_am, b.unterzeichner, b.verkaeufer, b.zahlart, b.summe_netto_cent, b.summe_brutto_cent,
-  b.markierung, b.storniert_am, b.storno_grund, b.storno_verkaeufer`;
+  b.markierung, b.storniert_am, b.storno_grund, b.storno_verkaeufer,
+  NULLIF(JSON_UNQUOTE(JSON_EXTRACT(ev0.payload, '$.art')), 'null') AS art,
+  NULLIF(JSON_UNQUOTE(JSON_EXTRACT(ev0.payload, '$.abstellort')), 'null') AS abstellort`;
 const BELEG_JOIN = `fahrer_beleg b
   LEFT JOIN fahrer_geraet g ON g.id = b.geraet_id
   LEFT JOIN employees e ON e.id = b.employee_id
   LEFT JOIN fahrer_tour t ON t.id = b.tour_id
-  LEFT JOIN fahrer_stopp s ON s.id = b.stopp_id`;
+  LEFT JOIN fahrer_stopp s ON s.id = b.stopp_id
+  LEFT JOIN fahrer_ereignis ev0 ON ev0.id = b.ereignis_id`;
 
 /**
  * Belege eines Zeitraums, neueste zuerst. filter: { von, bis (Date), geraetId?, belegart?, nurLager?, storniert? ('ja'|'nein'), suche? }

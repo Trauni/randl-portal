@@ -35,6 +35,12 @@ export function OhneBestellung({ b }) {
   return b.ohneBestellung ? <Tag>ohne Bestellung</Tag> : null;
 }
 
+/** #574: Ware abgestellt, ohne Kunde vor Ort; der Fahrer hat unterschrieben. Mit Abstellort, wenn er erfasst ist. */
+export function Abgestellt({ b }) {
+  if (!b.abgestellt) return null;
+  return <Tag tone="warn">abgestellt{b.abstellort ? `: ${b.abstellort}` : ''}</Tag>;
+}
+
 function BelegInhalt({ nummer, onZu }) {
   const [b, setB] = useState(null);
   const [fehler, setFehler] = useState('');
@@ -47,7 +53,7 @@ function BelegInhalt({ nummer, onZu }) {
         <div style={{ fontWeight: 600, fontSize: 17, color: 'var(--text1)', paddingRight: 40 }}>{bv ? 'Barverkauf' : 'Lieferschein'} {b.nummer}</div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 14, color: 'var(--text2)' }}>
           <span>{zeit(b.erstelltAm)} · Gerät {b.geraet}{b.verkaeufer ? ` · Verkäufer ${b.verkaeufer}` : b.fahrer ? ` · Fahrer ${b.fahrer}` : ''}{b.tour ? ` · Tour ${b.tour.name}` : ''}{b.bestellung ? ` · Bestellung ${b.bestellung.ref || `#${String(b.bestellung.id).slice(-8).toUpperCase()}`}` : ''}</span>
-          {b.storniertAm && <Tag tone="err">storniert</Tag>}<OhneBestellung b={b} /><Markierung b={b} />
+          {b.storniertAm && <Tag tone="err">storniert</Tag>}<OhneBestellung b={b} /><Abgestellt b={b} /><Markierung b={b} />
           <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
             <a className="btn btn-secondary btn-sm" href={`/api/fahrer-belege/${encodeURIComponent(b.nummer)}/pdf`} target="_blank" rel="noreferrer">PDF</a>
             <button className="btn btn-secondary btn-sm" onClick={onZu}>Schließen</button>

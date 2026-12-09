@@ -95,7 +95,7 @@ const ramStore = {
     return id;
   },
   async entferneStopp(tourId, stoppId) { stopps = stopps.filter((s) => s.id !== stoppId); },
-  async aendereStopp() {},
+  async aendereStopp(tourId, stoppId, w) { Object.assign(stopps.find((s) => s.id === stoppId), { lieferzeit: w.lieferzeit, hinweise: w.hinweise, kunde_adresse: w.kundeAdresse }); },
   async sortiere(tourId, ids) { ids.forEach((id, i) => { stopps.find((s) => s.id === id).reihenfolge = i + 1; }); },
   async setzeStatus(id, aktion, von, nach) {
     const t = touren.find((x) => x.id === id);
@@ -315,6 +315,22 @@ test('Adresse aus dem Kundenstamm: Liste, Zuordnung zur Tour und Tour aus Vorlag
   const v = (await rufe('POST', '/vorlagen', { name: 'A', employeeId: 7, kunden: [{ kundeNr: '20002', kundeName: 'Zweiter' }] })).daten;
   const r = await rufe('POST', '/aus-vorlage', { vorlageId: v.id, datum: '2026-11-24' });
   assert.equal(r.daten.uebernommen, 1);
+});
+
+test('Adresse (#579): Hinweis bei fehlender Adresse oder ohne Straße, im Entwurf von Hand nachtragbar', async () => {
+  bestellungen = [bestellung(B1, { customer_id: 'unbekannt', delivery_strasse: null, delivery_plz: null, delivery_ort: null, billing_zip: '83134', billing_city: 'Prutting' })];
+  const t = await neueTour();
+  await rufe('POST', `/${t.id}/bestellungen`, { bestellIds: [B1] });
+  let s = (await rufe('GET', `/${t.id}`)).daten.stoppListe[0];
+  assert.deepEqual([s.adresse, s.adresseHinweis], ['83134 Prutting', 'ohne_strasse']);
+  await rufe('PATCH', `/${t.id}/stopps/${s.id}`, { hinweise: 'Hof hinten' });
+  s = (await rufe('GET', `/${t.id}`)).daten.stoppListe[0];
+  assert.equal(s.adresse, '83134 Prutting', 'ohne Feld adresse bleibt sie');
+  await rufe('PATCH', `/${t.id}/stopps/${s.id}`, { adresse: ' Salmering 1a, 83134 Prutting ' });
+  s = (await rufe('GET', `/${t.id}`)).daten.stoppListe[0];
+  assert.deepEqual([s.adresse, s.adresseHinweis, s.hinweise], ['Salmering 1a, 83134 Prutting', null, 'Hof hinten']);
+  await rufe('PATCH', `/${t.id}/stopps/${s.id}`, { adresse: '' });
+  assert.equal((await rufe('GET', `/${t.id}`)).daten.stoppListe[0].adresseHinweis, 'fehlt');
 });
 
 test('Zuladungen (#639): gebuchte Ereignisse der Tour, 404 bei unbekannter Tour', async () => {
