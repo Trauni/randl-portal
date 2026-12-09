@@ -238,7 +238,27 @@ const sammelmail = fahrerSammelmail.erstelleSammelmail({
 });
 app.use('/api/fahrer-lager', requireArea('fahrer.geraete'), require('./src/routes/api/fahrer/lager').erstelleLagerRouter({ store: require('./src/services/fahrerEinstellungen'), sammelmail }));
 // #516: Belege und Vorgänge der Fahrer-App im Büro
-app.use('/api/fahrer-belege', requireArea('fahrer.geraete'), require('./src/routes/api/fahrer/belege').erstelleBelegeRouter({ store: require('./src/services/fahrerBelege'), holeKundenstamm }));
+// #644/#611: Lieferschein-Entwurf in Lexware aus dem Beleg, danach Shop-Bestellung fertig (nur über die Admin-API des Shops)
+const shopJson = async (pfad, o) => {
+  const res = await require('./src/routes/api/finance/shopClient').shopFetch(pfad, o);
+  if (res.status === 404) return null;
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(d.error || `Shop-API ${res.status}`);
+  return d;
+};
+const lieferschein = require('./src/services/fahrerLieferschein').erstelleLieferscheinDienst({
+  store: require('./src/services/fahrerBelege'),
+  lexware: require('./src/services/lexware'),
+  ladeLexArtikel: () => require('./src/services/lexwareAlle').ladeAlleLexware(),
+  shop: {
+    bestellung: (id) => shopJson(`/admin/webshop-orders/${encodeURIComponent(id)}`),
+    kunde: (id) => shopJson(`/admin/customers/${encodeURIComponent(id)}`),
+    sucheKunden: async (q) => (await shopJson(`/admin/customers?limit=50&q=${encodeURIComponent(q)}`))?.customers || [],
+    // Achtung: /done schaltet um (done = NOT done); der Dienst liest vorher, ob die Bestellung schon fertig ist
+    bestellungFertig: (id) => shopJson(`/admin/webshop-orders/${encodeURIComponent(id)}/done`, { method: 'PATCH' }),
+  },
+});
+app.use('/api/fahrer-belege', requireArea('fahrer.geraete'), require('./src/routes/api/fahrer/belege').erstelleBelegeRouter({ store: require('./src/services/fahrerBelege'), holeKundenstamm, lieferschein }));
 
 
 // Versionsanzeige (#334): einmal beim Start ermitteln

@@ -74,6 +74,7 @@ test('Löschen nur bei leerer oder stornierter Tour', () => {
 let kundenTreffer = [{ name: 'Gasthof Rosenheim', lexware_customer_number: '10001', billing_zip: '83022', billing_city: 'Rosenheim' }, { name: 'Gasthof ohne Nummer' }, { company_name: 'x', customer_number: 'K5' }];
 const kundenStamm = { 'cust-1': { billing_street: 'Salmering 1a', billing_zip: '83134', billing_city: 'Prutting' }, 'cust-2': { billing_street: 'Hauptstr. 5', billing_zip: '83022', billing_city: 'Rosenheim', shipping_street: 'Lager 3', shipping_zip: '83024', shipping_city: 'Rosenheim' } };
 let touren; let stopps; let bestellungen; let naechsteId; let vorlagen; let ereignisse = []; let geliefert = [];
+const lexwareBelegeJeTour = new Map(); // #644: Belege der Tour, die schon in Lexware stehen
 const aktive = () => new Set(stopps.filter((s) => s.sperre).map((s) => s.sperre));
 const ramStore = {
   async touren() { return touren.map((t) => ({ ...t, stopps: stopps.filter((s) => s.tour_id === t.id).length })); },
@@ -105,6 +106,7 @@ const ramStore = {
     return true;
   },
   async setzeBueroCheck(id, { von, jetzt }) { const t = touren.find((x) => x.id === id); if (t.status !== 'beendet' || t.buero_check_am) return false; Object.assign(t, { buero_check_am: jetzt, buero_check_von: von }); return true; },
+  async lexwareBelege(id) { return lexwareBelegeJeTour.get(id) || 0; },
   async loescheBueroCheck(id) { const t = touren.find((x) => x.id === id); if (!t.buero_check_am) return false; Object.assign(t, { buero_check_am: null, buero_check_von: null }); return true; },
   async loesche(id) { touren = touren.filter((t) => t.id !== id); },
   async vorlagen() { return vorlagen; },
@@ -370,6 +372,20 @@ test('Büro-Check (#639): nur an der beendeten Tour, nur einmal, lässt sich zur
   assert.equal(weg.daten.bueroCheck, null);
   assert.equal((await rufe('DELETE', `/${t.id}/buero-check`)).daten.code, 'nicht_geprueft');
   assert.equal((await rufe('POST', '/99999/buero-check')).status, 404);
+});
+
+test('Büro-Check (#644): bleibt, sobald ein Beleg der Tour als Lieferschein in Lexware steht', async () => {
+  const t = await neueTour();
+  touren.find((x) => x.id === t.id).status = 'beendet';
+  assert.equal((await rufe('POST', `/${t.id}/buero-check`)).status, 200);
+  lexwareBelegeJeTour.set(t.id, 2);
+  try {
+    const r = await rufe('DELETE', `/${t.id}/buero-check`);
+    assert.equal(r.status, 409);
+    assert.equal(r.daten.code, 'schon_in_lexware');
+    assert.match(r.daten.error, /2 Belege dieser Tour stehen schon als Lieferschein in Lexware/);
+    assert.ok((await rufe('GET', `/${t.id}`)).daten.bueroCheck, 'Büro-Check unverändert');
+  } finally { lexwareBelegeJeTour.delete(t.id); }
 });
 
 test('Bestand (#639): Ladeliste plus Zuladung minus Belege, Punkte für das, was voll an Bord ist', async () => {
