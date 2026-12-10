@@ -50,11 +50,17 @@ test('Pfand über den ganzen Beleg: Differenzen mehrerer Positionen gleichen sic
   assert.deepEqual(kurz(zeilen([pos('T011', 2, 0), pos('T011', 0, 2)])), ['lx-t011×2']);
 });
 
-test('Mehr Leergut als voll: keine negative Menge, sondern eine Textzeile', () => {
+test('Mehr Leergut als voll: Pfandartikel mit negativer Menge (zurückgenommene Ware)', () => {
   const r = zeilen([pos('T011', 1, 3)]);
   assert.deepEqual(r.sperren, []);
-  assert.deepEqual(kurz(r), ['lx-t011×1', 'text:Pfand: 2 × Pfandflasche 11 kg mehr Leergut zurückgenommen als voll geliefert']);
-  assert.ok(r.lineItems.every((z) => z.quantity == null || z.quantity > 0));
+  assert.deepEqual(kurz(r), ['lx-t011×1', 'lx-p011×-2']);
+  assert.ok(r.lineItems.every((z) => z.type !== 'text'));
+});
+
+test('Nur Leergut zurückgenommen: Beleg geht mit negativer Pfand-Zeile an Lexware', () => {
+  const r = zeilen([pos('T011', 0, 2)]);
+  assert.deepEqual(r.sperren, []);
+  assert.deepEqual(kurz(r), ['lx-p011×-2']);
 });
 
 test('Kaufflasche: mehr voll als leer → Kaufflaschen-Artikel mit der Differenz', () => {
