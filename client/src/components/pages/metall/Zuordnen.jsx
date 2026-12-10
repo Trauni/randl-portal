@@ -1,12 +1,15 @@
 import { useState, useEffect } from 'react';
+import { Panel, Tag } from '../../ui';
+import { Seitenkopf, Meldung, Laedt } from '../content/bausteine';
 
+// Aussehen: Bausteine des neuen Looks (#609), Abläufe unverändert.
 // „Belege zuordnen“ (#370): Belege, die der Sync nicht sicher zuordnen konnte.
 // Vorschlag bestaetigen, anderen Vorgang waehlen, neuen Vorgang anlegen oder „Kein Maschinenbau-Auftrag“.
 
 const fmt = d => d ? new Date(d).toLocaleDateString('de-DE', { day: '2-digit', month: 'short', year: 'numeric' }) : '';
 const eur = x => x == null ? '' : Number(x).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
 const STATUS = { draft: 'Entwurf', open: 'offen', accepted: 'angenommen', rejected: 'abgelehnt', voided: 'storniert', paid: 'bezahlt', paidoff: 'bezahlt', overdue: 'überfällig' };
-const KUERZEL = { quotation: 'AN', orderconfirmation: 'AB', deliverynote: 'LS', invoice: 'RE' };
+const leer = text => <p style={{ margin: 0, padding: 24, fontSize: 15, color: 'var(--text2)' }}>{text}</p>;
 
 // Sidebar-Zaehler neu laden lassen
 const meldeAenderung = () => window.dispatchEvent(new Event('metall-zuordnen-geaendert'));
@@ -82,141 +85,100 @@ export default function Zuordnen() {
     () => `${b.belegnummer || 'Beleg'} ist wieder im Eingang.`);
 
   return (
-    <div className="mz-root">
-      <div className="mz-hdr">
-        <div><h1 className="mz-title">Belege zuordnen</h1><p className="mz-sub">Maschinenbau — Belege aus Lexware, die der Abgleich nicht sicher einem Vorgang zuordnen konnte</p></div>
-        <button className="btn btn-ghost" onClick={load} disabled={loading}>Neu laden</button>
-      </div>
+    <div style={{ display: 'grid', gap: 16, maxWidth: 980 }}>
+      <Seitenkopf titel="Belege zuordnen" text="Maschinenbau: Belege aus Lexware, die der Abgleich nicht sicher einem Vorgang zuordnen konnte.">
+        <button type="button" className="btn btn-secondary" onClick={load} disabled={loading}>Neu laden</button>
+      </Seitenkopf>
 
-      {error && <div className="alert alert--error">{error}</div>}
-      {success && <div className="alert alert--success">{success}</div>}
+      {error && <Meldung msg={{ ok: false, text: error }} />}
+      {success && <Meldung msg={{ ok: true, text: success }} />}
 
       {daten.doppelt.length > 0 && (
-        <div className="card mz-warn">
-          <div className="mz-warn-title">Doppelte AB prüfen</div>
-          {daten.doppelt.map(d => (
-            <div key={d.id} className="mz-warn-row"><b>{d.vorgangsnummer}</b> · {d.kunde_name} · {d.bezeichnung} — {d.anzahl} ABs: {d.abs}</div>
-          ))}
-          <div className="mz-hint">Eine davon in Lexware stornieren oder archivieren; stornierte und archivierte ABs zählen nicht.</div>
-        </div>
+        <Panel title="Doppelte AB prüfen" actions={<Tag tone="warn">{daten.doppelt.length}</Tag>}>
+          <div className="ui-panel-body" style={{ display: 'grid', gap: 6, fontSize: 15, color: 'var(--text1)' }}>
+            {daten.doppelt.map(d => (
+              <div key={d.id}><b>{d.vorgangsnummer}</b> · {d.kunde_name} · {d.bezeichnung} · {d.anzahl} ABs: {d.abs}</div>
+            ))}
+            <p className="ui-hint">Eine davon in Lexware stornieren oder archivieren; stornierte und archivierte ABs zählen nicht.</p>
+          </div>
+        </Panel>
       )}
 
-      {loading ? <div className="mz-loading"><div className="spinner" />Lade Belege…</div>
-        : daten.offen.length === 0 ? <div className="card mz-empty">Alles zugeordnet.</div>
-        : <div className="mz-list">
-          {daten.offen.map(b => {
-            const auf = offen?.id === b.id ? offen.modus : null;
-            const gesperrt = busy !== null;
-            return (
-              <div key={b.id} className="card mz-item">
-                <div className="mz-main">
-                  <span className={`mz-ic mz-ic--${KUERZEL[b.belegart]}`}>{KUERZEL[b.belegart]}</span>
-                  <div className="mz-info">
-                    <div><b>{b.art} {b.belegnummer || '(Entwurf)'}</b> · {b.kunde_name || 'unbekannter Kunde'}</div>
-                    <div className="mz-meta">
-                      {fmt(b.belegdatum)}{b.betrag_netto != null ? ` · ${eur(b.betrag_netto)} netto` : ''} · {STATUS[b.belegstatus] || b.belegstatus}
-                      {b.archiviert ? ' · archiviert' : ''}{b.aus_angebot_nr ? ` · aus ${b.aus_angebot_nr}` : ''}
-                    </div>
-                    {b.einleitung_zeile && <div className="mz-meta">„{b.einleitung_zeile}“</div>}
-                    <div className={`mz-sugg${b.vorschlag_nr ? '' : ' mz-sugg--none'}`}>
-                      {b.vorschlag_nr ? <>Vorschlag: <b>{b.vorschlag_nr}</b> {b.vorschlag_bez ? `· ${b.vorschlag_bez} ` : ''}({b.grund})</> : <>Kein Vorschlag: {b.grund}</>}
-                    </div>
-                  </div>
+      {loading ? <Laedt text="Lade Belege…" />
+        : daten.offen.length === 0 ? <Panel>{leer('Alles zugeordnet.')}</Panel>
+        : daten.offen.map(b => {
+          const auf = offen?.id === b.id ? offen.modus : null;
+          const gesperrt = busy !== null;
+          return (
+            <Panel key={b.id}>
+              <div className="ui-panel-body" style={{ display: 'grid', gap: 4, fontSize: 15, color: 'var(--text1)' }}>
+                <div className="ui-aktionen" style={{ gap: 8 }}>
+                  <Tag>{b.art}</Tag>
+                  <b>{b.belegnummer || '(Entwurf)'} · {b.kunde_name || 'unbekannter Kunde'}</b>
                 </div>
-
-                <div className="mz-acts">
-                  {b.vorschlag_nr && (
-                    <button className="btn btn-primary" disabled={gesperrt} onClick={() => zuordnen(b, b.vorschlag_id, b.vorschlag_nr)}>
-                      {busy === b.id ? 'Wird zugeordnet…' : `Zu ${b.vorschlag_nr}`}
-                    </button>
-                  )}
-                  <button className={`btn btn-ghost${auf === 'anderer' ? ' btn--on' : ''}`} disabled={gesperrt || !b.kunde_id} onClick={() => oeffne(b, 'anderer')}>Anderer Vorgang</button>
-                  <button className={`btn btn-ghost${auf === 'neu' ? ' btn--on' : ''}`} disabled={gesperrt || !b.kunde_id} onClick={() => oeffne(b, 'neu')}>Neuer Vorgang</button>
-                  <button className="btn btn-ghost mz-ign" disabled={gesperrt} onClick={() => ignorieren(b)}>Kein Maschinenbau-Auftrag</button>
+                <div className="ui-table-sub" style={{ overflowWrap: 'anywhere' }}>
+                  {fmt(b.belegdatum)}{b.betrag_netto != null ? ` · ${eur(b.betrag_netto)} netto` : ''} · {STATUS[b.belegstatus] || b.belegstatus}
+                  {b.archiviert ? ' · archiviert' : ''}{b.aus_angebot_nr ? ` · aus ${b.aus_angebot_nr}` : ''}
                 </div>
-
-                {auf === 'anderer' && (
-                  <div className="mz-sub-form">
-                    <select className="mz-inp" value={wahl} onChange={e => setWahl(e.target.value)}>
-                      <option value="">{vorgaenge.length ? '– Vorgang des Kunden wählen –' : 'Keine offenen Vorgänge für diesen Kunden'}</option>
-                      {vorgaenge.map(v => <option key={v.id} value={v.id}>{v.vorgangsnummer} · {v.bezeichnung}</option>)}
-                    </select>
-                    <button className="btn btn-primary" disabled={!wahl || gesperrt}
-                      onClick={() => zuordnen(b, Number(wahl), vorgaenge.find(v => String(v.id) === wahl)?.vorgangsnummer)}>Zuordnen</button>
-                  </div>
-                )}
-                {auf === 'neu' && (
-                  <div className="mz-sub-form">
-                    <input className="mz-inp" placeholder="Bezeichnung, z. B. Geländer Terrasse" maxLength={255} value={neu.bezeichnung}
-                      onChange={e => setNeu(n => ({ ...n, bezeichnung: e.target.value }))} />
-                    <input className="mz-inp mz-inp--kurz" placeholder="Bestellnr. (optional)" maxLength={100} value={neu.kunden_bestellnr}
-                      onChange={e => setNeu(n => ({ ...n, kunden_bestellnr: e.target.value }))} />
-                    <button className="btn btn-primary" disabled={gesperrt} onClick={() => neuerVorgang(b)}>Anlegen und zuordnen</button>
-                  </div>
-                )}
+                {b.einleitung_zeile && <div className="ui-table-sub" style={{ overflowWrap: 'anywhere' }}>„{b.einleitung_zeile}“</div>}
+                <div style={{ fontSize: 14, marginTop: 2, color: b.vorschlag_nr ? 'var(--ok-fg)' : 'var(--text2)' }}>
+                  {b.vorschlag_nr ? <>Vorschlag: <b>{b.vorschlag_nr}</b> {b.vorschlag_bez ? `· ${b.vorschlag_bez} ` : ''}({b.grund})</> : <>Kein Vorschlag: {b.grund}</>}
+                </div>
               </div>
-            );
-          })}
-        </div>}
+
+              <div className="ui-aktionen" style={{ padding: '10px 14px', borderTop: '1px solid var(--border)', justifyContent: 'flex-end' }}>
+                {b.vorschlag_nr && (
+                  <button type="button" className="btn btn-primary" disabled={gesperrt} onClick={() => zuordnen(b, b.vorschlag_id, b.vorschlag_nr)}>
+                    {busy === b.id ? 'Wird zugeordnet…' : `Zu ${b.vorschlag_nr}`}
+                  </button>
+                )}
+                <button type="button" className="btn btn-secondary" aria-expanded={auf === 'anderer'} disabled={gesperrt || !b.kunde_id} onClick={() => oeffne(b, 'anderer')}>Anderer Vorgang</button>
+                <button type="button" className="btn btn-secondary" aria-expanded={auf === 'neu'} disabled={gesperrt || !b.kunde_id} onClick={() => oeffne(b, 'neu')}>Neuer Vorgang</button>
+                <button type="button" className="btn btn-ghost" disabled={gesperrt} onClick={() => ignorieren(b)}>Kein Maschinenbau-Auftrag</button>
+              </div>
+
+              {auf === 'anderer' && (
+                <div className="ui-aktionen ui-form" style={{ display: 'flex', padding: '12px 14px', borderTop: '1px solid var(--border)', background: 'var(--bg2)', borderRadius: '0 0 var(--radius-card) var(--radius-card)' }}>
+                  <select className="form-select" aria-label="Vorgang des Kunden" style={{ flex: '1 1 240px', width: 'auto' }} value={wahl} onChange={e => setWahl(e.target.value)}>
+                    <option value="">{vorgaenge.length ? '– Vorgang des Kunden wählen –' : 'Keine offenen Vorgänge für diesen Kunden'}</option>
+                    {vorgaenge.map(v => <option key={v.id} value={v.id}>{v.vorgangsnummer} · {v.bezeichnung}</option>)}
+                  </select>
+                  <button type="button" className="btn btn-primary" disabled={!wahl || gesperrt}
+                    onClick={() => zuordnen(b, Number(wahl), vorgaenge.find(v => String(v.id) === wahl)?.vorgangsnummer)}>Zuordnen</button>
+                </div>
+              )}
+              {auf === 'neu' && (
+                <div className="ui-aktionen ui-form" style={{ display: 'flex', padding: '12px 14px', borderTop: '1px solid var(--border)', background: 'var(--bg2)', borderRadius: '0 0 var(--radius-card) var(--radius-card)' }}>
+                  <input className="form-input" aria-label="Bezeichnung" style={{ flex: '2 1 240px', width: 'auto' }} placeholder="Bezeichnung, z. B. Geländer Terrasse" maxLength={255} value={neu.bezeichnung}
+                    onChange={e => setNeu(n => ({ ...n, bezeichnung: e.target.value }))} />
+                  <input className="form-input" aria-label="Bestellnummer" style={{ flex: '1 1 160px', width: 'auto' }} placeholder="Bestellnr. (optional)" maxLength={100} value={neu.kunden_bestellnr}
+                    onChange={e => setNeu(n => ({ ...n, kunden_bestellnr: e.target.value }))} />
+                  <button type="button" className="btn btn-primary" disabled={gesperrt} onClick={() => neuerVorgang(b)}>Anlegen und zuordnen</button>
+                </div>
+              )}
+            </Panel>
+          );
+        })}
 
       {daten.ignoriert.length > 0 && (
-        <div className="mz-ignoriert">
-          <button className="mz-link" onClick={() => setZeigeIgnoriert(v => !v)}>
-            {zeigeIgnoriert ? '▾' : '▸'} Als „Kein Maschinenbau-Auftrag“ markiert (letzte 30 Tage): {daten.ignoriert.length}
+        <Panel>
+          <button type="button" className="ui-klapp" aria-expanded={zeigeIgnoriert} onClick={() => setZeigeIgnoriert(v => !v)}>
+            <span aria-hidden="true">{zeigeIgnoriert ? '▾' : '▸'}</span> Als „Kein Maschinenbau-Auftrag“ markiert (letzte 30 Tage): {daten.ignoriert.length}
           </button>
-          {zeigeIgnoriert && daten.ignoriert.map(b => (
-            <div key={b.id} className="mz-ign-row">
-              <span>{b.art} {b.belegnummer || '(Entwurf)'} · {b.kunde_name || '–'} · {fmt(b.belegdatum)}</span>
-              <button className="btn btn-ghost" disabled={busy !== null} onClick={() => zurueckholen(b)}>Zurückholen</button>
-            </div>
-          ))}
-        </div>
+          {zeigeIgnoriert && (
+            <table className="ui-table" style={{ borderTop: '1px solid var(--border)' }}>
+              <tbody>
+                {daten.ignoriert.map(b => (
+                  <tr key={b.id}>
+                    <td>{b.art} {b.belegnummer || '(Entwurf)'} · {b.kunde_name || '–'}<div className="ui-table-sub">{fmt(b.belegdatum)}</div></td>
+                    <td className="r"><button type="button" className="btn btn-secondary btn-sm" disabled={busy !== null} onClick={() => zurueckholen(b)}>Zurückholen</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Panel>
       )}
-
-      <style>{`
-        .mz-root{padding:18px;max-width:900px;}
-        .mz-hdr{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:18px;gap:12px;}
-        .mz-title{font-size:20px;font-weight:700;color:var(--text1);margin:0 0 4px;}
-        .mz-sub{font-size:13px;color:var(--text3);margin:0;}
-        .mz-loading{display:flex;gap:10px;align-items:center;color:var(--text2);padding:30px 0;}
-        .mz-empty{padding:24px;text-align:center;color:var(--text3);font-size:13px;}
-        .alert{padding:10px 14px;border-radius:7px;font-size:13px;margin-bottom:14px;}
-        .alert--error{background:#3a1515;border:1px solid var(--red2);color:var(--red2);}
-        .alert--success{background:#0e2e1e;border:1px solid var(--green);color:var(--green);}
-        .card{background:var(--bg1);border:1px solid var(--border);border-radius:9px;}
-        .mz-warn{padding:12px 16px;margin-bottom:14px;border-color:#e8a02066;}
-        .mz-warn-title{font-weight:700;color:#e8a020;font-size:13px;margin-bottom:6px;}
-        .mz-warn-row{font-size:13px;color:var(--text1);margin:3px 0;}
-        .mz-hint{font-size:11px;color:var(--text3);margin-top:6px;}
-        .mz-list{display:flex;flex-direction:column;gap:10px;}
-        .mz-item{padding:14px 16px;}
-        .mz-main{display:flex;gap:12px;align-items:flex-start;}
-        .mz-ic{flex-shrink:0;width:34px;height:34px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;background:var(--bg2);border:1px solid var(--border);color:var(--text2);font-family:'DM Mono',monospace;}
-        .mz-ic--AB{color:#2ebd7a;border-color:#2ebd7a55;}
-        .mz-ic--AN{color:#5aa9e6;border-color:#5aa9e655;}
-        .mz-ic--RE{color:#e8a020;border-color:#e8a02055;}
-        .mz-info{min-width:0;font-size:13px;color:var(--text1);display:flex;flex-direction:column;gap:3px;}
-        .mz-meta{font-size:12px;color:var(--text3);overflow-wrap:anywhere;}
-        .mz-sugg{font-size:12.5px;color:#2ebd7a;margin-top:2px;}
-        .mz-sugg--none{color:var(--text2);}
-        .mz-acts{margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;}
-        .mz-ign{color:var(--text3);}
-        .mz-sub-form{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;}
-        .mz-inp{flex:1;min-width:180px;background:var(--bg2);border:1px solid var(--border);border-radius:7px;padding:7px 10px;color:var(--text1);font-size:13px;font-family:inherit;box-sizing:border-box;}
-        .mz-inp--kurz{flex:0 1 180px;}
-        .mz-inp:focus{outline:none;border-color:var(--r);}
-        .mz-ignoriert{margin-top:22px;}
-        .mz-link{background:none;border:none;color:var(--text3);font-size:12.5px;cursor:pointer;padding:0;font-family:inherit;}
-        .mz-ign-row{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px;color:var(--text2);padding:6px 0;border-bottom:1px solid var(--border);}
-        .btn{padding:7px 14px;border-radius:7px;font-size:13px;font-weight:600;cursor:pointer;border:none;font-family:inherit;transition:background .15s;text-decoration:none;display:inline-flex;align-items:center;}
-        .btn-primary{background:var(--r);color:#fff;}
-        .btn-primary:hover:not(:disabled){background:var(--r2);}
-        .btn:disabled{opacity:.5;cursor:default;}
-        .btn-ghost{background:var(--bg2);color:var(--text2);border:1px solid var(--border);}
-        .btn-ghost:hover:not(:disabled),.btn--on{background:var(--bg3);color:var(--text1);}
-        .spinner{width:16px;height:16px;border:2px solid var(--bg3);border-top-color:var(--r);border-radius:50%;animation:spin .6s linear infinite;}
-        @keyframes spin{to{transform:rotate(360deg);}}
-      `}</style>
     </div>
   );
 }

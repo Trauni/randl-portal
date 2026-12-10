@@ -692,6 +692,9 @@ td.mono { font-family: 'DM Mono', monospace; font-size: 12.5px; }
 .ui-check { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--text1); cursor: pointer; }
 .ui-check input { width: 18px; height: 18px; accent-color: var(--r); }
 .ui-aktionen { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+/* Aufklappzeile in einem Panel (z. B. „Bearbeitet (letzte 30 Tage)“) */
+.ui-klapp { display: flex; align-items: center; gap: 8px; width: 100%; padding: 12px 14px; background: none; border: 0; cursor: pointer; font: inherit; font-size: 15px; color: var(--text2); text-align: left; }
+.ui-klapp:hover { color: var(--text1); }
 
 /* Bildkacheln */
 .ui-kacheln { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--kachel, 220px), 1fr)); gap: 14px; }

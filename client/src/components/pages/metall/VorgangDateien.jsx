@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
+import { Panel, Tag } from '../../ui';
+import { Meldung } from '../content/bausteine';
 
 // Fotos & Dateien im Vorgangsdetail (#372): Upload (auch direkt mit der Handykamera), Vorschau,
 // „Für Kunde sichtbar“ (Standard nur intern), Beschreibung, Löschen. Ablage im Portal, ein Ordner pro Vorgang.
@@ -95,76 +97,72 @@ export default function VorgangDateien({ vorgangId }) {
   const freigegeben = dateien.filter(d => d.fuer_kunde_sichtbar).length;
   const laeuft = fortschritt !== null;
 
+  const leer = text => <p style={{ margin: 0, padding: 24, fontSize: 15, color: 'var(--text2)' }}>{text}</p>;
+
   return (
-    <div className={`card vd-card vdd${ziehen ? ' vdd--drop' : ''}`}
+    <Panel className={ziehen ? 'vdd--drop' : ''} title="Fotos und Dateien"
       onDragOver={e => { e.preventDefault(); setZiehen(true); }}
       onDragLeave={() => setZiehen(false)}
-      onDrop={e => { e.preventDefault(); setZiehen(false); if (!laeuft) lade(e.dataTransfer.files); }}>
-      <div className="vd-card-h">
-        <h3>Fotos & Dateien</h3>
-        <span className="vd-small">{dateien.length ? `${dateien.length} · ${freigegeben} für den Kunden sichtbar` : 'Standard: nur intern'}</span>
-        <span style={{ flex: 1 }} />
+      onDrop={e => { e.preventDefault(); setZiehen(false); if (!laeuft) lade(e.dataTransfer.files); }}
+      actions={<>
+        <span className="ui-table-sub" style={{ alignSelf: 'center' }}>{dateien.length ? `${dateien.length} · ${freigegeben} für den Kunden sichtbar` : 'Standard: nur intern'}</span>
         <input ref={kamera} type="file" accept="image/*" capture="environment" hidden onChange={e => lade(e.target.files)} />
         <input ref={auswahl} type="file" accept={ERLAUBT} multiple hidden onChange={e => lade(e.target.files)} />
-        <button className="btn btn-primary btn-sm vdd-kamera" disabled={laeuft} onClick={() => kamera.current?.click()}>Foto aufnehmen</button>
-        <button className="btn btn-ghost btn-sm" disabled={laeuft} onClick={() => auswahl.current?.click()}>Dateien wählen</button>
-      </div>
+        <button type="button" className="btn btn-primary btn-sm vdd-kamera" disabled={laeuft} onClick={() => kamera.current?.click()}>Foto aufnehmen</button>
+        <button type="button" className="btn btn-secondary btn-sm" disabled={laeuft} onClick={() => auswahl.current?.click()}>Dateien wählen</button>
+      </>}>
 
-      {laeuft && <div className="vdd-progress"><div style={{ width: `${fortschritt}%` }} /><span>Lade hoch … {fortschritt} %</span></div>}
-      {error && <div className="alert alert--error vdd-msg">{error}</div>}
-      {hinweis && !error && <div className="alert alert--success vdd-msg">{hinweis}</div>}
+      {laeuft && <div className="vdd-progress" role="status"><div style={{ width: `${fortschritt}%` }} /><span>Lade hoch … {fortschritt} %</span></div>}
+      {error && <Meldung msg={{ ok: false, text: error }} style={{ margin: '12px 14px 0' }} />}
+      {hinweis && !error && <Meldung msg={{ ok: true, text: hinweis }} style={{ margin: '12px 14px 0' }} />}
 
-      {loading ? <div className="vd-empty">Lade Dateien…</div>
-        : dateien.length === 0 ? <div className="vd-empty">Noch keine Dateien. Fotos, PDF, DXF/DWG oder STEP bis {MAX_MB} MB – am PC auch per Ziehen und Ablegen.</div>
+      {loading ? leer('Lade Dateien…')
+        : dateien.length === 0 ? leer(`Noch keine Dateien. Fotos, PDF, DXF/DWG oder STEP bis ${MAX_MB} MB – am PC auch per Ziehen und Ablegen.`)
         : (
           <div className="vdd-grid">
             {dateien.map(d => (
-              <div key={d.id} className={`vdd-item${d.fuer_kunde_sichtbar ? ' vdd-item--frei' : ''}`}>
+              <div key={d.id} className="vdd-item">
                 <a className="vdd-thumb" href={`${basis}/${d.id}`} target="_blank" rel="noreferrer" title="Öffnen">
                   {d.vorschau ? <img src={`${basis}/${d.id}/vorschau`} alt={d.dateiname} loading="lazy" /> : <span className="vdd-ext">{ART[d.art] || 'Datei'}</span>}
                 </a>
                 <div className="vdd-info">
                   <a className="vdd-name" href={`${basis}/${d.id}?download=1`} title="Herunterladen">{d.dateiname}</a>
-                  {d.beschreibung && <div className="vdd-desc">{d.beschreibung}</div>}
-                  <div className="vd-small">{groesse(d.groesse_bytes)} · {fmt(d.hochgeladen_am)}{d.quelle === 'kunde' ? ' · vom Kunden' : d.hochgeladen_von_name ? ` · ${d.hochgeladen_von_name}` : ''}</div>
+                  {d.beschreibung && <div style={{ fontSize: 14, color: 'var(--text2)', overflowWrap: 'anywhere' }}>{d.beschreibung}</div>}
+                  <div className="ui-table-sub">{groesse(d.groesse_bytes)} · {fmt(d.hochgeladen_am)}{d.quelle === 'kunde' ? ' · vom Kunden' : d.hochgeladen_von_name ? ` · ${d.hochgeladen_von_name}` : ''}</div>
+                  <div><Tag tone={d.fuer_kunde_sichtbar ? 'ok' : 'mute'}>{d.fuer_kunde_sichtbar ? 'Kunde sieht es' : 'nur intern'}</Tag></div>
                 </div>
                 <div className="vdd-acts">
-                  <label className="vdd-switch" title={d.fuer_kunde_sichtbar && d.sichtbar_geaendert_von_name ? `freigegeben von ${d.sichtbar_geaendert_von_name}` : undefined}>
+                  <label className="ui-check" style={{ fontSize: 14 }} title={d.fuer_kunde_sichtbar && d.sichtbar_geaendert_von_name ? `freigegeben von ${d.sichtbar_geaendert_von_name}` : undefined}>
                     <input type="checkbox" checked={d.fuer_kunde_sichtbar} disabled={!!busy} onChange={() => sichtbar(d)} />
                     <span>{busy === `s-${d.id}` ? '…' : 'Für Kunde sichtbar'}</span>
                   </label>
-                  <span style={{ flex: 1 }} />
-                  <button className="btn btn-ghost btn-sm" disabled={!!busy} onClick={() => beschreibung(d)}>Beschreibung</button>
-                  <button className="btn btn-ghost btn-sm vdd-del" disabled={!!busy} onClick={() => loeschen(d)}>Löschen</button>
+                  <span className="ui-aktionen" style={{ gap: 6 }}>
+                    <button type="button" className="btn btn-secondary btn-sm" disabled={!!busy} onClick={() => beschreibung(d)}>Beschreibung</button>
+                    <button type="button" className="btn btn-ghost btn-sm" disabled={!!busy} onClick={() => loeschen(d)}>Löschen</button>
+                  </span>
                 </div>
               </div>
             ))}
           </div>
         )}
       <style>{css}</style>
-    </div>
+    </Panel>
   );
 }
 
 const css = `
-  .vdd--drop{border-color:var(--r);box-shadow:0 0 0 2px #c0392b33;}
-  .vdd-msg{margin:10px 16px 0;}
-  .vdd-progress{position:relative;margin:10px 16px 0;height:22px;border-radius:6px;background:var(--bg2);border:1px solid var(--border);overflow:hidden;}
-  .vdd-progress div{position:absolute;inset:0 auto 0 0;background:#c0392b55;transition:width .2s;}
-  .vdd-progress span{position:relative;display:block;text-align:center;font-size:12px;line-height:20px;color:var(--text1);}
-  .vdd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;padding:14px 16px;}
+  .vdd--drop{border-color:var(--r);box-shadow:0 0 0 2px color-mix(in srgb, var(--r) 22%, transparent);}
+  .vdd-progress{position:relative;margin:12px 14px 0;height:26px;border-radius:8px;background:var(--bg2);border:1px solid var(--border);overflow:hidden;}
+  .vdd-progress div{position:absolute;inset:0 auto 0 0;background:color-mix(in srgb, var(--r) 30%, transparent);transition:width .2s;}
+  .vdd-progress span{position:relative;display:block;text-align:center;font-size:13px;line-height:24px;color:var(--text1);}
+  .vdd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;padding:14px;}
   .vdd-item{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:8px;background:var(--bg2);overflow:hidden;min-width:0;}
-  .vdd-item--frei{border-color:#2ebd7a88;}
   .vdd-thumb{display:flex;align-items:center;justify-content:center;aspect-ratio:4/3;background:var(--bg3);overflow:hidden;text-decoration:none;}
   .vdd-thumb img{width:100%;height:100%;object-fit:cover;display:block;}
-  .vdd-ext{font-family:'DM Mono',monospace;font-size:15px;font-weight:700;color:var(--text2);}
-  .vdd-info{padding:8px 10px 4px;display:flex;flex-direction:column;gap:3px;min-width:0;}
-  .vdd-name{font-size:13px;font-weight:600;color:var(--text1);text-decoration:none;overflow-wrap:anywhere;}
+  .vdd-ext{font-family:var(--font-head);font-size:22px;font-weight:700;color:var(--text2);}
+  .vdd-info{padding:10px 12px 4px;display:flex;flex-direction:column;gap:4px;min-width:0;}
+  .vdd-name{font-size:15px;font-weight:600;color:var(--text1);text-decoration:none;overflow-wrap:anywhere;}
   .vdd-name:hover{text-decoration:underline;}
-  .vdd-desc{font-size:12px;color:var(--text2);overflow-wrap:anywhere;}
-  .vdd-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 10px 10px;margin-top:auto;}
-  .vdd-switch{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text1);cursor:pointer;}
-  .vdd-switch input{width:16px;height:16px;accent-color:#2ebd7a;cursor:pointer;}
-  .vdd-del{color:var(--text3);}
+  .vdd-acts{display:flex;flex-direction:column;gap:8px;padding:8px 12px 12px;margin-top:auto;}
   @media (min-width:761px){ .btn.vdd-kamera{display:none;} }
 `;
