@@ -1,6 +1,9 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Panel, Tag } from '../../ui';
+import { Seitenkopf, Meldung, Laedt, Chips } from '../content/bausteine';
 
+// Aussehen: Bausteine des neuen Looks (#609), Abläufe unverändert.
 // Alle Auftraege Metallarbeiten: Suche, Filter und Belegkette pro Zeile (#367), Vorgang anlegen
 // (Auftrag per Telefon/Mail, #384) und den ersten Beleg „In Lexware anlegen“ (#365). Klick → Detail (#368).
 
@@ -9,6 +12,8 @@ const STATUS = { draft: 'Entwurf', open: 'offen', accepted: 'angenommen', reject
 const ARTEN = [['alle', 'Alle'], ['AN', 'Angebote'], ['AB', 'Auftragsbestätigungen'], ['LS', 'Lieferscheine'], ['RE', 'Rechnungen']];
 const KETTE = [['AN', 'Angebot'], ['AB', 'Auftragsbestätigung'], ['LS', 'Lieferschein'], ['RE', 'Rechnung']];
 const RE_STATUS = { ...STATUS, paid: 'bezahlt', paidoff: 'ausgebucht', overdue: 'überfällig' };
+const TON = { ok: 'ok', warn: 'warn', rot: 'err' };
+const Zeile = ({ label, children }) => <label style={{ display: 'grid', gap: 4, minWidth: 0 }}><span className="form-label" style={{ margin: 0 }}>{label}</span>{children}</label>;
 
 // Treffer markieren (erste Fundstelle, ohne Gross/Klein)
 function Hl({ text, q }) {
@@ -141,96 +146,94 @@ export default function Vorgaenge() {
   };
 
   return (
-    <div className="mv-root">
-      <div className="mv-hdr">
-        <div><h1 className="mv-title">Alle Aufträge</h1><p className="mv-sub">Maschinenbau — Vorgänge mit Belegkette aus Lexware</p></div>
-        <button className="btn btn-primary" onClick={() => { setShowForm(v => !v); setError(''); }}>
+    <div style={{ display: 'grid', gap: 16, maxWidth: 1280 }}>
+      <Seitenkopf titel="Alle Aufträge" text="Maschinenbau: Vorgänge mit Belegkette aus Lexware.">
+        <button type="button" className={`btn ${showForm ? 'btn-secondary' : 'btn-primary'}`} onClick={() => { setShowForm(v => !v); setError(''); }}>
           {showForm ? 'Abbrechen' : '+ Neuer Vorgang'}
         </button>
-      </div>
+      </Seitenkopf>
 
-      {error && <div className="alert alert--error">{error}</div>}
-      {success && <div className="alert alert--success">{success}</div>}
+      {error && <Meldung msg={{ ok: false, text: error }} />}
+      {success && <Meldung msg={{ ok: true, text: success }} />}
 
       {showForm && (
-        <div className="card mv-form">
-          <div className="mv-grid">
-            <div className="mv-ff">
-              <label className="mv-lbl">MB-Kunde</label>
-              <select className="mv-inp" value={form.kunde_id} onChange={e => setKunde(e.target.value)}>
-                <option value="">– wählen –</option>
-                {kunden.map(k => <option key={k.id} value={k.id}>{k.name}{k.kdnr ? ` (${k.kdnr})` : ''}</option>)}
+        <Panel title="Neuer Vorgang">
+          <div className="ui-panel-body ui-form">
+            <div className="ui-spalten">
+              <Zeile label="MB-Kunde">
+                <select className="form-select" value={form.kunde_id} onChange={e => setKunde(e.target.value)}>
+                  <option value="">– wählen –</option>
+                  {kunden.map(k => <option key={k.id} value={k.id}>{k.name}{k.kdnr ? ` (${k.kdnr})` : ''}</option>)}
+                </select>
+                {kunden.length === 0 && <span className="ui-hint">Noch keine MB-Kunden – erst unter MB-Kunden den Merker setzen.</span>}
+              </Zeile>
+              <Zeile label="Bestellnr. des Kunden (optional)">
+                <input className="form-input" value={form.kunden_bestellnr} maxLength={100} placeholder="z. B. 4711"
+                  onChange={e => set('kunden_bestellnr', e.target.value)} />
+              </Zeile>
+            </div>
+            <Zeile label="Bezeichnung">
+              <input className="form-input" value={form.bezeichnung} maxLength={255} placeholder="z. B. Geländer Terrasse, verzinkt"
+                onChange={e => set('bezeichnung', e.target.value)} />
+            </Zeile>
+            <div style={{ display: 'grid', gap: 6 }}>
+              <span className="form-label" style={{ margin: 0 }}>Grundlage</span>
+              <div className="ui-aktionen" role="radiogroup" aria-label="Grundlage" style={{ gap: '8px 20px' }}>
+                {[['neu', 'Neu – Angebot folgt'], ['angebot', 'Aus Angebot'], ['vorlage', 'Nachbestellung']].map(([w, t]) => (
+                  <label key={w} className="ui-check"><input type="radio" name="grundlage" checked={form.grundlage === w} onChange={() => set('grundlage', w)} /> {t}</label>
+                ))}
+              </div>
+            </div>
+            {form.grundlage === 'angebot' && (
+              <select className="form-select" aria-label="Angebot" value={form.angebot_beleg_id} onChange={e => set('angebot_beleg_id', e.target.value)} disabled={!form.kunde_id}>
+                <option value="">{form.kunde_id ? (auswahl.angebote.length ? '– Angebot wählen –' : 'Keine Angebote in Lexware') : 'Erst Kunde wählen'}</option>
+                {auswahl.angebote.map(a => (
+                  <option key={a.id} value={a.id}>
+                    {a.belegnummer || 'Entwurf'} · {fmt(a.belegdatum)} · {STATUS[a.belegstatus] || a.belegstatus}{a.vorgaenge > 0 ? ` · schon ${a.vorgaenge}× bestellt` : ''}
+                  </option>
+                ))}
               </select>
-              {kunden.length === 0 && <div className="mv-hint">Noch keine MB-Kunden – erst unter MB-Kunden den Merker setzen.</div>}
+            )}
+            {form.grundlage === 'vorlage' && (
+              <select className="form-select" aria-label="Vorgang, der nachbestellt wird" value={form.vorlage_vorgang_id} onChange={e => set('vorlage_vorgang_id', e.target.value)} disabled={!form.kunde_id}>
+                <option value="">{form.kunde_id ? (auswahl.vorgaenge.length ? '– Vorgang wählen –' : 'Noch keine Vorgänge') : 'Erst Kunde wählen'}</option>
+                {auswahl.vorgaenge.map(v => <option key={v.id} value={v.id}>{v.vorgangsnummer} · {v.bezeichnung}</option>)}
+              </select>
+            )}
+            <div className="ui-aktionen" style={{ justifyContent: 'flex-end' }}>
+              <button type="button" className="btn btn-primary" onClick={submit} disabled={submitting}>
+                {submitting ? 'Wird angelegt…' : 'Vorgang anlegen'}
+              </button>
             </div>
-            <div className="mv-ff">
-              <label className="mv-lbl">Bestellnr. des Kunden (optional)</label>
-              <input className="mv-inp" value={form.kunden_bestellnr} maxLength={100} placeholder="z. B. 4711"
-                onChange={e => set('kunden_bestellnr', e.target.value)} />
-            </div>
           </div>
-
-          <div className="mv-ff">
-            <label className="mv-lbl">Bezeichnung</label>
-            <input className="mv-inp" value={form.bezeichnung} maxLength={255} placeholder="z. B. Geländer Terrasse, verzinkt"
-              onChange={e => set('bezeichnung', e.target.value)} />
-          </div>
-
-          <label className="mv-lbl" style={{ marginTop: 6 }}>Grundlage</label>
-          <div className="mv-radio">
-            {[['neu', 'Neu – Angebot folgt'], ['angebot', 'Aus Angebot'], ['vorlage', 'Nachbestellung']].map(([w, t]) => (
-              <label key={w}><input type="radio" name="grundlage" checked={form.grundlage === w} onChange={() => set('grundlage', w)} /> {t}</label>
-            ))}
-          </div>
-
-          {form.grundlage === 'angebot' && (
-            <select className="mv-inp" value={form.angebot_beleg_id} onChange={e => set('angebot_beleg_id', e.target.value)} disabled={!form.kunde_id}>
-              <option value="">{form.kunde_id ? (auswahl.angebote.length ? '– Angebot wählen –' : 'Keine Angebote in Lexware') : 'Erst Kunde wählen'}</option>
-              {auswahl.angebote.map(a => (
-                <option key={a.id} value={a.id}>
-                  {a.belegnummer || 'Entwurf'} · {fmt(a.belegdatum)} · {STATUS[a.belegstatus] || a.belegstatus}{a.vorgaenge > 0 ? ` · schon ${a.vorgaenge}× bestellt` : ''}
-                </option>
-              ))}
-            </select>
-          )}
-          {form.grundlage === 'vorlage' && (
-            <select className="mv-inp" value={form.vorlage_vorgang_id} onChange={e => set('vorlage_vorgang_id', e.target.value)} disabled={!form.kunde_id}>
-              <option value="">{form.kunde_id ? (auswahl.vorgaenge.length ? '– Vorgang wählen –' : 'Noch keine Vorgänge') : 'Erst Kunde wählen'}</option>
-              {auswahl.vorgaenge.map(v => <option key={v.id} value={v.id}>{v.vorgangsnummer} · {v.bezeichnung}</option>)}
-            </select>
-          )}
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14 }}>
-            <button className="btn btn-primary" onClick={submit} disabled={submitting}>
-              {submitting ? 'Wird angelegt…' : 'Vorgang anlegen'}
-            </button>
-          </div>
-        </div>
+        </Panel>
       )}
 
-      <div className="mv-search">
-        <input className="mv-inp mv-q" type="search" value={q} onChange={e => setQ(e.target.value)} aria-label="Suche"
-          placeholder="Belegnummer, Vorgang, Bestellnr., Kunde, Bezeichnung …" />
-        <select className="mv-inp mv-status" value={status} onChange={e => setStatus(e.target.value)} aria-label="Status">
-          <option value="laufend">Laufend</option>
-          <option value="abgeschlossen">Abgeschlossen</option>
-          <option value="abgebrochen">Abgebrochen</option>
-          <option value="alle">Alle Status</option>
-        </select>
-      </div>
-      <div className="mv-chips" role="group" aria-label="Belegart">
-        {ARTEN.map(([k, l]) => <button key={k} aria-pressed={art === k} onClick={() => setArt(k)}>{l}</button>)}
-      </div>
-      <div className="mv-count">
-        {loading ? 'Lade …' : `${info.gesamt} ${info.gesamt === 1 ? 'Vorgang' : 'Vorgänge'}${suche ? ` für „${suche}“` : ''}`}
-        {!loading && info.mehr && ' · nur die neuesten angezeigt, bitte Suche eingrenzen'}
-      </div>
+      <Panel>
+        <div className="ui-panel-body ui-form">
+          <div className="ui-aktionen">
+            <input className="form-input" style={{ flex: '1 1 280px', width: 'auto' }} type="search" value={q} onChange={e => setQ(e.target.value)} aria-label="Suche"
+              placeholder="Belegnummer, Vorgang, Bestellnr., Kunde, Bezeichnung …" />
+            <select className="form-select" style={{ flex: '0 1 200px', width: 'auto' }} value={status} onChange={e => setStatus(e.target.value)} aria-label="Status">
+              <option value="laufend">Laufend</option>
+              <option value="abgeschlossen">Abgeschlossen</option>
+              <option value="abgebrochen">Abgebrochen</option>
+              <option value="alle">Alle Status</option>
+            </select>
+          </div>
+          <Chips label="Belegart" value={art} onChange={setArt} items={ARTEN.map(([id, label]) => ({ id, label }))} />
+          <p className="ui-hint" role="status">
+            {loading ? 'Lade …' : `${info.gesamt} ${info.gesamt === 1 ? 'Vorgang' : 'Vorgänge'}${suche ? ` für „${suche}“` : ''}`}
+            {!loading && info.mehr && ' · nur die neuesten angezeigt, bitte Suche eingrenzen'}
+          </p>
+        </div>
+      </Panel>
 
-      {loading && vorgaenge.length === 0 ? <div className="mv-loading"><div className="spinner" />Lade Vorgänge…</div>
-        : vorgaenge.length === 0 ? <div className="mv-empty">{suche || art !== 'alle' || status !== 'alle'
+      {loading && vorgaenge.length === 0 ? <Laedt text="Lade Vorgänge…" />
+        : vorgaenge.length === 0 ? <Panel><p style={{ margin: 0, padding: 24, fontSize: 15, color: 'var(--text2)' }}>{suche || art !== 'alle' || status !== 'alle'
           ? 'Kein Vorgang gefunden. Nicht zugeordnete Belege stehen unter „Belege zuordnen“.'
-          : 'Noch keine Vorgänge vorhanden.'}</div>
-        : <div className="mv-table">
+          : 'Noch keine Vorgänge vorhanden.'}</p></Panel>
+        : <Panel className="mv-table">
           <div className="mv-row mv-head"><span>Vorgang</span><span>Kunde</span><span>Bezeichnung</span><span>Belegkette</span><span>Status</span><span>Aktualisiert</span></div>
           {vorgaenge.map(v => {
             const offen = !v.abgebrochen_am;
@@ -239,30 +242,30 @@ export default function Vorgaenge() {
                 <div className="mv-row mv-click" role="link" tabIndex={0}
                   onClick={() => navigate(`/metallarbeiten/vorgaenge/${v.id}`)}
                   onKeyDown={e => e.key === 'Enter' && navigate(`/metallarbeiten/vorgaenge/${v.id}`)}>
-                  <span className="mv-c-nr">
-                    <span className="mv-nr"><Hl text={v.vorgangsnummer} q={suche} /></span>
-                    {v.kunden_bestellnr && <span className="mv-small">Bestellnr. <Hl text={v.kunden_bestellnr} q={suche} /></span>}
-                    {v.vorlage_nr && <span className="mv-small">Nachbestellung von {v.vorlage_nr}</span>}
+                  <span className="mv-c">
+                    <b><Hl text={v.vorgangsnummer} q={suche} /></b>
+                    {v.kunden_bestellnr && <span className="ui-table-sub">Bestellnr. <Hl text={v.kunden_bestellnr} q={suche} /></span>}
+                    {v.vorlage_nr && <span className="ui-table-sub">Nachbestellung von {v.vorlage_nr}</span>}
                   </span>
-                  <span className="mv-c-kunde">
+                  <span className="mv-c">
                     <span><Hl text={v.kunde_name} q={suche} /></span>
-                    {v.kdnr && <span className="mv-small">KdNr <Hl text={v.kdnr} q={suche} /></span>}
+                    {v.kdnr && <span className="ui-table-sub">KdNr <Hl text={v.kdnr} q={suche} /></span>}
                   </span>
-                  <span className="mv-bez"><Hl text={v.bezeichnung} q={suche} /></span>
+                  <b className="mv-bez"><Hl text={v.bezeichnung} q={suche} /></b>
                   <Kette v={v} q={suche} />
-                  <span><span className={`mv-chip mv-chip--${v.status.ton}`}>{v.status.text}</span></span>
-                  <span className="mv-date">{fmt(v.aktualisiert)}</span>
+                  <span><Tag tone={TON[v.status.ton] || 'mute'}>{v.status.text}</Tag></span>
+                  <span className="ui-table-sub">{fmt(v.aktualisiert)}</span>
                 </div>
                 {offen && !v.ab_nr && (
-                  <div className="mv-item-actions">
+                  <div className="ui-aktionen" style={{ padding: '0 14px 11px', justifyContent: 'flex-end' }}>
                     {/* Neuer Vorgang beginnt immer mit einem Angebot (Konzept Entscheidung 2);
                         AB nur aus dem Angebot oder bei einer Nachbestellung */}
                     {!v.angebot_nr && !v.vorlage_nr ? (
-                      <button className="btn btn-primary" disabled={!!lexBusy} onClick={() => inLexware(v, 'angebot')}>
+                      <button type="button" className="btn btn-primary btn-sm" disabled={!!lexBusy} onClick={() => inLexware(v, 'angebot')}>
                         {lexBusy === `${v.id}-angebot` ? 'Wird angelegt…' : 'In Lexware: Angebot'}
                       </button>
                     ) : (
-                      <button className="btn btn-primary" disabled={!!lexBusy}
+                      <button type="button" className="btn btn-primary btn-sm" disabled={!!lexBusy}
                         title={v.angebot_status === 'draft' ? 'Geht erst, wenn das Angebot in Lexware fertiggestellt ist' : ''}
                         onClick={() => inLexware(v, 'ab')}>
                         {lexBusy === `${v.id}-ab` ? 'Wird angelegt…' : v.angebot_nr ? 'In Lexware: AB aus Angebot' : 'In Lexware: AB (Nachbestellung)'}
@@ -273,78 +276,32 @@ export default function Vorgaenge() {
               </div>
             );
           })}
-        </div>}
+        </Panel>}
 
       <style>{`
-        .mv-root{padding:18px;max-width:1180px;}
-        .mv-hdr{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:18px;gap:12px;}
-        .mv-title{font-size:20px;font-weight:700;color:var(--text1);margin:0 0 4px;}
-        .mv-sub{font-size:13px;color:var(--text3);margin:0;}
-        .mv-loading{display:flex;gap:10px;align-items:center;color:var(--text2);padding:30px 0;}
-        .mv-empty{color:var(--text3);font-size:13px;padding:30px 0;}
-        .alert{padding:10px 14px;border-radius:7px;font-size:13px;margin-bottom:14px;}
-        .alert--error{background:#3a1515;border:1px solid var(--red2);color:var(--red2);}
-        .alert--success{background:#0e2e1e;border:1px solid var(--green);color:var(--green);}
-        .card{background:var(--bg1);border:1px solid var(--border);border-radius:9px;}
-        .mv-form{padding:18px;margin-bottom:18px;}
-        .mv-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
-        @media (max-width:640px){.mv-grid{grid-template-columns:1fr;gap:0;}}
-        .mv-ff{margin-bottom:6px;}
-        .mv-lbl{font-size:11px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.05em;display:block;margin-bottom:5px;}
-        .mv-inp{background:var(--bg2);border:1px solid var(--border);border-radius:7px;padding:7px 10px;color:var(--text1);font-size:13px;font-family:inherit;width:100%;box-sizing:border-box;margin-bottom:6px;}
-        .mv-inp:focus{outline:none;border-color:var(--r);}
-        .mv-inp:disabled{opacity:.6;}
-        .mv-hint{font-size:11px;color:var(--text3);margin:-2px 0 6px;}
-        .mv-radio{display:flex;flex-wrap:wrap;gap:16px;font-size:13px;color:var(--text2);margin-bottom:8px;}
-        .mv-radio label{display:flex;align-items:center;gap:6px;cursor:pointer;}
-        .mv-search{display:flex;gap:10px;flex-wrap:wrap;}
-        .mv-search .mv-inp{margin-bottom:10px;}
-        .mv-q{flex:1 1 280px;width:auto;font-size:14px;padding:9px 12px;}
-        .mv-status{flex:1 0 170px;max-width:220px;width:auto;}
-        .mv-chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;}
-        .mv-chips button{padding:5px 12px;border-radius:14px;font-size:12px;font-weight:600;font-family:inherit;cursor:pointer;background:var(--bg2);border:1px solid var(--border);color:var(--text2);}
-        .mv-chips button[aria-pressed="true"]{background:var(--r);border-color:var(--r);color:#fff;}
-        .mv-count{font-size:12px;color:var(--text3);margin-bottom:10px;}
-        .mv-table{background:var(--bg1);border:1px solid var(--border);border-radius:9px;overflow:hidden;}
-        .mv-row{display:grid;grid-template-columns:130px minmax(0,1.1fr) minmax(0,1.5fr) 150px 185px 95px;gap:12px;align-items:center;padding:11px 14px;}
-        .mv-head{font-size:11px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.05em;background:var(--bg2);border-bottom:1px solid var(--border);}
+        .mv-table{overflow:hidden;}
+        .mv-row{display:grid;grid-template-columns:140px minmax(0,1.1fr) minmax(0,1.5fr) 170px 190px 110px;gap:12px;align-items:center;padding:11px 14px;font-size:15px;color:var(--text1);}
+        .mv-head{font-family:var(--font-head);font-size:16px;font-weight:600;color:var(--text2);border-bottom:1px solid var(--border);}
         .mv-item{border-bottom:1px solid var(--border);}
         .mv-item:last-child{border-bottom:none;}
         .mv-item:hover{background:var(--bg2);}
         .mv-click{cursor:pointer;}
         .mv-click:focus-visible{outline:2px solid var(--r);outline-offset:-2px;}
-        .mv-c-nr,.mv-c-kunde{display:flex;flex-direction:column;gap:2px;min-width:0;font-size:13px;color:var(--text1);}
-        .mv-nr{font-size:12px;color:var(--text1);font-family:'DM Mono',monospace;}
-        .mv-small{font-size:11px;color:var(--text3);}
-        .mv-bez{font-size:13px;font-weight:600;color:var(--text1);min-width:0;overflow-wrap:anywhere;}
-        .mv-row mark{background:#f5c54266;color:inherit;border-radius:2px;padding:0 1px;}
+        .mv-c{display:flex;flex-direction:column;gap:2px;min-width:0;overflow-wrap:anywhere;}
+        .mv-bez{min-width:0;overflow-wrap:anywhere;}
+        .mv-row mark{background:var(--warn-bg);color:inherit;border-radius:2px;padding:0 1px;}
         .mv-chain{display:flex;align-items:center;}
         .mv-chain-step{display:flex;align-items:center;}
         .mv-chain-step i{display:block;width:8px;height:1px;background:var(--border);}
-        .mv-chain-step span{font-size:10px;font-weight:700;font-family:'DM Mono',monospace;padding:3px 5px;border-radius:5px;border:1px dashed var(--border);color:var(--text3);cursor:default;}
-        .mv-chain-step span.on{border-style:solid;border-color:#2ebd7a66;background:#0d2318;color:#2ebd7a;}
-        .mv-chain-step span.hit{border-style:solid;border-color:#f5c542;background:#f5c54233;color:var(--text1);}
-        .mv-chain-step span.skip{opacity:.45;text-decoration:line-through;}
-        .mv-chain-step sup{font-size:8px;margin-left:1px;}
-        .mv-chip{display:inline-block;white-space:nowrap;font-size:11px;font-weight:600;padding:3px 9px;border-radius:10px;background:var(--bg2);border:1px solid var(--border);color:var(--text2);}
-        .mv-chip--ok{color:#2ebd7a;border-color:#2ebd7a44;background:#0d2318;}
-        .mv-chip--warn{color:#f5a742;border-color:#f5a74244;background:#2b1f0d;}
-        .mv-chip--rot{color:var(--red2);border-color:var(--red2);background:#3a1515;}
-        .mv-date{font-size:12px;color:var(--text3);}
+        .mv-chain-step span{font-size:12px;font-weight:700;padding:3px 6px;border-radius:4px;border:1px dashed var(--border);color:var(--text2);cursor:default;}
+        .mv-chain-step span.on{border:1px solid transparent;background:var(--ok-bg);color:var(--ok-fg);}
+        .mv-chain-step span.hit{border:1px solid transparent;background:var(--warn-bg);color:var(--warn-fg);}
+        .mv-chain-step span.skip{opacity:.5;text-decoration:line-through;}
+        .mv-chain-step sup{font-size:9px;margin-left:1px;}
         @media (max-width:900px){
           .mv-head{display:none;}
-          .mv-row{grid-template-columns:1fr auto;gap:6px 12px;}
-          .mv-bez{grid-column:1 / -1;}
+          .mv-row{grid-template-columns:minmax(0,1fr);gap:6px;}
         }
-        .mv-item-actions{margin:0 14px;padding:8px 0 11px;display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;}
-        .btn{padding:7px 14px;border-radius:7px;font-size:13px;font-weight:600;cursor:pointer;border:none;font-family:inherit;transition:background .15s;text-decoration:none;display:inline-flex;align-items:center;}
-        .btn-primary{background:var(--r);color:#fff;}
-        .btn-primary:hover:not(:disabled){background:var(--r2);}
-        .btn:disabled{opacity:.5;cursor:default;}
-        .btn-ghost{background:var(--bg2);color:var(--text2);border:1px solid var(--border);}
-        .btn-ghost:hover:not(:disabled){background:var(--bg3);color:var(--text1);}
-        .spinner{width:16px;height:16px;border:2px solid var(--bg3);border-top-color:var(--r);border-radius:50%;animation:spin .6s linear infinite;}
-        @keyframes spin{to{transform:rotate(360deg);}}
       `}</style>
     </div>
   );
