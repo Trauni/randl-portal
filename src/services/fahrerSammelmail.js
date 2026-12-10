@@ -1,7 +1,8 @@
 /**
  * Sammelmail Lagerverkauf an die Buchhaltung (#516, Konzept #513 Abschnitt 11.8).
  * Einmal am Tag ab der eingestellten Uhrzeit: alle Belege der Lager-Tablets des Tages als ein PDF und eine Übersicht
- * der Barverkäufe und Stornos mit Summe als Vorlage fürs Kassenbuch. Versand über das admin-backend des Shops
+ * der Barverkäufe und Stornos mit Summe als Vorlage fürs Kassenbuch. Dazu die Quittungen von den Touren (#558, Barzahler):
+ * Sie zählen zur Bar-Summe und stehen zusätzlich als eigene Zwischensumme in der Mail. Versand über das admin-backend des Shops
  * (POST /admin/portal-mail, Microsoft Graph als MAIL_FROM) – das Portal selbst verschickt keine Mails.
  *
  * Einstellungen (fahrer_einstellung):
@@ -9,7 +10,7 @@
  *   sammelmail_letzte  { tag, zeit, anzahl, an, uebersprungen? }   – damit jeder Tag nur einmal verschickt wird
  *   sammelmail_fehler  { zeit, meldung }                            – nächster Versuch frühestens nach 30 Minuten
  */
-const { belegePdf, summen, euro } = require('./fahrerBelegPdf');
+const { belegePdf, summen, euro, artName, istQuittung } = require('./fahrerBelegPdf');
 
 const NEUER_VERSUCH_MS = 30 * 60 * 1000;
 const json = (roh, ersatz) => { if (!roh) return ersatz; try { return JSON.parse(roh); } catch { return ersatz; } };
@@ -24,19 +25,22 @@ function mailHtml({ tag, belege }) {
   const gueltig = bv.filter((b) => !b.storniert_am);
   const s = summen(gueltig.flatMap((b) => b.positionen || []));
   const alt = belege.filter((b) => !b.amTag);
+  const tour = gueltig.filter(istQuittung);
+  const mitTour = belege.some(istQuittung);
   const zeilen = belege.map((b) => {
     const betrag = b.belegart === 'BV' ? euro(summen(b.positionen).bruttoCent) : '–';
     const status = b.storniert_am ? `storniert ${uhrDe(b.storniert_am)}${b.storno_grund ? `: ${esc(b.storno_grund)}` : ''}` : '';
     return `<tr${b.storniert_am ? ' style="color:#a00"' : ''}><td>${esc(b.ls_nummer)}</td><td>${b.amTag ? uhrDe(b.erstellt_am) : esc(new Date(b.erstellt_am).toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin' }))}</td>`
-      + `<td>${b.belegart === 'BV' ? 'Barverkauf' : 'Lieferschein'}</td><td>${esc(b.kundeName || (b.kunde_nr ? `Kunde ${b.kunde_nr}` : 'ohne Kunde'))}</td>`
-      + `<td>${esc(b.verkaeufer || '')}</td><td style="text-align:right">${betrag}</td><td>${status}</td></tr>`;
+      + `<td>${artName(b)}</td><td>${esc(b.kundeName || (b.kunde_nr ? `Kunde ${b.kunde_nr}` : 'ohne Kunde'))}</td>`
+      + `<td>${esc(b.verkaeufer || b.fahrer_name || '')}</td><td style="text-align:right">${betrag}</td><td>${status}</td></tr>`;
   }).join('');
-  return `<p>Guten Abend,</p><p>hier die Belege der Lager-Tablets vom ${datumDe(tag)}. Alle Belege stehen im PDF im Anhang.</p>`
+  return `<p>Guten Abend,</p><p>hier die Belege der Lager-Tablets${mitTour ? ' und die Quittungen von den Touren' : ''} vom ${datumDe(tag)}. Alle Belege stehen im PDF im Anhang.</p>`
     + `<table cellpadding="4" cellspacing="0" border="1" style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:13px">`
-    + '<tr style="background:#eee"><th>Nummer</th><th>Zeit</th><th>Art</th><th>Kunde</th><th>Verkäufer</th><th>Betrag</th><th>Storno</th></tr>'
+    + '<tr style="background:#eee"><th>Nummer</th><th>Zeit</th><th>Art</th><th>Kunde</th><th>Verkäufer/Fahrer</th><th>Betrag</th><th>Storno</th></tr>'
     + `${zeilen}</table>`
     + `<p><b>Barverkäufe:</b> ${gueltig.length}${bv.length > gueltig.length ? ` (dazu ${bv.length - gueltig.length} storniert)` : ''}, netto ${euro(s.nettoCent)}`
     + `${s.saetze.map((x) => `, MwSt. ${x.satz} % ${euro(x.mwstCent)}`).join('')}, <b>bar eingenommen ${euro(s.bruttoCent)}</b>.</p>`
+    + (tour.length ? `<p>Davon auf Tour kassiert: ${tour.length} Quittung${tour.length === 1 ? '' : 'en'}, ${euro(summen(tour.flatMap((b) => b.positionen || [])).bruttoCent)}.</p>` : '')
     + (alt.length ? `<p>Dabei sind ${alt.length} Barverkauf/Barverkäufe von früher, die nach dem letzten Versand storniert wurden.</p>` : '')
     + '<p>Diese Mail kommt automatisch aus dem Mitarbeiterportal (Gashandel → Einstellungen → Lagerverkauf).</p>';
 }
@@ -63,7 +67,7 @@ function erstelleSammelmail({ belege, einstellungen, senden, holeKundenstamm = a
       ...b, positionen: positionen.filter((p) => p.ls_nummer === b.ls_nummer),
       kundeName: b.kunde_name || namen.get(String(b.kunde_nr)) || null, amTag: new Date(b.erstellt_am) >= von,
     }));
-    const pdf = await belegePdf({ titel: `Lagerbelege ${datumDe(tag)}`, untertitel: 'Barverkäufe und Lieferscheine der Lager-Tablets', belege: voll, erstellt: new Date(uhr()) });
+    const pdf = await belegePdf({ titel: `Lagerbelege ${datumDe(tag)}`, untertitel: `Barverkäufe und Lieferscheine der Lager-Tablets${voll.some(istQuittung) ? ', Quittungen von den Touren' : ''}`, belege: voll, erstellt: new Date(uhr()) });
     const bar = summen(voll.filter((b) => b.belegart === 'BV' && !b.storniert_am).flatMap((b) => b.positionen)).bruttoCent;
     return {
       tag, belege: voll, pdf,

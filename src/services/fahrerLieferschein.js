@@ -239,7 +239,7 @@ function payload({ beleg, bestellung, kontaktId, lineItems }) {
 const istAbholung = (beleg) => beleg.belegart === 'LS' && !beleg.tour_id && beleg.geraet_rolle === 'lager';
 
 function belegSperren(beleg, jetzt = Date.now()) {
-  if (beleg.belegart !== 'LS') return null;            // Lager-Barverkäufe sind nicht betroffen
+  if (beleg.belegart !== 'LS') return null;            // Barverkauf am Lager und Quittung von der Tour (#558): kein Lexware-Lieferschein
   if (beleg.storniert_am) return null;                 // stornierter Beleg: kein Knopf
   const gruende = [];
   if (!istAbholung(beleg)) {

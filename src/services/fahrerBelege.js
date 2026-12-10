@@ -1,6 +1,7 @@
 /**
  * Belege und Vorgänge der Fahrer-App für das Büro (#516, #519): Lesen aus fahrer_beleg, fahrer_beleg_position und
- * fahrer_ereignis. Tour-Belege, Lieferscheine und Barverkäufe vom Lager-Tablet, Stornos.
+ * fahrer_ereignis. Tour-Belege (Lieferscheine und Quittungen für Barzahler, #558), Lieferscheine und Barverkäufe vom
+ * Lager-Tablet, Stornos.
  * Abgestellt (#574): art und abstellort stehen nur im Original-Ereignis (beleg.erstellt), nicht in fahrer_beleg.
  * Der Kunde steht am Stopp. Ein Beleg ohne Bestellung (#646, manuell = 1) hat keinen Stopp und trägt Name und Adresse selbst.
  * Zeiträume kommen als Date-Grenzen [von, bis) aus dem Aufrufer (deutsche Tagesgrenzen, siehe berlinTag).
@@ -120,13 +121,14 @@ async function vorgaenge({ von, bis, geraetId, typ, status, limit = 1000 }) {
 }
 
 /**
- * Belege der Lager-Tablets für die Sammelmail eines Tages: am Tag erstellt, dazu Barverkäufe aus früheren Tagen, die
- * erst nach dem letzten Versand storniert wurden (ein Storno nach 18 Uhr wäre sonst in keiner Mail).
+ * Belege für die Sammelmail eines Tages: alle Belege der Lager-Tablets und die Quittungen von den Touren (#558, BV vom
+ * Fahrer-Gerät). Am Tag erstellt, dazu Barverkäufe aus früheren Tagen, die erst nach dem letzten Versand storniert
+ * wurden (ein Storno nach 18 Uhr wäre sonst in keiner Mail). Lieferscheine von den Touren gehören nicht dazu.
  */
 async function lagerTag({ von, bis, stornoSeit }) {
   const [rows] = await getPool().query(
     `SELECT ${BELEG_FELDER}, b.unterschrift_png FROM ${BELEG_JOIN}
-      WHERE g.rolle = 'lager' AND ((b.erstellt_am >= ? AND b.erstellt_am < ?)
+      WHERE (g.rolle = 'lager' OR b.belegart = 'BV') AND ((b.erstellt_am >= ? AND b.erstellt_am < ?)
          OR (b.erstellt_am < ? AND b.storniert_am IS NOT NULL AND b.storniert_am >= ?))
       ORDER BY b.erstellt_am, b.ls_nummer`,
     [von, bis, von, stornoSeit || bis]);

@@ -175,7 +175,7 @@ test('heute: nur freigegebene/laufende Touren des Fahrers von heute, mit Stopps,
   const { status, daten } = await rufe('/heute');
   assert.equal(status, 200);
   assert.equal(daten.datum, '2026-11-13');
-  assert.deepEqual(daten.geraet, { kennung: 'T1', lsStand: 3 });
+  assert.deepEqual(daten.geraet, { kennung: 'T1', lsStand: 3, bvStand: 0 });
   assert.deepEqual(daten.touren.map((t) => t.id), ['1']);
   const t = daten.touren[0];
   assert.equal(t.version, '2');
@@ -693,7 +693,7 @@ test('lager (#516): Lieferschein am Lager übernimmt die Kundennummer aus dem Er
   assert.deepEqual([b.belegart, b.kundeNr, b.verkaeufer, b.zahlart, b.summeBruttoCent], ['LS', '10511', 'M. Huber', null, null]);
 });
 
-test('lager (#516): Barverkauf nur vom Lager-Gerät; Tablet übernimmt keine kunde_nr aus dem Ereignis', async () => {
+test('lager (#516): Barverkauf ohne Tour nur vom Lager-Gerät; Tablet übernimmt keine kunde_nr aus dem Ereignis', async () => {
   const vomTablet = { ...barverkauf('BV-T1-0001'), geraet: 'T1' };
   const { daten } = await senden([vomTablet]);
   assert.equal(daten.ergebnisse[0].code, 'bv_nur_lager');
@@ -748,4 +748,102 @@ test('lager (#516): Tagesgrenze in deutscher Zeit – 23:30 und 00:30 sind versc
   await senden([barverkauf('BV-L1-0001')], 'lager');
   const nachMitternacht = storno('BV-L1-0001', { storniert_am: new Date(Date.UTC(2026, 10, 13, 23, 30, 0)).toISOString() });
   assert.equal((await senden([nachMitternacht], 'lager')).daten.ergebnisse[0].code, 'storno_zu_spaet');
+});
+
+// ── Quittung von der Tour (#558) ─────────────────────────────────────────────
+// Barzahler: Das Fahrer-Gerät schickt statt des Lieferscheins eine BV-Nummer aus seinem eigenen BV-Nummernkreis.
+const quittung = (nr, nutzdaten = {}) => ev('beleg.erstellt', {
+  ls_nummer: nr, belegart: 'BV', tour_id: '1', stopp_id: '11', erstellt_am: new Date(uhrMs).toISOString(), unterzeichner: 'Huber',
+  unterschrift_png: 'iVBORw0KGgo=', zahlart: 'bar',
+  summen: { nettoCent: 5852, saetze: [{ satz: 19, nettoCent: 5852, mwstCent: 1112 }], mwstCent: 1112, bruttoCent: 6964 },
+  positionen: [{ artikelId: '7801200', bezeichnung: 'Propan 11 kg', soll: 2, geliefert: 2, leergut: 2, preisNettoCent: 2926, mwstSatz: 19 }],
+  ...nutzdaten,
+});
+
+test('quittung (#558): BV vom Fahrer-Tablet mit Stopp – Kunde aus dem Stopp, bar, Summen, Preise, Stopp beliefert', async () => {
+  const { daten } = await senden([ev('tour.gestartet', { tour_id: '1' }), quittung('BV-T1-0001')]);
+  assert.deepEqual(daten.ergebnisse.map((r) => r.status), ['ok', 'ok'], JSON.stringify(daten.ergebnisse));
+  assert.equal(daten.ergebnisse[1].markierung, undefined, 'reguläre Quittung trägt keine Markierung');
+  assert.equal(daten.bvStand, 1);
+  assert.equal(daten.lsStand, 3, 'LS-Stand bleibt');
+  const b = store.belege[0];
+  assert.deepEqual(
+    [b.lsNummer, b.belegart, b.tourId, b.stoppId, b.kundeNr, b.manuell, b.zahlart, b.summeNettoCent, b.summeBruttoCent, b.employeeId, b.verkaeufer, b.unterzeichner],
+    ['BV-T1-0001', 'BV', 1, 11, '10001', false, 'bar', 5852, 6964, 7, null, 'Huber']);
+  assert.equal(b.unterschriftPng, 'iVBORw0KGgo=');
+  assert.deepEqual(store.belegPositionen.map((p) => [p.artikelNr, p.geliefert, p.leergut, p.preisNettoCent, p.mwstSatz]), [['7801200', 2, 2, 2926, 19]]);
+  assert.equal(store.stopps.find((s) => s.id === 11).status, 'beliefert');
+  assert.equal(store.ereignisse.find((e) => e.typ === 'beleg.erstellt').stoppId, 11);
+});
+
+test('quittung (#558): Kunde kommt aus dem Stopp, nicht aus dem Ereignis', async () => {
+  await senden([quittung('BV-T1-0001', { kunde_nr: '99999', kunde_name: 'Fremd', verkaeufer: 'X' })]);
+  const b = store.belege[0];
+  assert.deepEqual([b.kundeNr, b.kundeName, b.verkaeufer], ['10001', null, null]);
+});
+
+test('quittung (#558): BV ohne Bestellung (manuell) – Kunde, Name und Adresse aus dem Ereignis, kein Stopp geändert', async () => {
+  const q = quittung('BV-T1-0001', { stopp_id: null, manuell: true, kunde_nr: '10511', kunde_name: 'Landgasthof Seeblick', kunde_adresse: 'Seestr. 2, 83370 Seeon',
+    positionen: [{ artikelId: '7801200', bezeichnung: 'Propan 11 kg', soll: null, geliefert: 2, leergut: 0, preisNettoCent: 2926, mwstSatz: 19 }] });
+  const { daten } = await senden([q]);
+  assert.equal(daten.ergebnisse[0].status, 'ok', JSON.stringify(daten.ergebnisse[0]));
+  const b = store.belege[0];
+  assert.deepEqual(
+    [b.belegart, b.tourId, b.stoppId, b.manuell, b.kundeNr, b.kundeName, b.kundeAdresse, b.zahlart, b.summeBruttoCent],
+    ['BV', 1, null, true, '10511', 'Landgasthof Seeblick', 'Seestr. 2, 83370 Seeon', 'bar', 6964]);
+  assert.deepEqual(store.stopps.map((s) => s.status), ['offen', 'offen', 'offen', 'offen']);
+  assert.equal(daten.bvStand, 1);
+});
+
+test('quittung (#558): BV ohne Tour vom Fahrer-Gerät bleibt abgelehnt, auch mit manuell und vom Notfall-Handy', async () => {
+  const ohneTour = quittung('BV-T1-0001', { tour_id: null, stopp_id: null });
+  const ohneTourManuell = quittung('BV-T1-0002', { tour_id: null, stopp_id: null, manuell: true, kunde_nr: '10511', kunde_name: 'Landgasthof Seeblick' });
+  const { daten } = await senden([ohneTour, ohneTourManuell]);
+  assert.deepEqual(daten.ergebnisse.map((r) => [r.status, r.code]), [['fehler', 'bv_nur_lager'], ['fehler', 'bv_nur_lager']]);
+  const handy = await senden([{ ...quittung('BV-HSEPP-0001', { tour_id: null, stopp_id: null }), geraet: 'HSEPP' }], 'sepp-handy');
+  assert.equal(handy.daten.ergebnisse[0].code, 'bv_nur_lager');
+  assert.equal(store.belege.length, 0);
+  assert.equal(daten.bvStand, 0, 'abgelehnt: der Zähler bleibt');
+  assert.deepEqual(store.ereignisse.map((e) => e.status), ['fehler', 'fehler', 'fehler'], 'abgelehnte Ereignisse bleiben fürs Büro sichtbar');
+});
+
+test('quittung (#558): BV-Stand geht an Fahrer-Geräte – /heute und Antwort auf Ereignisse, höchste Nummer zählt', async () => {
+  assert.equal((await rufe('/heute')).daten.geraet.bvStand, 0);
+  const { daten } = await senden([quittung('BV-T1-0007'), quittung('BV-T1-0005', { stopp_id: '12' })]);
+  assert.deepEqual(daten.ergebnisse.map((r) => r.status), ['ok', 'ok'], JSON.stringify(daten.ergebnisse));
+  assert.equal(daten.bvStand, 7);
+  assert.deepEqual((await rufe('/heute')).daten.geraet, { kennung: 'T1', lsStand: 3, bvStand: 7 }, 'ein neu installiertes Tablet macht bei 8 weiter');
+  // Eigener Nummernkreis je Gerät: Das Notfall-Handy zählt für sich.
+  assert.equal((await rufe('/heute', { fahrer: 'sepp-handy' })).daten.geraet.bvStand, 0);
+  const doppelt = await senden([quittung('BV-T1-0007', { stopp_id: '13' })]);
+  assert.equal(doppelt.daten.ergebnisse[0].code, 'ls_doppelt', 'dieselbe BV-Nummer ein zweites Mal wird nicht gebucht');
+});
+
+test('quittung (#558): LS und BV am selben Gerät zählen getrennt', async () => {
+  const { daten } = await senden([beleg('LS-T1-0004', { stopp_id: '12' }), quittung('BV-T1-0001')]);
+  assert.deepEqual(daten.ergebnisse.map((r) => r.status), ['ok', 'ok']);
+  assert.deepEqual([daten.lsStand, daten.bvStand], [4, 1]);
+  assert.deepEqual(store.belege.map((b) => [b.belegart, b.zahlart, b.summeBruttoCent]), [['LS', null, null], ['BV', 'bar', 6964]]);
+});
+
+test('quittung (#558): unterschriebene Quittung wird nie verworfen – unbekannte Tour, fremder Stopp und Tour nach Büro-Ende werden markiert', async () => {
+  const unbekannt = await senden([quittung('BV-T1-0001', { tour_id: '999' })]);
+  assert.deepEqual([unbekannt.daten.ergebnisse[0].status, unbekannt.daten.ergebnisse[0].markierung], ['ok', 'tour_unbekannt']);
+  assert.deepEqual([store.belege[0].tourId, store.belege[0].kundeNr], [null, null]);
+
+  const fremderStopp = await senden([quittung('BV-T1-0002', { stopp_id: '51' })]);
+  assert.equal(fremderStopp.daten.ergebnisse[0].status, 'ok');
+  assert.deepEqual([store.belege[1].tourId, store.belege[1].stoppId, store.belege[1].kundeNr], [1, null, null], 'Stopp einer anderen Tour zählt nicht');
+
+  Object.assign(store.touren.find((t) => t.id === 1), { status: 'beendet', beendet_durch: 'buero' });
+  const spaet = await senden([quittung('BV-T1-0003')]);
+  assert.deepEqual([spaet.daten.ergebnisse[0].status, spaet.daten.ergebnisse[0].markierung], ['ok', 'nach_buero_ende']);
+  assert.equal(store.stopps.find((s) => s.id === 11).status, 'beliefert');
+});
+
+test('quittung (#558): Storno am Fahrer-Gerät gibt es nicht, die Quittung bleibt gültig', async () => {
+  await senden([quittung('BV-T1-0001')]);
+  const { daten } = await senden([ev('beleg.storniert', { ls_nummer: 'BV-T1-0001', storniert_am: new Date(uhrMs).toISOString(), grund: 'Falscher Betrag' })]);
+  assert.equal(daten.ergebnisse[0].code, 'bv_nur_lager');
+  assert.equal(store.belege[0].storniertAm, undefined);
 });
