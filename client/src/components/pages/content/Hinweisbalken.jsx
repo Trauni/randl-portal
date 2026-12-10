@@ -1,4 +1,8 @@
+// Hinweisbalken auf randl.group (Reiter in Inhalte → Website)
 import { useState, useEffect, useMemo } from 'react'
+import { Link } from 'react-router-dom'
+import { Tag } from '../../ui'
+import { Meldung, Laedt } from './bausteine'
 
 const STYLES = [
   { id: 'rot',    label: 'Rot (Standard)' },
@@ -59,9 +63,15 @@ function Vorschau({ cfg }) {
   )
 }
 
-const label = { display: 'block', fontSize: 12, color: 'var(--text2)', marginBottom: 4 }
-const input = { width: '100%', boxSizing: 'border-box', padding: '8px 10px', fontSize: 13, background: 'var(--bg1)', border: '1px solid var(--border)', borderRadius: 7, color: 'var(--text1)' }
-const counter = (n, max) => <span style={{ float: 'right', color: n > max ? 'var(--r)' : 'var(--text3)' }}>{n}/{max}</span>
+const counter = (n, max) => <span style={{ float: 'right', fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 400, color: n > max ? 'var(--r)' : 'var(--text3)' }}>{n}/{max}</span>
+
+// Stand des Balkens: { text, ton } – auch für die Übersicht der Inhalte-Zentrale
+export function hinweisStand(cfg, now = Date.now()) {
+  if (!cfg?.enabled) return { text: 'Aus', ton: 'mute' }
+  if (cfg.endAt && Date.parse(cfg.endAt) <= now) return { text: 'Abgelaufen', ton: 'err' }
+  if (cfg.startAt && Date.parse(cfg.startAt) > now) return { text: `Geplant ab ${fmt(cfg.startAt)}`, ton: 'warn' }
+  return { text: cfg.endAt ? `Sichtbar bis ${fmt(cfg.endAt)}` : 'Sichtbar (ohne Ende)', ton: 'ok' }
+}
 
 export default function Hinweisbalken() {
   const [cfg, setCfg] = useState(null)
@@ -78,14 +88,7 @@ export default function Hinweisbalken() {
 
   const set = (k, v) => setCfg(c => ({ ...c, [k]: v }))
 
-  const status = useMemo(() => {
-    if (!cfg) return ''
-    if (!cfg.enabled) return 'Aus'
-    const now = Date.now()
-    if (cfg.endAt && Date.parse(cfg.endAt) <= now) return 'Abgelaufen'
-    if (cfg.startAt && Date.parse(cfg.startAt) > now) return `Geplant ab ${fmt(cfg.startAt)}`
-    return cfg.endAt ? `Sichtbar bis ${fmt(cfg.endAt)}` : 'Sichtbar (ohne Ende)'
-  }, [cfg])
+  const status = useMemo(() => hinweisStand(cfg), [cfg])
 
   async function save() {
     setSaving(true); setMsg(null)
@@ -102,81 +105,72 @@ export default function Hinweisbalken() {
     } finally { setSaving(false) }
   }
 
-  if (!cfg) return <div style={{ color: 'var(--text3)', padding: 32 }}>{msg ? msg.text : 'Lädt…'}</div>
+  if (!cfg) return msg ? <Meldung msg={msg} /> : <Laedt />
 
   return (
-    <div style={{ maxWidth: 760, paddingBottom: 40 }}>
-      <div style={{ marginBottom: 20 }}>
-        <h1 style={{ fontSize: 18, fontWeight: 600, color: 'var(--text1)', margin: 0 }}>Hinweisbalken Website</h1>
-        <p style={{ fontSize: 13, color: 'var(--text3)', margin: '4px 0 0' }}>Schmaler Balken oben auf allen Seiten von randl.group</p>
+    <div className="ui-form" style={{ maxWidth: 780 }}>
+      <p className="ui-hint">Schmaler Balken oben auf allen Seiten von randl.group. Eine Änderung ist nach etwa 1 bis 5 Minuten auf der Website sichtbar.</p>
+
+      <Vorschau cfg={cfg} />
+      <div className="ui-aktionen">
+        <Tag tone={status.ton}>{status.text}</Tag>
+        {meta?.updatedAt && <span className="ui-hint">zuletzt geändert {fmt(meta.updatedAt)}{meta.updatedBy ? ` von ${meta.updatedBy}` : ''}</span>}
       </div>
 
-      <div style={{ marginBottom: 16 }}><Vorschau cfg={cfg} /></div>
-      <div style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 20 }}>
-        Status: <strong style={{ color: 'var(--text1)' }}>{status}</strong>
-        {meta?.updatedAt && <span style={{ color: 'var(--text3)' }}> · zuletzt geändert {fmt(meta.updatedAt)}{meta.updatedBy ? ` von ${meta.updatedBy}` : ''}</span>}
+      <label className="ui-check">
+        <input type="checkbox" checked={!!cfg.enabled} onChange={e => set('enabled', e.target.checked)} />
+        Balken einschalten
+      </label>
+
+      <div>
+        <span className="form-label">Vorlage (füllt nur das Formular)</span>
+        <div className="ui-aktionen">
+          {VORLAGEN.map(v => (
+            <button key={v.id} type="button" className="btn btn-secondary" onClick={() => setCfg(c => ({ ...c, ...v.v }))}>{v.label}</button>
+          ))}
+        </div>
       </div>
 
-      <div style={{ background: 'var(--bg1)', border: '1px solid var(--border)', borderRadius: 9, padding: 16, display: 'grid', gap: 14 }}>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--text1)', cursor: 'pointer' }}>
-          <input type="checkbox" checked={!!cfg.enabled} onChange={e => set('enabled', e.target.checked)} />
-          Balken einschalten
-        </label>
-
+      <div>
+        <label className="form-label" htmlFor="hb-badge">Badge (optional){counter((cfg.badge || '').length, LIMITS.badge)}</label>
+        <input id="hb-badge" className="form-input" value={cfg.badge || ''} onChange={e => set('badge', e.target.value)} />
+      </div>
+      <div>
+        <label className="form-label" htmlFor="hb-text">Text{counter((cfg.text || '').length, LIMITS.text)}</label>
+        <textarea id="hb-text" rows={2} className="form-textarea" value={cfg.text || ''} onChange={e => set('text', e.target.value)} />
+      </div>
+      <div className="ui-spalten">
         <div>
-          <span style={label}>Vorlage (füllt nur das Formular)</span>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {VORLAGEN.map(v => (
-              <button key={v.id} type="button" onClick={() => setCfg(c => ({ ...c, ...v.v }))}
-                style={{ padding: '5px 12px', fontSize: 12, background: 'var(--bg3)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text2)', cursor: 'pointer' }}>{v.label}</button>
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <label style={label} htmlFor="hb-badge">Badge (optional){counter((cfg.badge || '').length, LIMITS.badge)}</label>
-          <input id="hb-badge" style={input} value={cfg.badge || ''} onChange={e => set('badge', e.target.value)} />
+          <label className="form-label" htmlFor="hb-url">Link-Ziel (/pfad oder https://…)</label>
+          <input id="hb-url" className="form-input" value={cfg.linkUrl || ''} onChange={e => set('linkUrl', e.target.value)} />
         </div>
         <div>
-          <label style={label} htmlFor="hb-text">Text{counter((cfg.text || '').length, LIMITS.text)}</label>
-          <textarea id="hb-text" rows={2} style={{ ...input, resize: 'vertical' }} value={cfg.text || ''} onChange={e => set('text', e.target.value)} />
+          <label className="form-label" htmlFor="hb-lbl">Link-Text{counter((cfg.linkLabel || '').length, LIMITS.linkLabel)}</label>
+          <input id="hb-lbl" className="form-input" value={cfg.linkLabel || ''} onChange={e => set('linkLabel', e.target.value)} />
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-          <div>
-            <label style={label} htmlFor="hb-url">Link-Ziel (/pfad oder https://…)</label>
-            <input id="hb-url" style={input} value={cfg.linkUrl || ''} onChange={e => set('linkUrl', e.target.value)} />
-          </div>
-          <div>
-            <label style={label} htmlFor="hb-lbl">Link-Text{counter((cfg.linkLabel || '').length, LIMITS.linkLabel)}</label>
-            <input id="hb-lbl" style={input} value={cfg.linkLabel || ''} onChange={e => set('linkLabel', e.target.value)} />
-          </div>
-        </div>
+      </div>
+      <div className="ui-spalten">
         <div>
-          <label style={label} htmlFor="hb-style">Stil</label>
-          <select id="hb-style" style={input} value={cfg.style || 'rot'} onChange={e => set('style', e.target.value)}>
+          <label className="form-label" htmlFor="hb-style">Stil</label>
+          <select id="hb-style" className="form-select" value={cfg.style || 'rot'} onChange={e => set('style', e.target.value)}>
             {STYLES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
           </select>
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-          <div>
-            <label style={label} htmlFor="hb-von">Sichtbar ab (optional)</label>
-            <input id="hb-von" type="datetime-local" style={input} value={isoToLocal(cfg.startAt)} onChange={e => set('startAt', localToIso(e.target.value))} />
-          </div>
-          <div>
-            <label style={label} htmlFor="hb-bis">Sichtbar bis (optional)</label>
-            <input id="hb-bis" type="datetime-local" style={input} value={isoToLocal(cfg.endAt)} onChange={e => set('endAt', localToIso(e.target.value))} />
-          </div>
+        <div>
+          <label className="form-label" htmlFor="hb-von">Sichtbar ab (optional)</label>
+          <input id="hb-von" type="datetime-local" className="form-input" value={isoToLocal(cfg.startAt)} onChange={e => set('startAt', localToIso(e.target.value))} />
+        </div>
+        <div>
+          <label className="form-label" htmlFor="hb-bis">Sichtbar bis (optional)</label>
+          <input id="hb-bis" type="datetime-local" className="form-input" value={isoToLocal(cfg.endAt)} onChange={e => set('endAt', localToIso(e.target.value))} />
         </div>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 16 }}>
-        <button type="button" onClick={save} disabled={saving}
-          style={{ padding: '8px 20px', fontSize: 13, fontWeight: 600, background: 'var(--r)', border: 'none', borderRadius: 7, color: '#fff', cursor: saving ? 'default' : 'pointer', opacity: saving ? .6 : 1 }}>
-          {saving ? 'Speichert…' : 'Speichern'}
-        </button>
-        <span style={{ fontSize: 12, color: 'var(--text3)' }}>Änderung ist nach ca. 1–5 Minuten auf der Website sichtbar.</span>
+      <div className="ui-aktionen">
+        <button type="button" className="btn btn-primary" onClick={save} disabled={saving}>{saving ? 'Speichert…' : 'Speichern'}</button>
+        <Link className="ui-link" to="/finance/mitteilungen">Mitteilungen an Shop-Kunden stehen im Gashandel →</Link>
       </div>
-      {msg && <div role="status" style={{ marginTop: 12, fontSize: 13, color: msg.ok ? 'var(--green, var(--text1))' : 'var(--r2, var(--r))' }}>{msg.text}</div>}
+      <Meldung msg={msg} />
     </div>
   )
 }
