@@ -320,14 +320,14 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
   /**
    * Kundenstamm für Fahrer-Tablet und Notfall-Handy (#612, Konzept #513 Abschnitt 10, Schritt 17): undefined = Feld
    * weglassen, das Gerät behält seinen Stamm. Das gilt, wenn das Gerät schon diesen Stand hat, und bei jedem Fehler
-   * (Shop nicht erreichbar oder zu langsam). „Barzahler“ kennt das Portal noch nicht (kommt mit #558): null.
+   * (Shop nicht erreichbar oder zu langsam). „Barzahler“ (#660) kommt aus dem Kundenstamm; fehlt es dort: null.
    */
   async function kundenstammFuerGeraet(fahrer, standDesGeraets) {
     if (!holeKundenstammMitStand) return undefined;
     try {
       const { stand, kunden } = await mitFrist(holeKundenstammMitStand(), kundenstammFristMs);
       if (stand && standDesGeraets === stand) return undefined;
-      return { stand: stand || null, kunden: kunden.map((k) => ({ id: String(k.id), name: k.name, adresse: k.adresse || null, barzahler: null, aktiv: true })) };
+      return { stand: stand || null, kunden: kunden.map((k) => ({ id: String(k.id), name: k.name, adresse: k.adresse || null, barzahler: typeof k.barzahler === 'boolean' ? k.barzahler : null, aktiv: true })) };
     } catch (err) {
       console.error(`[Fahrer] ${fahrer.kennung}: Kundenstamm nicht geliefert (${err.message})`);
       return undefined;

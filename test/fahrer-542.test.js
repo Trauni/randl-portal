@@ -85,7 +85,7 @@ const ANNA = { ...SEPP, mitarbeiterId: 8 };
 // Lager-Geräte (#516): kein Mitarbeiter, Rolle lager
 const LAGER = { geraetId: 3, geraetUid: 'u3', kennung: 'L1', rolle: 'lager', mitarbeiterId: null, tagestokenId: 3 };
 const LAGER2 = { ...LAGER, geraetId: 4, geraetUid: 'u4', kennung: 'L2', tagestokenId: 4 };
-const KUNDENSTAMM = [{ id: '10511', name: 'Landgasthof Seeblick', adresse: 'Seestr. 2, 83370 Seeon' }, { id: '10234', name: 'Metallbau Obermaier', adresse: null }];
+const KUNDENSTAMM = [{ id: '10511', name: 'Landgasthof Seeblick', adresse: 'Seestr. 2, 83370 Seeon', barzahler: true }, { id: '10234', name: 'Metallbau Obermaier', adresse: null }];
 
 function befuelle(s) {
   s.touren.push(
@@ -380,7 +380,7 @@ test('kundenstamm (#612): Tablet und Notfall-Handy bekommen den ganzen Stamm im 
     assert.deepEqual(daten.kundenstamm, {
       stand: STAMM_STAND,
       kunden: [
-        { id: '10511', name: 'Landgasthof Seeblick', adresse: 'Seestr. 2, 83370 Seeon', barzahler: null, aktiv: true },
+        { id: '10511', name: 'Landgasthof Seeblick', adresse: 'Seestr. 2, 83370 Seeon', barzahler: true, aktiv: true },
         { id: '10234', name: 'Metallbau Obermaier', adresse: null, barzahler: null, aktiv: true },
       ],
     }, fahrer);
