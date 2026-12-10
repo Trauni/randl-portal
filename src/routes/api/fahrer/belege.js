@@ -12,7 +12,8 @@
  *   POST /api/fahrer-belege/:nummer/lexware                        Lieferschein-Entwurf in Lexware anlegen, danach Shop-Bestellung fertig
  *   POST /api/fahrer-belege/:nummer/korrektur  { grund, positionen: [{ id, geliefert, leergut }] }  Büro-Korrektur (#669)
  *   POST /api/fahrer-belege/:nummer/storno     { grund }                                         Storno im Büro (#669)
- *   Beides nur für Lieferscheine, die nicht storniert und nicht in Lexware sind. Barverkauf und Quittung (#558) nicht.
+ *   Beides für Lieferscheine, die nicht storniert und nicht in Lexware sind. Storno auch für die Quittung von der Tour
+ *   (#558), Korrektur dort nicht. Der Barverkauf am Lager bleibt beim Storno am Lager-Tablet.
  */
 const express = require('express');
 const { FahrerFehler } = require('../../../services/fahrerKrypto');
@@ -147,6 +148,8 @@ function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], liefers
         id: k.id, art: k.art, am: k.am, von: k.von || null, grund: k.grund, aenderungen: leseJson(k.aenderungen) || [],
       })),
       aenderbar: { moeglich: !korrektur.sperrgrund(b, uhr()), grund: korrektur.sperrgrund(b, uhr()) },
+      // #558: Storno im Büro geht auch für die Quittung von der Tour, Korrigieren nicht
+      stornierbar: { moeglich: !korrektur.stornoSperrgrund(b, uhr()), grund: korrektur.stornoSperrgrund(b, uhr()) },
       verlauf: b.ereignisse.map((v) => ({
         id: v.id, typ: v.typ, lfd: v.lfd, geraetZeit: v.geraet_zeit, eingegangenAm: v.eingegangen_am, status: v.status,
         fehlerCode: v.fehler_code || null, fehlerText: v.fehler_text || null, markierung: v.markierung || null, geraet: v.geraet_kennung,
@@ -216,7 +219,7 @@ function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], liefers
     const b = await store.belegFuerKorrektur(nummer);
     if (!b) throw new FahrerFehler(404, 'nicht_gefunden', 'Beleg nicht gefunden');
     const jetzt = new Date(uhr());
-    korrektur.pruefeBearbeitbar(b, jetzt.getTime());
+    korrektur.pruefeStornierbar(b, jetzt.getTime());
     const grund = korrektur.grund(req.body?.grund);
     const von = wer(req);
     if (!(await store.stornoSpeichern(nummer, { am: jetzt, von, grund }))) {

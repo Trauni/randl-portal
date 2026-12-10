@@ -172,6 +172,8 @@ function BelegInhalt({ nummer, onZu, onGeaendert }) {
   if (!b) return <div style={{ color: 'var(--text3)', padding: 8 }}>{fehler || 'Lade …'}</div>;
   const bv = b.belegart === 'BV';
   const aenderbar = !bv && b.aenderbar?.moeglich;
+  // #558: Eine Quittung von der Tour lässt sich im Büro stornieren, aber nicht korrigieren
+  const stornierbar = b.stornierbar ? b.stornierbar.moeglich : aenderbar;
 
   const korrigierenStarten = () => {
     setAktionFehler('');
@@ -194,7 +196,9 @@ function BelegInhalt({ nummer, onZu, onGeaendert }) {
     setLaeuft(false);
   };
   const stornieren = async () => {
-    const grund = window.prompt(`Lieferschein ${b.nummer} stornieren? Er bleibt sichtbar, geht aber nicht mehr an Lexware.\n\nBegründung (Pflicht):`);
+    const grund = window.prompt(bv
+      ? `Quittung ${b.nummer} stornieren? Sie bleibt sichtbar, zählt aber nicht mehr zu den Bareinnahmen.\n\nBegründung (Pflicht):`
+      : `Lieferschein ${b.nummer} stornieren? Er bleibt sichtbar, geht aber nicht mehr an Lexware.\n\nBegründung (Pflicht):`);
     if (grund == null) return;
     setLaeuft(true); setAktionFehler('');
     try {
@@ -212,10 +216,8 @@ function BelegInhalt({ nummer, onZu, onGeaendert }) {
           <span>{zeit(b.erstelltAm)} · Gerät {b.geraet}{b.verkaeufer ? ` · Verkäufer ${b.verkaeufer}` : b.fahrer ? ` · Fahrer ${b.fahrer}` : ''}{b.tour ? ` · Tour ${b.tour.name}` : ''}{b.bestellung ? ` · Bestellung ${b.bestellung.ref || `#${String(b.bestellung.id).slice(-8).toUpperCase()}`}` : ''}</span>
           {b.storniertAm && <Tag tone="err">storniert</Tag>}<OhneBestellung b={b} /><Abgestellt b={b} /><Markierung b={b} /><Korrigiert b={b} /><LexwareStatus b={b} />
           <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-            {aenderbar && !bearbeiten && <>
-              <button className="btn btn-secondary btn-sm" disabled={laeuft} onClick={korrigierenStarten}>Korrigieren</button>
-              <button className="btn btn-secondary btn-sm" disabled={laeuft} style={{ color: 'var(--err-fg)' }} onClick={stornieren}>Stornieren</button>
-            </>}
+            {aenderbar && !bearbeiten && <button className="btn btn-secondary btn-sm" disabled={laeuft} onClick={korrigierenStarten}>Korrigieren</button>}
+            {stornierbar && !bearbeiten && <button className="btn btn-secondary btn-sm" disabled={laeuft} style={{ color: 'var(--err-fg)' }} onClick={stornieren}>Stornieren</button>}
             <a className="btn btn-secondary btn-sm" href={`/api/fahrer-belege/${encodeURIComponent(b.nummer)}/pdf`} target="_blank" rel="noreferrer">PDF</a>
             <button className="btn btn-secondary btn-sm" onClick={onZu}>Schließen</button>
           </span>

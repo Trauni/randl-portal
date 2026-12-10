@@ -226,7 +226,8 @@ async function bestellungSpeichern(nummer, { am = null, fehler = null }) {
 async function belegFuerKorrektur(nummer) {
   const pool = getPool();
   const [rows] = await pool.execute(
-    'SELECT ls_nummer, belegart, storniert_am, lexware_id, lexware_sperre FROM fahrer_beleg WHERE ls_nummer = ?', [nummer]);
+    `SELECT b.ls_nummer, b.belegart, b.tour_id, g.rolle AS geraet_rolle, b.storniert_am, b.lexware_id, b.lexware_sperre
+       FROM fahrer_beleg b LEFT JOIN fahrer_geraet g ON g.id = b.geraet_id WHERE b.ls_nummer = ?`, [nummer]);
   if (!rows[0]) return null;
   const [positionen] = await pool.execute(
     'SELECT id, artikel_nr, bezeichnung, geliefert, leergut, geliefert_korr, leergut_korr FROM fahrer_beleg_position WHERE ls_nummer = ? ORDER BY id', [nummer]);
@@ -236,14 +237,18 @@ async function belegFuerKorrektur(nummer) {
 /**
  * Eine Transaktion mit gesperrter Belegzeile. Die Bedingungen gelten noch einmal unter der Sperre: Lieferschein, nicht
  * storniert, nicht in Lexware, keine laufende Übergabe (2 Minuten). Sonst false, ohne etwas zu ändern.
+ * mitQuittung (#558, nur Storno): auch die Quittung von der Tour, also eine BV mit Tour oder von einem Fahrer-Gerät.
  */
-async function aenderbar(nummer, jetzt, fn) {
+const NUR_LS = "belegart = 'LS'";
+const LS_ODER_QUITTUNG = `(belegart = 'LS' OR (belegart = 'BV' AND (tour_id IS NOT NULL
+            OR geraet_id IN (SELECT id FROM fahrer_geraet WHERE rolle <> 'lager'))))`;
+async function aenderbar(nummer, jetzt, fn, { mitQuittung = false } = {}) {
   const conn = await getPool().getConnection();
   try {
     await conn.beginTransaction();
     const [[b]] = await conn.execute(
       `SELECT ls_nummer FROM fahrer_beleg
-        WHERE ls_nummer = ? AND belegart = 'LS' AND storniert_am IS NULL AND lexware_id IS NULL
+        WHERE ls_nummer = ? AND ${mitQuittung ? LS_ODER_QUITTUNG : NUR_LS} AND storniert_am IS NULL AND lexware_id IS NULL
           AND (lexware_sperre IS NULL OR lexware_sperre < DATE_SUB(?, INTERVAL 2 MINUTE)) FOR UPDATE`, [nummer, jetzt]);
     if (!b) { await conn.rollback(); return false; }
     await fn(conn);
@@ -270,12 +275,12 @@ async function korrekturSpeichern(nummer, { zeilen, aenderungen, am, von, grund 
   });
 }
 
-/** Storno im Büro: wie der Storno am Gerät (storniert_am, storno_grund), dazu wer im Portal. */
+/** Storno im Büro: wie der Storno am Gerät (storniert_am, storno_grund), dazu wer im Portal. Lieferschein und Quittung von der Tour (#558). */
 async function stornoSpeichern(nummer, { am, von, grund }) {
   return aenderbar(nummer, am, async (conn) => {
     await conn.execute('UPDATE fahrer_beleg SET storniert_am = ?, storno_grund = ?, storno_von = ? WHERE ls_nummer = ?', [am, grund, von, nummer]);
     await conn.execute('INSERT INTO fahrer_beleg_korrektur (ls_nummer, art, am, von, grund) VALUES (?, ?, ?, ?, ?)', [nummer, 'storno', am, von, grund]);
-  });
+  }, { mitQuittung: true });
 }
 
 module.exports = {

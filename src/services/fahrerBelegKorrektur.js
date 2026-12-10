@@ -8,9 +8,14 @@
  *   Bestand, Summen, Abgleich und Lexware nehmen die korrigierten Werte.
  * - Stornieren: Begründung Pflicht, der Beleg bleibt sichtbar und bekommt keinen Lexware-Knopf mehr.
  * - Das Büro stellt keinen Beleg neu aus (ohne Unterschrift kein Lieferschein).
+ *
+ * Quittung von der Tour (#558, Entscheidung Klaus 10.12.2026): Das Büro kann sie stornieren, mit Begründung wie beim
+ * Lieferschein. Korrigieren geht nicht, der kassierte Betrag steht auf dem Ausdruck. Der Barverkauf am Lager bleibt
+ * beim Storno am Lager-Tablet (Sonder-PIN, nur am selben Tag).
  */
 const { FahrerFehler } = require('./fahrerKrypto');
 const { SPERRE_MS } = require('./fahrerLieferschein');
+const { istQuittung } = require('./fahrerBelegPdf');
 
 const MAX_MENGE = 9999;
 
@@ -26,6 +31,7 @@ function grund(wert) {
 
 /** Warum der Beleg nicht (mehr) geändert werden kann, oder null. beleg: Zeile aus fahrer_beleg. */
 function sperrgrund(beleg, jetzt = Date.now()) {
+  if (istQuittung(beleg)) return 'Nur Lieferscheine lassen sich im Büro korrigieren; eine Quittung lässt sich nur stornieren';
   if (beleg.belegart !== 'LS') return 'Nur Lieferscheine lassen sich im Büro korrigieren oder stornieren';
   if (beleg.storniert_am) return 'Der Beleg ist storniert';
   if (beleg.lexware_id) return 'Der Lieferschein steht schon in Lexware; Änderungen bitte dort im Entwurf';
@@ -35,6 +41,20 @@ function sperrgrund(beleg, jetzt = Date.now()) {
 
 function pruefeBearbeitbar(beleg, jetzt) {
   const g = sperrgrund(beleg, jetzt);
+  if (g) throw new FahrerFehler(409, 'nicht_aenderbar', g);
+}
+
+/**
+ * Warum der Beleg im Büro nicht (mehr) storniert werden kann, oder null. Lieferschein: wie beim Korrigieren.
+ * Quittung von der Tour (#558): solange sie nicht storniert ist; Lexware kennt sie nicht.
+ */
+function stornoSperrgrund(beleg, jetzt = Date.now()) {
+  if (!istQuittung(beleg)) return sperrgrund(beleg, jetzt);
+  return beleg.storniert_am ? 'Der Beleg ist storniert' : null;
+}
+
+function pruefeStornierbar(beleg, jetzt) {
+  const g = stornoSperrgrund(beleg, jetzt);
   if (g) throw new FahrerFehler(409, 'nicht_aenderbar', g);
 }
 
@@ -88,4 +108,4 @@ function aenderungText(a) {
   return `${a.bezeichnung}: ${t.join(', ')}`;
 }
 
-module.exports = { grund, sperrgrund, pruefeBearbeitbar, plane, aenderungText, MAX_MENGE };
+module.exports = { grund, sperrgrund, pruefeBearbeitbar, stornoSperrgrund, pruefeStornierbar, plane, aenderungText, MAX_MENGE };
