@@ -3,6 +3,7 @@ import { BelegeZu } from './BelegPopup';
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import ProductSearch from "./ProductSearch";
 import { bereinigePositionen } from "../../../utils/bestellPositionen";
+import { letzteBestellungAus, letzteBestellungUrl } from '../../../utils/letzteBestellung.js';
 
 function LexBadge({ in_lexware }) {
   return in_lexware
@@ -480,13 +481,9 @@ function NewOrderModal({ customer, deliveryAddresses = [], initialItems, initial
   const isEmpty = items.length === 0 || (items.length === 1 && !items[0].articleNumber);
   useEffect(() => {
     if (initialItems && initialItems.length > 0) return; // schon vorbefuellt (F47-Reorder), keine Doppel-Anzeige
-    fetch('/api/finance/orders?q=' + encodeURIComponent(customer.customer_number || ''))
+    fetch(letzteBestellungUrl(customer))
       .then(r => r.json())
-      .then(d => {
-        const list = d.orders || [];
-        const sorted = [...list].sort((a,b) => new Date(b.created_at) - new Date(a.created_at));
-        setLastOrder(sorted[0] || null);
-      })
+      .then(d => setLastOrder(letzteBestellungAus(d.orders, customer)))
       .catch(() => setLastOrder(null));
   }, [customer?.id]);
   const doReorder = async (order) => {

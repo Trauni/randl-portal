@@ -9,6 +9,11 @@ router.get('/', async (req, res) => {
     if (req.query.derived_status) params.set('derived_status', req.query.derived_status);
     if (req.query.period)         params.set('period', req.query.period);
     if (req.query.q)              params.set('q', req.query.q);
+    // limit/offset fuer "Erneut bestellen" (Kundenfilter braucht mehr als die 50er-Standardseite)
+    const limit = parseInt(req.query.limit, 10);
+    if (limit > 0) params.set('limit', String(Math.min(limit, 500)));
+    const offset = parseInt(req.query.offset, 10);
+    if (offset > 0) params.set('offset', String(offset));
     const upstream = await shopFetch('/admin/webshop-orders?' + params.toString());
     const data = await upstream.json();
     res.status(upstream.status).json(data);

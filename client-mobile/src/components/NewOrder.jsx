@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Search, Plus, Trash2, ShoppingCart } from 'lucide-react'
+import { letzteBestellungAus, letzteBestellungUrl } from '../../../client/src/utils/letzteBestellung.js'
 
 // Verifiziert direkt gegen den Admin-Backend-Quellcode (11.08.2026,
 // /srv/docker/gas-webshop/admin-backend/src/routes/):
@@ -38,6 +39,8 @@ import { Search, Plus, Trash2, ShoppingCart } from 'lucide-react'
 // (GET /api/finance/products?q=<articleNumber>), da der Katalog-Endpoint ohne
 // q-Parameter keinen vollstaendigen Katalog liefert. Nicht mehr existierende
 // Artikel werden stillschweigend entfernt, mit Hinweis wie viele.
+// Seit 10.12.2026 zaehlen nur Bestellungen mit customer_id des gewaehlten Kunden
+// (client/src/utils/letzteBestellung.js) -- die Freitextsuche traf auch 12345678 bei 1234567.
 
 function useDebouncedSearch(endpoint, resultKey, minLen = 2) {
   const [query, setQuery] = useState('')
@@ -86,13 +89,9 @@ export default function NewOrder({ user }) {
 
   useEffect(() => {
     if (!customer) { setLastOrder(null); return }
-    fetch(`/api/finance/orders?q=${encodeURIComponent(customer.customer_number || '')}`, { credentials: 'include' })
+    fetch(letzteBestellungUrl(customer), { credentials: 'include' })
       .then((res) => res.json())
-      .then((d) => {
-        const list = d.orders || []
-        const sorted = [...list].sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
-        setLastOrder(sorted[0] || null)
-      })
+      .then((d) => setLastOrder(letzteBestellungAus(d.orders, customer)))
       .catch(() => setLastOrder(null))
   }, [customer])
 
