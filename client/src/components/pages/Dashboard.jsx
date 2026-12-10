@@ -280,7 +280,7 @@ function aufgabenAus(k, p) {
   if (k.metallEingangNeu > 0) liste.push({ ziel: '/metallarbeiten/eingang', text: n(k.metallEingangNeu, 'neue Anfrage', 'neue Anfragen') + ' im Eingang', ton: 'warn' });
   if (k.metallBelegeOffen > 0) liste.push({ ziel: '/metallarbeiten/zuordnen', text: n(k.metallBelegeOffen, 'Beleg', 'Belege') + ' zuordnen', ton: 'amber' });
   const s = k.server;
-  if (s && Math.max(s.ram || 0, s.last || 0, s.disk || 0) >= 90) liste.push({ ziel: '/it/system', text: 'Server-Auslastung über 90 %', ton: 'warn' });
+  if (s && Math.max(s.ram || 0, s.last || 0, s.disk || 0) >= 90) liste.push({ ziel: '/it/uebersicht', text: 'Server-Auslastung über 90 %', ton: 'warn' });
   const werktag = new Date().getDay() % 6 !== 0;
   if (p?.zeitQuelle === 'portal' && !p.laufend && !p.heuteSekunden && werktag && new Date().getHours() >= 7) {
     liste.push({ text: 'Heute noch nicht eingestempelt', ton: 'amber' });
@@ -394,7 +394,7 @@ export default function Dashboard() {
     const s = k.server;
     const max = Math.max(s.ram || 0, s.last || 0, s.disk || 0);
     bereich.push(<Kachel key="srv" icon="server" label="Server" wert={`${max} %`} sub={`RAM ${s.ram} % · Last ${s.last} % · Disk ${s.disk ?? '–'} %`}
-      ziel="/it/system" ton={max >= 85 ? 'warn' : 'ok'} />);
+      ziel="/it/uebersicht" ton={max >= 85 ? 'warn' : 'ok'} />);
   }
 
   const schnell = [
@@ -407,7 +407,7 @@ export default function Dashboard() {
     hasArea('metallarbeiten.vorgaenge') && ['/metallarbeiten/vorgaenge', 'Maschinenbau-Aufträge'],
     hasArea('hr.urlaubskalender') && ['/hr/urlaubskalender', 'Urlaubskalender'],
     hasArea('hr.zeitauswertung') && ['/hr/zeiterfassung', 'Zeitauswertung'],
-    hasArea('it') && ['/it/system', 'IT-Dashboards'],
+    hasArea('it') && ['/it/uebersicht', 'Server und Dienste'],
     ['/profil', 'Profil & Daten'],
   ].filter(Boolean);
 

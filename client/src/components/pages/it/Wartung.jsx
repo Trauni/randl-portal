@@ -1,17 +1,19 @@
-// /home/radmin/web/randlweb.de/public_html/portal/client/src/components/pages/it/Wartung.jsx
+// IT → Wartung (#677): Aufräumen, Sicherungen, Zertifikate und Updates auf einer Seite (früher „Cleanup“ und „Wartung“).
 import { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
+import { Panel, Tag } from '../../ui';
+import { Meldung, Laedt } from '../content/bausteine';
+import { useAuth } from '../../../context/AuthContext';
+import { fmtBytes, fmtZeit, fmtTag, vorStunden, holen } from './itHilfen';
 
-function fmtBytes(bytes) {
-  const b = Number(bytes) || 0;
-  if (b >= 1073741824) return (b / 1073741824).toFixed(1) + ' GB';
-  if (b >= 1048576)    return (b / 1048576).toFixed(1) + ' MB';
-  if (b >= 1024)       return (b / 1024).toFixed(1) + ' KB';
-  return b + ' B';
-}
-
-function fmtZeit(iso) {
-  return iso ? new Date(iso).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Berlin' }) : '–';
-}
+const SCHRITTE = {
+  bak_files:         '.bak-Dateien',
+  docker_containers: 'Docker: gestoppte Container',
+  docker_images:     'Docker: ungenutzte Images',
+  docker_volumes:    'Docker: ungenutzte Volumes',
+  tmp_cleanup:       'Alte Dateien in /tmp',
+  pm2_logs:          'PM2-Protokolle',
+};
 
 // Cron mit Sekunden (Watchtower): "0 15 10 * * *" -> "täglich 10:15 Uhr"
 function fmtZeitplan(wt) {
@@ -26,225 +28,215 @@ function fmtZeitplan(wt) {
   return 'Standard (alle 24 h)';
 }
 
-const card = { background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 8, padding: 20, marginBottom: 20 };
-const cardTitle = { fontWeight: 600, fontSize: 15, marginBottom: 14, color: '#111827' };
-const label = { color: '#6b7280', fontSize: 13 };
+function Aufraeumen({ ergebnis, logs, onFertig }) {
+  const { user } = useAuth();
+  const darf = (user?.groups || []).some(g => ['Geschäftsführung', 'Backoffice'].includes(g));
+  const [laeuft, setLaeuft] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const [ausgabe, setAusgabe] = useState('');
 
-export default function Wartung() {
-  const [data, setData]   = useState(null);
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(true);
-
-  const load = useCallback(async () => {
-    setError('');
+  const starten = async () => {
+    if (!window.confirm('Server jetzt aufräumen?\n\nEntfernt .bak-Dateien, ungenutzte Docker-Images, -Container und -Volumes, alte Dateien in /tmp und PM2-Protokolle.\n\nDas dauert bis zu zwei Minuten.')) return;
+    setLaeuft(true); setMsg(null); setAusgabe('');
     try {
-      const r = await fetch('/api/it/maintenance/status');
-      if (!r.ok) throw new Error('Laden fehlgeschlagen (' + r.status + ')');
-      setData(await r.json());
-    } catch (e) {
-      setError(String(e.message || e));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
-
-  if (loading) return <div style={{ padding: 32, color: '#6b7280' }}>Lädt…</div>;
+      const d = await holen('/api/it/cleanup/run', { method: 'POST' });
+      setAusgabe(d.output || '');
+      setMsg({ ok: true, text: d.total_freed_bytes != null ? `Fertig: ${fmtBytes(d.total_freed_bytes)} frei gemacht.` : 'Fertig.' });
+      onFertig();
+    } catch (e) { setMsg({ ok: false, text: e.message }); }
+    finally { setLaeuft(false); }
+  };
 
   return (
-    <div style={{ maxWidth: 900, margin: '0 auto', padding: '24px 16px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24 }}>
-        <div>
-          <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0, color: '#111827' }}>Server-Wartung</h1>
-          <p style={{ color: '#6b7280', marginTop: 6, marginBottom: 0 }}>
-            Backups, Zertifikate, Auto-Updates und Speicherplatz auf einen Blick.
-          </p>
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button onClick={load} style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 6, padding: '8px 14px', fontSize: 13, cursor: 'pointer' }}>
-            ↻ Neu laden
-          </button>
-          <a href="/it/cleanup" style={{ background: '#1d4ed8', color: '#fff', border: 'none', borderRadius: 6, padding: '8px 14px', fontSize: 13, fontWeight: 600, textDecoration: 'none' }}>
-            🧹 Zum Server-Cleanup
-          </a>
-        </div>
-      </div>
-
-      {error && (
-        <div style={{ marginBottom: 16, padding: '12px 16px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 6, color: '#dc2626', fontSize: 13 }}>
-          <strong>Fehler:</strong> {error}
-        </div>
+    <Panel title="Aufräumen" actions={darf && (
+      <button type="button" className="btn btn-primary btn-sm" disabled={laeuft} onClick={starten}>{laeuft ? 'Räumt auf…' : 'Jetzt aufräumen'}</button>
+    )}>
+      {!ergebnis ? <p className="ui-hint" style={{ padding: 16 }}>Bisher gibt es kein Ergebnis eines Laufs.</p> : (
+        <table className="ui-table">
+          <thead><tr><th>Schritt</th><th>Letzter Lauf ({fmtZeit(ergebnis.timestamp)})</th><th className="r">Frei gemacht</th></tr></thead>
+          <tbody>
+            {(ergebnis.steps || []).map((s, i) => (
+              <tr key={i}>
+                <td><b>{SCHRITTE[s.name] || s.name}</b></td>
+                <td style={{ wordBreak: 'break-word' }}>{s.detail || '–'}</td>
+                <td className="r">{s.freed_bytes > 0 ? fmtBytes(s.freed_bytes) : '–'}</td>
+              </tr>
+            ))}
+            <tr><td><b>Zusammen</b></td><td /><td className="r"><b>{fmtBytes(ergebnis.total_freed_bytes)}</b></td></tr>
+          </tbody>
+        </table>
       )}
+      {!darf && <p className="ui-hint" style={{ padding: '10px 16px' }}>Starten dürfen nur Geschäftsführung und Backoffice.</p>}
+      <div aria-live="polite">
+        {laeuft && <p className="ui-hint" style={{ padding: '10px 16px' }}>Läuft, bitte die Seite offen lassen…</p>}
+        <Meldung msg={msg} style={{ margin: '10px 16px' }} />
+      </div>
+      {ausgabe && <div style={{ padding: '0 16px 16px' }}><pre className="ui-ausgabe">{ausgabe}</pre></div>}
+      {logs?.length > 0 && (
+        <table className="ui-table">
+          <thead><tr><th>Größte Docker-Protokolle</th><th className="r">Größe</th></tr></thead>
+          <tbody>
+            {logs.map(l => (
+              <tr key={l.container}>
+                <td>{l.container}</td>
+                <td className="r">{l.size_bytes > 104857600 ? <Tag tone="warn">{fmtBytes(l.size_bytes)}</Tag> : fmtBytes(l.size_bytes)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Panel>
+  );
+}
 
-      {data && (
+function Watchtower({ wt }) {
+  if (!wt) return null;
+  return (
+    <Panel title="Automatische Updates (Watchtower)">
+      {!wt.vorhanden ? <p className="ui-hint" style={{ padding: 16 }}>Kein Container „watchtower“ gefunden.</p> : (
         <>
-          {/* Backups */}
-          <div style={card}>
-            <div style={cardTitle}>Backups</div>
-            {['shopware', 'gas_db'].map(key => {
-              const b = data.backups[key];
-              const okColor = b.warn ? '#dc2626' : '#059669';
-              return (
-                <div key={key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: key === 'shopware' ? '1px solid #f3f4f6' : 'none' }}>
-                  <div>
-                    <div style={{ fontWeight: 500, color: '#111827' }}>{key === 'shopware' ? 'Shopware' : 'gas-db (Kundendaten)'}</div>
-                    <div style={label}>{b.file || 'kein Backup gefunden'}</div>
-                  </div>
-                  <div style={{ textAlign: 'right', color: okColor, fontWeight: 600 }}>
-                    {b.age_hours === null ? '⚠ fehlt' : `${b.age_hours}h alt`}
-                    {b.warn && b.age_hours !== null && <div style={{ fontSize: 11, color: '#dc2626' }}>⚠ älter als 26h</div>}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Zertifikate */}
-          <div style={card}>
-            <div style={cardTitle}>SSL-Zertifikate</div>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-              <tbody>
-                {data.certificates.map((c, i) => (
-                  <tr key={i} style={{ borderBottom: i < data.certificates.length - 1 ? '1px solid #f3f4f6' : 'none' }}>
-                    <td style={{ padding: '7px 4px', color: '#111827' }}>{c.label}</td>
-                    <td style={{ padding: '7px 4px', textAlign: 'right', fontWeight: 600, color: c.warn ? '#dc2626' : '#059669' }}>
-                      {c.days_left} Tage {c.warn && '⚠'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Watchtower (#396) */}
-          {data.watchtower && (
-            <div style={card}>
-              <div style={{ ...cardTitle, display: 'flex', justifyContent: 'space-between' }}>
-                <span>Watchtower — automatische Updates</span>
-                {data.watchtower.vorhanden && (
-                  <span style={{ fontSize: 13, color: data.watchtower.laeuft ? '#059669' : '#dc2626' }}>
-                    {data.watchtower.laeuft ? '● läuft' : '● gestoppt'}
-                  </span>
-                )}
-              </div>
-              {!data.watchtower.vorhanden ? (
-                <div style={label}>Kein Container „watchtower“ gefunden.</div>
-              ) : (
-                <>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 14 }}>
-                    <div><div style={label}>Zeitplan</div><div style={{ fontSize: 13, color: '#111827' }}>{fmtZeitplan(data.watchtower)}</div></div>
-                    <div><div style={label}>Modus</div><div style={{ fontSize: 13, color: '#111827' }}>
-                      {data.watchtower.nur_melden ? 'meldet nur, installiert nichts' : 'installiert automatisch'}
-                    </div></div>
-                    <div><div style={label}>Ausgenommen</div><div style={{ fontSize: 13, color: '#111827' }}>Container mit Label <code>enable=false</code></div></div>
-                  </div>
-
-                  <div style={{ ...label, marginBottom: 4 }}>Letzte Läufe</div>
-                  {data.watchtower.laeufe.length === 0 ? (
-                    <div style={{ fontSize: 13, color: '#6b7280', marginBottom: 12 }}>Keine Läufe in den letzten 30 Tagen im Log.</div>
-                  ) : (
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, marginBottom: 12 }}>
-                      <tbody>
-                        {data.watchtower.laeufe.map((l, i) => (
-                          <tr key={i} style={{ borderBottom: '1px solid #f3f4f6' }}>
-                            <td style={{ padding: '5px 4px', color: '#111827' }}>{fmtZeit(l.time)}</td>
-                            <td style={{ padding: '5px 4px', color: '#6b7280' }}>{l.gescannt} geprüft</td>
-                            <td style={{ padding: '5px 4px', color: l.aktualisiert ? '#1d4ed8' : '#6b7280' }}>{l.aktualisiert} aktualisiert</td>
-                            <td style={{ padding: '5px 4px', textAlign: 'right', color: l.fehler ? '#dc2626' : '#059669' }}>{l.fehler ? `${l.fehler} Fehler ⚠` : 'ok'}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-
-                  <div style={{ ...label, marginBottom: 4 }}>
-                    {data.watchtower.nur_melden
-                      ? 'Gefunden, nicht installiert (30 Tage) – einspielen im Docker Dashboard'
-                      : 'Automatisch aktualisiert (30 Tage)'}
-                  </div>
-                  {data.watchtower.updates.length === 0 ? (
-                    <div style={{ fontSize: 13, color: '#6b7280' }}>Keine Updates im Zeitraum.</div>
-                  ) : (
-                    <div style={{ fontFamily: 'monospace', fontSize: 12, color: '#374151', lineHeight: 1.7 }}>
-                      {data.watchtower.updates.map((u, i) => <div key={i}>{fmtZeit(u.time)} — {u.image}</div>)}
-                    </div>
-                  )}
-
-                  {data.watchtower.fehler.length > 0 && (
-                    <div style={{ marginTop: 12, fontSize: 12, color: '#dc2626', lineHeight: 1.6 }}>
-                      {data.watchtower.fehler.map((f, i) => <div key={i}>⚠ {fmtZeit(f.time)} — {f.msg}</div>)}
-                    </div>
-                  )}
-                </>
-              )}
+          <table className="ui-table">
+            <tbody>
+              <tr><td><b>Zustand</b></td><td>{fmtZeitplan(wt)}</td><td className="r"><Tag tone={wt.laeuft ? 'ok' : 'err'}>{wt.laeuft ? 'läuft' : 'gestoppt'}</Tag></td></tr>
+              <tr><td><b>Modus</b></td><td colSpan={2}>{wt.nur_melden ? 'meldet nur, installiert nichts' : 'installiert automatisch'} · ausgenommen sind Container mit dem Label enable=false</td></tr>
+            </tbody>
+          </table>
+          <table className="ui-table">
+            <thead><tr><th>Letzte Läufe</th><th className="r">Geprüft</th><th className="r">Aktualisiert</th><th className="r">Ergebnis</th></tr></thead>
+            <tbody>
+              {wt.laeufe.length === 0 && <tr><td colSpan={4}>Keine Läufe in den letzten 30 Tagen im Protokoll.</td></tr>}
+              {wt.laeufe.map((l, i) => (
+                <tr key={i}>
+                  <td>{fmtZeit(l.time)}</td><td className="r">{l.gescannt}</td><td className="r">{l.aktualisiert}</td>
+                  <td className="r"><Tag tone={l.fehler ? 'err' : 'ok'}>{l.fehler ? `${l.fehler} Fehler` : 'ok'}</Tag></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <table className="ui-table">
+            <thead><tr><th>{wt.nur_melden ? 'Gefunden, nicht installiert (30 Tage)' : 'Automatisch aktualisiert (30 Tage)'}</th><th className="r">Wann</th></tr></thead>
+            <tbody>
+              {wt.updates.length === 0 && <tr><td colSpan={2}>Keine Updates im Zeitraum.</td></tr>}
+              {wt.updates.map((u, i) => <tr key={i}><td>{u.image}</td><td className="r">{fmtZeit(u.time)}</td></tr>)}
+            </tbody>
+          </table>
+          {wt.fehler.length > 0 && (
+            <div style={{ padding: '0 16px 14px' }}>
+              {wt.fehler.map((f, i) => <Meldung key={i} msg={{ ok: false, text: `${fmtZeit(f.time)}: ${f.msg}` }} style={{ marginTop: 8 }} />)}
             </div>
           )}
-
-          {/* Verfügbare Updates aller Container (#396) */}
-          {data.container_updates && (
-            <div style={card}>
-              <div style={{ ...cardTitle, display: 'flex', justifyContent: 'space-between' }}>
-                <span>Verfügbare Updates</span>
-                <a href="/it/docker" style={{ fontSize: 13, fontWeight: 500, color: '#1d4ed8', textDecoration: 'none' }}>Zum Docker Dashboard →</a>
-              </div>
-              {data.container_updates.laeuft && !data.container_updates.geprueft_am ? (
-                <div style={label}>Prüfung läuft… gleich neu laden.</div>
-              ) : (
-                <>
-                  {data.container_updates.neue_version.map((v, i) => (
-                    <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid #f3f4f6', fontSize: 13 }}>
-                      <span style={{ color: '#111827' }}>{v.name} <span style={{ color: '#6b7280' }}>({v.image})</span></span>
-                      <span style={{ color: '#1d4ed8', fontWeight: 600 }}>{v.version} verfügbar</span>
-                    </div>
-                  ))}
-                  {data.container_updates.neues_image.length > 0 && (
-                    <div style={{ fontSize: 13, color: '#b45309', padding: '6px 0' }}>
-                      Neues Image für den gleichen Tag: {data.container_updates.neues_image.join(', ')}
-                    </div>
-                  )}
-                  {!data.container_updates.neue_version.length && !data.container_updates.neues_image.length && (
-                    <div style={{ fontSize: 13, color: '#059669' }}>✓ Alle prüfbaren Container sind aktuell.</div>
-                  )}
-                  <div style={{ ...label, fontSize: 11, marginTop: 8 }}>
-                    Geprüft: {fmtZeit(data.container_updates.geprueft_am)} · neue Versionen trägt man in docker-compose/.env ein, neue Images lassen sich im Docker Dashboard per Knopf einspielen.
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-
-          {/* Disk */}
-          <div style={card}>
-            <div style={cardTitle}>Speicherplatz</div>
-            {data.disk ? (
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <div style={label}>{data.disk.available} frei von {data.disk.total}</div>
-                <div style={{ fontWeight: 600, color: data.disk.used_pct > 85 ? '#dc2626' : '#059669' }}>{data.disk.used_pct}% belegt</div>
-              </div>
-            ) : <div style={label}>Nicht verfügbar</div>}
-          </div>
-
-          {/* Docker Log-Größen */}
-          <div style={card}>
-            <div style={cardTitle}>Größte Docker-Container-Logs</div>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-              <tbody>
-                {data.docker_log_sizes.map((d, i) => (
-                  <tr key={i} style={{ borderBottom: i < data.docker_log_sizes.length - 1 ? '1px solid #f3f4f6' : 'none' }}>
-                    <td style={{ padding: '7px 4px', color: '#111827' }}>{d.container}</td>
-                    <td style={{ padding: '7px 4px', textAlign: 'right', color: d.size_bytes > 104857600 ? '#dc2626' : '#6b7280' }}>{fmtBytes(d.size_bytes)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div style={{ fontSize: 11, color: '#9ca3af', textAlign: 'right' }}>
-            Stand: {new Date(data.timestamp).toLocaleString('de-DE', { timeZone: 'Europe/Berlin' })}
-          </div>
         </>
       )}
+    </Panel>
+  );
+}
+
+export default function Wartung() {
+  const [d, setD] = useState(null);
+  const [fehler, setFehler] = useState('');
+  const [laedt, setLaedt] = useState(true);
+
+  const laden = useCallback(async () => {
+    setLaedt(true); setFehler('');
+    try { setD(await holen('/api/it/maintenance/status')); }
+    catch (e) { setFehler(e.message); }
+    finally { setLaedt(false); }
+  }, []);
+  useEffect(() => { laden(); }, [laden]);
+
+  if (!d) return fehler ? <Meldung msg={{ ok: false, text: fehler }} /> : <Laedt text="Prüfe Sicherungen, Zertifikate und Updates…" />;
+
+  const sich = d.sicherungen || [];
+  const sichOk = sich.filter(s => s.file && !s.warn).length;
+  const zert = d.certificates[0];
+  const baldAb = d.certificates.filter(c => c.warn).length;
+  const lauf = d.aufraeumen?.timestamp;
+  const tage = lauf ? Math.max(0, Math.round((Date.now() - Date.parse(lauf)) / 86400000)) : null;
+  const u = d.container_updates;
+  const mitUpdate = u ? [...new Set([...u.neues_image, ...u.neue_version.map(v => v.name)])] : [];
+  const pakete = d.server_pakete;
+
+  return (
+    <div style={{ display: 'grid', gap: 16 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <span className="ui-hint" style={{ marginRight: 'auto' }} aria-live="polite">{laedt ? 'Prüfe…' : `Stand ${fmtZeit(d.timestamp)}`}</span>
+        <button type="button" className="btn btn-secondary" disabled={laedt} onClick={laden}>Neu prüfen</button>
+      </div>
+      {fehler && <Meldung msg={{ ok: false, text: fehler }} />}
+
+      <Panel>
+        <div className="ui-kz-leiste">
+          <div className="ui-kz ui-kz--gross"><span>Speicher</span><b className={d.disk?.used_pct >= 85 ? 'is-warn' : undefined}>{d.disk ? `${d.disk.used_pct} %` : '–'}</b>
+            <span>{d.disk ? `${d.disk.available} von ${d.disk.total} frei` : 'nicht verfügbar'}</span></div>
+          <div className="ui-kz ui-kz--gross"><span>Sicherungen</span><b className={sichOk < sich.length ? 'is-warn' : undefined}>{sichOk} / {sich.length}</b>
+            <span>{sichOk < sich.length ? 'mindestens eine fehlt oder ist zu alt' : 'alle vorhanden und aktuell'}</span></div>
+          <div className="ui-kz ui-kz--gross"><span>Zertifikate</span><b className={zert?.warn ? 'is-warn' : undefined}>{zert ? `${zert.days_left} Tage` : '–'}</b>
+            <span>{d.certificates.length} geprüft, {baldAb ? `${baldAb} ${baldAb === 1 ? 'läuft' : 'laufen'} bald ab` : 'keines läuft bald ab'}</span></div>
+          <div className="ui-kz ui-kz--gross"><span>Aufräumen</span><b>{tage === null ? '–' : tage === 0 ? 'Heute' : `${tage} ${tage === 1 ? 'Tag' : 'Tage'}`}</b>
+            <span>{d.aufraeumen ? `seit dem letzten Lauf · ${fmtBytes(d.aufraeumen.total_freed_bytes)} frei gemacht` : 'noch nie gelaufen'}</span></div>
+        </div>
+      </Panel>
+
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' }}>
+        <div style={{ flex: '3 1 480px', minWidth: 0, display: 'grid', gap: 16 }}>
+          <Aufraeumen ergebnis={d.aufraeumen} logs={d.docker_log_sizes} onFertig={laden} />
+          <Watchtower wt={d.watchtower} />
+        </div>
+
+        <div style={{ flex: '2 1 340px', minWidth: 0, display: 'grid', gap: 16 }}>
+          <Panel title="Sicherungen">
+            <table className="ui-table">
+              <tbody>
+                {sich.map(s => (
+                  <tr key={s.id}>
+                    <td><b>{s.label}</b><br /><span className="ui-table-sub">{s.was}</span></td>
+                    <td>{vorStunden(s.age_hours)}</td>
+                    <td className="r"><Tag tone={s.warn ? 'err' : s.file ? 'ok' : 'mute'}>{s.warn ? (s.file ? 'zu alt' : 'fehlt') : s.file ? 'ok' : 'keine'}</Tag></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Panel>
+
+          <Panel title="Zertifikate">
+            <table className="ui-table">
+              <tbody>
+                {d.certificates.length === 0 && <tr><td>Keine Zertifikate lesbar.</td></tr>}
+                {d.certificates.map(c => (
+                  <tr key={c.label}>
+                    <td><b>{c.label}</b></td>
+                    <td>{c.days_left < 0 ? 'abgelaufen am' : 'läuft ab am'} {fmtTag(c.ablauf)}</td>
+                    <td className="r"><Tag tone={c.days_left <= 7 ? 'err' : c.warn ? 'warn' : 'ok'}>{c.days_left} Tage</Tag></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Panel>
+
+          <Panel title="Updates" actions={<Link className="btn btn-secondary btn-sm" to="/it/docker">Zu Docker →</Link>}>
+            <table className="ui-table">
+              <tbody>
+                <tr>
+                  <td><b>Container</b></td>
+                  <td>
+                    {u?.laeuft && !u.geprueft_am ? 'Prüfung läuft, gleich neu prüfen.'
+                      : mitUpdate.length ? mitUpdate.join(', ')
+                      : 'alle prüfbaren Container sind aktuell'}
+                    {u?.neue_version.map(v => <div key={v.name} className="ui-table-sub">{v.name}: Version {v.version} verfügbar</div>)}
+                    {u?.geprueft_am && <div className="ui-table-sub">geprüft {fmtZeit(u.geprueft_am)}</div>}
+                  </td>
+                  <td className="r"><Tag tone={mitUpdate.length ? 'warn' : 'ok'}>{mitUpdate.length || 'ok'}</Tag></td>
+                </tr>
+                <tr>
+                  <td><b>Server-Pakete</b></td>
+                  <td>{!pakete ? 'nicht prüfbar' : pakete.gesamt === 0 ? 'alles aktuell' : `${pakete.gesamt} ${pakete.gesamt === 1 ? 'Aktualisierung' : 'Aktualisierungen'}, davon ${pakete.sicherheit} Sicherheit`}</td>
+                  <td className="r">{pakete && <Tag tone={pakete.sicherheit ? 'warn' : pakete.gesamt ? 'mute' : 'ok'}>{pakete.gesamt || 'ok'}</Tag>}</td>
+                </tr>
+              </tbody>
+            </table>
+          </Panel>
+        </div>
+      </div>
     </div>
   );
 }
