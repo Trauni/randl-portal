@@ -173,7 +173,7 @@ export default function GeraeteTab() {
                   <td><Status g={g} />{g.gesperrtAm && <div className="ui-table-sub">seit {zeit(g.gesperrtAm)}</div>}</td>
                   <td>{g.angemeldet || '–'}</td>
                   <td>{zeit(g.zuletztGesehen)}</td>
-                  <td style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>LS {g.lsStand}{g.rolle === 'lager' && <> · BV {g.bvStand}</>}</td>
+                  <td style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>LS {g.lsStand}{(g.rolle === 'lager' || g.bvStand > 0) && <> · BV {g.bvStand}</>}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     {!g.gesperrtAm && <><button className="btn btn-secondary btn-sm" onClick={() => neuerCode(g)}>{g.gekoppelt ? 'Neu koppeln' : 'Code'}</button>{' '}</>}
                     <button className="btn btn-secondary btn-sm" onClick={() => setBearbeite({ id: g.id, rolle: g.rolle, bezeichnung: g.bezeichnung || '', employeeId: g.employeeId ?? '' })}>Ändern</button>{' '}

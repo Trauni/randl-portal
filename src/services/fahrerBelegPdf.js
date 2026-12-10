@@ -79,7 +79,9 @@ const zeitDe = (d, mitDatum = true) => new Date(d).toLocaleString('de-DE', {
 });
 /** Kurz für die Übersicht: „24.11., 09:05“ */
 const zeitKurz = (d) => new Date(d).toLocaleString('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-const artName = (b) => (b.belegart === 'BV' ? 'Barverkauf' : 'Lieferschein');
+/** Quittung von der Tour (#558): BV von einem Fahrer-Gerät oder mit Tour. BV vom Lager-Tablet ist der Barverkauf. */
+const istQuittung = (b) => b.belegart === 'BV' && Boolean(b.tour_id || (b.geraet_rolle && b.geraet_rolle !== 'lager'));
+const artName = (b) => (b.belegart !== 'BV' ? 'Lieferschein' : istQuittung(b) ? 'Quittung' : 'Barverkauf');
 const kundeText = (b) => b.kunde_name || b.kundeName || (b.kunde_nr ? `Kunde ${b.kunde_nr}` : (b.belegart === 'BV' ? 'ohne Kunde' : '–'));
 
 /**
@@ -160,7 +162,7 @@ async function belegePdf({ titel, untertitel, belege, tagesliste = true, erstell
     }
     trenner(); y -= 2;
     const summe = (l, w, f = font) => { platz(14); text(l, RAND + 212, { gr: 10, f }); text(w, BREITE - RAND, { gr: 10, f, rechts: true }); y -= 14; };
-    summe(`Barverkäufe (${gueltig.length}${bv.length > gueltig.length ? `, ${bv.length - gueltig.length} storniert` : ''}) netto`, euro(s.nettoCent));
+    summe(`${gueltig.some(istQuittung) ? 'Barverkäufe und Quittungen' : 'Barverkäufe'} (${gueltig.length}${bv.length > gueltig.length ? `, ${bv.length - gueltig.length} storniert` : ''}) netto`, euro(s.nettoCent));
     for (const x of s.saetze) summe(`MwSt. ${zahl(x.satz)} %`, euro(x.mwstCent));
     summe('Bar eingenommen', euro(s.bruttoCent), fett);
     y -= 16;
@@ -241,4 +243,4 @@ async function belegePdf({ titel, untertitel, belege, tagesliste = true, erstell
   return doc.save();
 }
 
-module.exports = { belegePdf, summen, euro, pngGueltig };
+module.exports = { belegePdf, summen, euro, pngGueltig, artName, istQuittung };

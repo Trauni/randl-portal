@@ -1,7 +1,7 @@
 /**
  * Fahrer-App (#542): Tagesdaten laden und Ereignisse aus der Outbox annehmen. Konzept #513 Abschnitt 5, 6 und 8.
  *
- *   GET  /api/fahrer/heute        Bearer → { datum, stand, geraet, touren, kunden, artikel, andereGeraete }
+ *   GET  /api/fahrer/heute        Bearer → { datum, stand, geraet: { kennung, lsStand, bvStand }, touren, kunden, artikel, andereGeraete }
  *                                 je Tour auch ladebasis: { name, adresse } | null (#514)
  *                                 Lager-Gerät (#516): keine Touren, dafür der ganze Kundenstamm und stornoPin (nur Hash)
  *                                 Fahrer-Tablet und Notfall-Handy (#612): dazu wahlweise kundenstamm: { stand, kunden: [{ id, name,
@@ -11,7 +11,7 @@
  *                                 Artikelstamm (#626): artikelStand geht immer mit. Mit ?artikelStand=<Stand des Geräts> fehlt das
  *                                 Feld artikel, wenn sich nichts geändert hat (gilt auch für Lager-Geräte). Je Artikel leergewichtKg (#572).
  *                                 app (#666): { versionCode, versionName, url } der neuesten hochgeladenen Fahrer-App, sonst null.
- *   POST /api/fahrer/ereignisse   Bearer, { ereignisse: [...] } → { ergebnisse: [{ id, status, code?, meldung?, markierung? }], lsStand }
+ *   POST /api/fahrer/ereignisse   Bearer, { ereignisse: [...] } → { ergebnisse: [{ id, status, code?, meldung?, markierung? }], lsStand, bvStand }
  *
  * Ereignisse kommen so, wie die App sie in die Outbox schreibt (fahrer-app/www/speicher.js):
  *   { id: <UUID>, lfd, typ, geraet: <Kennung>, zeit: <ISO>, ...Nutzdaten in snake_case }
@@ -24,6 +24,13 @@
  * Lagerverkauf (#516, Konzept #513 Abschnitt 11): Ein Lager-Gerät schickt Lieferscheine (LS-…) und Barverkäufe (BV-…,
  * eigener Nummernkreis) ohne Tour, mit kunde_nr, verkaeufer, zahlart, summen und Preisen je Position.
  * beleg.storniert storniert einen Barverkauf desselben Geräts am Tag des Verkaufs; der Beleg bleibt bestehen.
+ *
+ * Quittung von der Tour (#558, Entscheidung Klaus 10.12.2026): Ein Fahrer-Gerät schickt für Barzahler statt des
+ * Lieferscheins eine BV-Nummer aus dem BV-Nummernkreis des Geräts, mit tour_id und Stopp (oder manuell: true), zahlart bar,
+ * summen und Preisen je Position. Das Portal behandelt sie wie den Barverkauf am Lager: Der Stopp wird „beliefert“, der
+ * Betrag steht in Belegliste und Sammelmail, einen Lexware-Lieferschein gibt es nicht. BV ohne tour_id bleibt dem Lager
+ * vorbehalten. Der BV-Stand geht darum an jedes Gerät (Kopplung, /ich, /heute, Antwort auf Ereignisse). Storno am Gerät
+ * gibt es für die Quittung nicht (beleg.storniert bleibt beim Lager).
  *
  * Neuer Beleg ohne Bestellung (#615, #646): beleg.erstellt von einem Tour-Gerät mit manuell: true, tour_id, ohne Stopp,
  * mit kunde_nr, kunde_name und kunde_adresse aus der Kundensuche der App. Der Beleg hängt an der Tour, trägt den Kunden
@@ -182,8 +189,9 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
     if (!m) ablehnen('ls_ungueltig', 'Belegnummer fehlt oder hat das falsche Format');
     const [, art, kennung, laufend] = m;
     if (kennung !== fahrer.kennung) ablehnen('ls_fremde_kennung', `Belegnummer gehört nicht zu Gerät ${fahrer.kennung}`);
-    if (art === 'BV' && fahrer.rolle !== 'lager') ablehnen('bv_nur_lager', 'Barverkauf gibt es nur am Lager-Gerät');
     const lager = fahrer.rolle === 'lager';
+    // Quittung von der Tour (#558): BV auch vom Fahrer-Gerät, aber nur mit Tour. Ohne Tour verkauft nur das Lager bar.
+    if (art === 'BV' && !lager && e.tour_id == null) ablehnen('bv_nur_lager', 'Barverkauf ohne Tour gibt es nur am Lager-Gerät');
     const positionen = positionenAus(e.positionen);
     const erstellt = new Date(e.erstellt_am);
     const erstelltAm = e.erstellt_am && !Number.isNaN(erstellt.getTime()) ? erstellt : zeit;
@@ -386,9 +394,9 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
     const stopps = await store.stoppsZuTouren(touren.map((t) => t.id));
     const positionen = await store.positionenZuStopps(stopps.map((s) => s.id));
     const standDesGeraets = typeof req.query.kundenstammStand === 'string' ? req.query.kundenstammStand : null;
-    const [artikel, lsStand, kundenstamm, app] = await Promise.all([
+    const [artikel, staende, kundenstamm, app] = await Promise.all([
       store.artikel(positionen.map((p) => p.artikel_nr)),
-      store.lsStand(req.fahrer.geraetId),
+      store.staende(req.fahrer.geraetId),
       kundenstammFuerGeraet(req.fahrer, standDesGeraets),
       neuesteApp(),
     ]);
@@ -401,7 +409,8 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
     res.json({
       datum,
       stand: new Date(jetztMs).toISOString(),
-      geraet: { kennung: req.fahrer.kennung, lsStand },
+      // bvStand auch fürs Fahrer-Gerät (#558): Ein neu installiertes Tablet vergäbe sonst BV-Nummern doppelt.
+      geraet: { kennung: req.fahrer.kennung, lsStand: staende.lsStand, bvStand: staende.bvStand },
       touren: touren.map((t) => ({
         id: id(t.id), name: t.bezeichnung, datum: t.datum, fahrer: t.fahrer_name || null, fahrzeug: t.fahrzeug || null,
         status: t.status, version: id(t.version),

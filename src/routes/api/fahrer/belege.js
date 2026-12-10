@@ -12,12 +12,12 @@
  *   POST /api/fahrer-belege/:nummer/lexware                        Lieferschein-Entwurf in Lexware anlegen, danach Shop-Bestellung fertig
  *   POST /api/fahrer-belege/:nummer/korrektur  { grund, positionen: [{ id, geliefert, leergut }] }  Büro-Korrektur (#669)
  *   POST /api/fahrer-belege/:nummer/storno     { grund }                                         Storno im Büro (#669)
- *   Beides nur für Lieferscheine, die nicht storniert und nicht in Lexware sind.
+ *   Beides nur für Lieferscheine, die nicht storniert und nicht in Lexware sind. Barverkauf und Quittung (#558) nicht.
  */
 const express = require('express');
 const { FahrerFehler } = require('../../../services/fahrerKrypto');
 const { sicher } = require('./index');
-const { belegePdf, summen } = require('../../../services/fahrerBelegPdf');
+const { belegePdf, summen, artName } = require('../../../services/fahrerBelegPdf');
 const korrektur = require('../../../services/fahrerBelegKorrektur');
 
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
@@ -160,7 +160,7 @@ function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], liefers
     const n = await namen([b]);
     await pdfSenden(res, {
       belege: [{ ...b, kundeName: b.kunde_name || n.get(String(b.kunde_nr)) || null }],
-      titel: `${b.belegart === 'BV' ? 'Barverkauf' : 'Lieferschein'} ${b.ls_nummer}`, tagesliste: false, datei: `${b.ls_nummer}.pdf`,
+      titel: `${artName(b)} ${b.ls_nummer}`, tagesliste: false, datei: `${b.ls_nummer}.pdf`,
     });
   }));
 

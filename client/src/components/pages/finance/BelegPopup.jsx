@@ -207,7 +207,7 @@ function BelegInhalt({ nummer, onZu, onGeaendert }) {
   return (
     <>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div style={{ fontWeight: 600, fontSize: 17, color: 'var(--text1)', paddingRight: 40 }}>{bv ? 'Barverkauf' : 'Lieferschein'} {b.nummer}</div>
+        <div style={{ fontWeight: 600, fontSize: 17, color: 'var(--text1)', paddingRight: 40 }}>{bv ? (b.geraetRolle !== 'lager' ? 'Quittung' : 'Barverkauf') : 'Lieferschein'} {b.nummer}</div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 14, color: 'var(--text2)' }}>
           <span>{zeit(b.erstelltAm)} · Gerät {b.geraet}{b.verkaeufer ? ` · Verkäufer ${b.verkaeufer}` : b.fahrer ? ` · Fahrer ${b.fahrer}` : ''}{b.tour ? ` · Tour ${b.tour.name}` : ''}{b.bestellung ? ` · Bestellung ${b.bestellung.ref || `#${String(b.bestellung.id).slice(-8).toUpperCase()}`}` : ''}</span>
           {b.storniertAm && <Tag tone="err">storniert</Tag>}<OhneBestellung b={b} /><Abgestellt b={b} /><Markierung b={b} /><Korrigiert b={b} /><LexwareStatus b={b} />
@@ -361,7 +361,7 @@ export function BelegeZu({ kundenNr = [], bestellIds = [], tourIds = [], titel =
                 style={{ display: 'flex', justifyContent: 'space-between', gap: '.75rem', padding: '.45rem .75rem', borderBottom: '1px solid rgba(255,255,255,.04)', alignItems: 'center', cursor: 'pointer' }}>
                 <div style={{ minWidth: 0 }}>
                   <span style={{ fontFamily: 'DM Mono, monospace', fontSize: '.72rem', color: 'var(--text1)' }}>{b.nummer}</span>
-                  <span style={{ fontSize: '.78rem', color: 'var(--text2)', marginLeft: '.5rem' }}>{datum(b.erstelltAm)} · {b.belegart === 'BV' ? 'Barverkauf' : 'Lieferschein'}{b.tour ? ` · ${b.tour.name}` : ''}</span>
+                  <span style={{ fontSize: '.78rem', color: 'var(--text2)', marginLeft: '.5rem' }}>{datum(b.erstelltAm)} · {b.belegart === 'BV' ? (b.geraetRolle !== 'lager' ? 'Quittung' : 'Barverkauf') : 'Lieferschein'}{b.tour ? ` · ${b.tour.name}` : ''}</span>
                 </div>
                 <div style={{ display: 'flex', gap: '.4rem', alignItems: 'center', whiteSpace: 'nowrap', fontSize: '.78rem', color: 'var(--text2)' }}>
                   <span>{zahl(b.menge)} / {zahl(b.leergut)} leer</span>

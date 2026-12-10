@@ -38,7 +38,7 @@ function BelegeListe({ geraete }) {
         <label style={lab}>Von<input className="form-input" type="date" value={f.von} onChange={set('von')} /></label>
         <label style={lab}>Bis<input className="form-input" type="date" value={f.bis} onChange={set('bis')} /></label>
         <label style={lab}>Gerät<select className="form-select" value={f.geraet} onChange={set('geraet')}><option value="">alle</option>{geraete.map((g) => <option key={g.id} value={g.id}>{g.kennung}{g.rolle === 'lager' ? ' (Lager)' : ''}</option>)}</select></label>
-        <label style={lab}>Art<select className="form-select" value={f.art} onChange={set('art')}><option value="">alle</option><option value="LS">Lieferschein</option><option value="BV">Barverkauf</option></select></label>
+        <label style={lab}>Art<select className="form-select" value={f.art} onChange={set('art')}><option value="">alle</option><option value="LS">Lieferschein</option><option value="BV">Barverkauf/Quittung</option></select></label>
         <label style={lab}>Storno<select className="form-select" value={f.storniert} onChange={set('storniert')}><option value="">alle</option><option value="ja">nur stornierte</option><option value="nein">ohne stornierte</option></select></label>
         <label style={lab}>Suche<input className="form-input" placeholder="Nummer, Kunde, Name" value={f.q} onChange={set('q')} /></label>
         <a className="btn btn-secondary" href={`/api/fahrer-belege/pdf?${query}`} target="_blank" rel="noreferrer">Als PDF</a>
@@ -58,7 +58,7 @@ function BelegeListe({ geraete }) {
             {belege.map((b) => (
               <tr key={b.nummer} onClick={() => setOffen(b.nummer)} style={{ cursor: 'pointer', background: offen === b.nummer ? 'var(--bg3, rgba(0,0,0,.04))' : undefined }}>
                 <td style={{ whiteSpace: 'nowrap' }}>{zeit(b.erstelltAm)}</td>
-                <td style={{ whiteSpace: 'nowrap', fontWeight: 600 }}>{b.nummer}<div className="ui-table-sub">{b.belegart === 'BV' ? 'Barverkauf' : 'Lieferschein'}</div></td>
+                <td style={{ whiteSpace: 'nowrap', fontWeight: 600 }}>{b.nummer}<div className="ui-table-sub">{b.belegart === 'BV' ? (b.geraetRolle !== 'lager' ? 'Quittung' : 'Barverkauf') : 'Lieferschein'}</div></td>
                 <td>{b.geraet}</td>
                 <td>{b.verkaeufer || b.fahrer || '–'}</td>
                 <td>{b.kunde || (b.kundeNr ? `Kunde ${b.kundeNr}` : b.belegart === 'BV' ? 'ohne Kunde' : '–')}{b.unterzeichner && <div className="ui-table-sub">unterschrieben: {b.unterzeichner}</div>}</td>
