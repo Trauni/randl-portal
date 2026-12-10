@@ -8,8 +8,8 @@
  *  5. Positionen: gelieferte Mengen aus dem Beleg, Artikel über gas_artikel.lexware_id, Preis = Listenpreis des
  *     Lexware-Artikels. Fehlt einem Artikel die lexware_id, ist der Beleg gesperrt (mit Artikel im Hinweis).
  *  6. Pfand: nur bei Differenz eine Zeile mit dem Pfandartikel, Menge = voll geliefert − Leergut zurück (je Pfandartikel
- *     über den ganzen Beleg). Kommt mehr Leergut zurück als voll geliefert, wird es eine Textzeile: Die Lexware-Doku
- *     sagt nichts zu negativen Mengen, und ein Lieferschein hat laut Doku keine Preise (Rückfrage bei Klaus).
+ *     über den ganzen Beleg). Kommt mehr Leergut zurück als voll geliefert, wird es dieselbe Zeile mit negativer Menge:
+ *     zurückgenommene Ware (Klaus 10.12.2026, vorher eine Textzeile).
  *  7. Kaufflasche: mehr voll als leer → Kaufflaschen-Artikel mit der Differenz. Steht die Kaufflasche schon als eigene
  *     Position auf dem Beleg, zählt sie mit. Mehr leer als voll: Textzeile.
  *  8. Danach Shop-Bestellung auf fertig (done). Weniger geliefert als bestellt: Rest verfällt.
@@ -160,12 +160,9 @@ function baueZeilen({ positionen, artikel, lexArtikel }) {
 
   for (const [nr, bilanz] of pfand) {
     const b = rund(bilanz);
-    const name = artikel[nr]?.bezeichnung || nr;
-    if (b > 0) {
+    if (b !== 0) {                             // negativ: mehr Leergut zurückgenommen als voll geliefert
       const lex = lexFuer(nr, 'Pfandartikel');
       if (lex) lineItems.push(artikelZeile(lex, b));
-    } else if (b < 0) {
-      texte.push(`Pfand: ${mengeText(-b)} × ${name} mehr Leergut zurückgenommen als voll geliefert`);
     }
   }
   for (const [nr, k] of kauf) {
