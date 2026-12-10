@@ -77,6 +77,34 @@ test('Kundenstamm: Lexware-Nummer vor SER-Nummer, Name wie in der Tourplanung, o
   assert.equal(kundeFuerApp({ name: 'Ohne Nummer' }), null);
 });
 
+test('Kundenstamm (#660): Barzahler über die SER-Nummer, auch wenn der Kunde unter der Lexware-Nummer läuft', async () => {
+  // L'Arena: alte SER-Nummer 12522731, neue Lexware-Nummer 10527
+  const bar = new Set(['12522731', '7']);
+  assert.equal(kundeFuerApp({ customer_number: '12522731', lexware_customer_number: '10527', name: "L'Arena" }, bar).barzahler, true);
+  assert.equal(kundeFuerApp({ customer_number: 7, name: 'Almira' }, bar).barzahler, true, 'Nummer als Zahl');
+  assert.equal(kundeFuerApp({ customer_number: '77', name: 'Rechnungskunde' }, bar).barzahler, false, 'nur genaue Treffer, 77 ist nicht 7');
+  assert.equal(kundeFuerApp({ lexware_customer_number: '7', name: 'Lexware 7, keine SER-Nummer' }, bar).barzahler, false, 'Lexware-Nummer zählt nicht');
+
+  let liste = [12522731];
+  let jetzt = 0;
+  const hole = erstelleKundenstamm({
+    shopFetch: async () => ({ ok: true, json: async () => ({ customers: [
+      { id: 1, customer_number: '12522731', lexware_customer_number: '10527', name: "L'Arena" },
+      { id: 2, customer_number: '20002', name: 'Bauer' },
+    ], total: 2 }) }),
+    barzahler: async () => liste,
+    uhr: () => jetzt,
+  });
+  const a = await hole.mitStand();
+  assert.deepEqual(a.kunden.map((k) => [k.id, k.barzahler]), [['20002', false], ['10527', true]]);
+
+  jetzt += 11 * 60 * 1000;
+  liste = [12522731, '20002'];
+  const b = await hole.mitStand();
+  assert.notEqual(b.stand, a.stand, 'neuer Barzahler → neuer Stand, die Geräte holen den Stamm neu');
+  assert.deepEqual(b.kunden.map((k) => k.barzahler), [true, true]);
+});
+
 test('Kundenstamm: alle Seiten, ausgeblendete Kunden weg, sortiert, 10 Minuten zwischengespeichert', async () => {
   const alle = Array.from({ length: 1203 }, (_, i) => ({ id: i + 1, customer_number: 20000 + i, name: `Kunde ${String(1203 - i).padStart(4, '0')}` }));
   const abrufe = [];
