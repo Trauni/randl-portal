@@ -255,12 +255,11 @@ export default function Sidebar({ user }) {
         )}
 
         {showContent && (
-          <NavSection id="content" label="Content" offen={!!sections.content} onToggle={toggleSection} collapsed={collapsed}>
-            <NavItem to="/content/cms"    icon="cms"    label="CMS Landingpage"  collapsed={collapsed}/>
-            <NavItem to="/content/shop"   icon="shop"   label="CMS Shopseite"    collapsed={collapsed}/>
-            <NavItem to="/content/bilder" icon="images" label="Bilderverwaltung" collapsed={collapsed}/>
-            <NavItem to="/content/hinweis" icon="bell" label="Hinweisbalken Website" collapsed={collapsed}/>
-            <NavItem to="/content/aktuelles" icon="documents" label="Aktuelles Website" collapsed={collapsed}/>
+          <NavSection id="content" label="Inhalte" offen={!!sections.content} onToggle={toggleSection} collapsed={collapsed}>
+            <NavItem to="/content/uebersicht" icon="dashboard" label="Übersicht"          collapsed={collapsed}/>
+            <NavItem to="/content/website"    icon="cms"       label="Website randl.group" collapsed={collapsed}/>
+            <NavItem to="/content/shop"       icon="shop"      label="Gasshop"             collapsed={collapsed}/>
+            <NavItem to="/content/konverter"  icon="images"    label="Konverter"           collapsed={collapsed}/>
           </NavSection>
         )}
       </nav>

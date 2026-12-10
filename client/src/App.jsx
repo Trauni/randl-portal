@@ -24,12 +24,11 @@ import Einstellungen from './components/pages/finance/Einstellungen';
 import FahrerApp from './components/pages/FahrerApp';
 import Belege from './components/pages/finance/Belege';
 import Disposition from './components/pages/finance/Disposition';
-import { CmsPage, CmsEditorPage } from './components/pages/content/CmsEditor'
+import { CmsEditorPage } from './components/pages/content/CmsEditor'
+import { InhalteWebsite, InhalteShop, AlterSeitenLink } from './components/pages/content/InhalteZentrale'
+import InhalteUebersicht from './components/pages/content/InhalteUebersicht'
+import Konverter from './components/pages/content/Konverter'
 import Mitarbeiter from './components/pages/hr/Mitarbeiter'
-import Bilderverwaltung from './components/pages/content/Bilderverwaltung'
-import CMSShopseite from './components/pages/content/CMSShopseite'
-import Hinweisbalken from './components/pages/content/Hinweisbalken'
-import Aktuelles from './components/pages/content/Aktuelles'
 import Zeiterfassung from './components/pages/hr/Zeiterfassung'
 import Zeltplaner from './components/pages/zeltverleih/Zeltplaner'
 import Zeltprojekte from './components/pages/zeltverleih/Zeltprojekte'
@@ -113,12 +112,20 @@ function AppRoutes() {
         <Route path="gashandel/tourplanung" element={<Navigate to="/gashandel/disposition" replace />} />
         <Route path="finance/bestellungen" element={<Orders />} />
         <Route path="finance/produkte"     element={<Navigate to="/gashandel/artikel/liste" replace />} />
-        <Route path="content/cms" element={<CmsPage />} />
-        <Route path="content/cms/edit/:id" element={<CmsEditorPage />} />
-        <Route path="content/bilder" element={<Bilderverwaltung />} />
-        <Route path="content/shop" element={<CMSShopseite />} />
-        <Route path="content/hinweis" element={<Hinweisbalken />} />
-        <Route path="content/aktuelles" element={<Aktuelles />} />
+        {/* Inhalte-Zentrale (#676): Übersicht, Website, Gasshop, Konverter. Alte Adressen leiten um. */}
+        <Route path="content" element={<Navigate to="/content/uebersicht" replace />} />
+        <Route path="content/uebersicht" element={<InhalteUebersicht />} />
+        <Route path="content/website" element={<Navigate to="/content/website/seiten" replace />} />
+        <Route path="content/website/seiten/:id" element={<CmsEditorPage />} />
+        <Route path="content/website/:tab" element={<InhalteWebsite />} />
+        <Route path="content/shop" element={<Navigate to="/content/shop/texte" replace />} />
+        <Route path="content/shop/:tab" element={<InhalteShop />} />
+        <Route path="content/konverter" element={<Konverter />} />
+        <Route path="content/cms" element={<Navigate to="/content/website/seiten" replace />} />
+        <Route path="content/cms/edit/:id" element={<AlterSeitenLink />} />
+        <Route path="content/bilder" element={<Navigate to="/content/website/bilder" replace />} />
+        <Route path="content/hinweis" element={<Navigate to="/content/website/hinweis" replace />} />
+        <Route path="content/aktuelles" element={<Navigate to="/content/website/aktuelles" replace />} />
         <Route path="zeltverleih/zeltplaner" element={<Zeltplaner />} />
         <Route path="zeltverleih/projekte" element={<Zeltprojekte />} />
         <Route path="*" element={<Navigate to="/dashboard" replace />} />

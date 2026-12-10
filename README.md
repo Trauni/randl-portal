@@ -17,7 +17,7 @@ Mitarbeiterportal der Firma Dominik Randl (randlweb.de): Rechte, Zeiterfassung, 
 
 ## Einspielen
 
-Auf dem Server als root: `scripts/deploy.sh` (Probelauf: `scripts/deploy.sh --dry-run`). Das Skript bricht ab, wenn `git status` nicht sauber ist, sichert die DB nach `/root/portal-backups/` (14 Tage), macht `git pull --ff-only`, spielt neue `migration_*.sql` ein (Protokoll in `schema_migrations`), baut die Frontends, startet PM2 neu und prüft `/api/health`. Beim ersten Lauf werden alle vorhandenen Migrationen nur als eingespielt eingetragen, nicht ausgeführt.
+Auf dem Server als root: `scripts/deploy.sh` (Probelauf: `scripts/deploy.sh --dry-run`). Das Skript bricht ab, wenn `git status` nicht sauber ist, sichert die DB und den Portal-Ordner (Code, `.env`, Builds; ohne `node_modules` und `.git`) nach `/root/portal-backups/` (14 Tage), macht `git pull --ff-only`, spielt neue `migration_*.sql` ein (Protokoll in `schema_migrations`), baut die Frontends, startet PM2 neu und prüft `/api/health`. Beim ersten Lauf werden alle vorhandenen Migrationen nur als eingespielt eingetragen, nicht ausgeführt.
 
 ## Konfiguration
 
