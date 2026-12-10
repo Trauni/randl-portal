@@ -62,6 +62,10 @@ export function LexwareStatus({ b }) {
   return null;
 }
 
+// #672: Lexware gibt Kundenpreise über die API nicht heraus und setzt ohne Preis 0,00 € ein (Test 10.12.2026).
+// Deshalb geht der Listenpreis mit, und das Büro passt Sonderpreise im Entwurf an.
+const SONDERPREIS_HINWEIS = 'Preise sind die Listenpreise aus Lexware. Hat der Kunde Sonderpreise, im Lexware-Entwurf prüfen und anpassen.';
+
 const auffaellig = { background: 'var(--warn-bg)', color: 'var(--warn-fg)', fontWeight: 600 };
 
 /**
@@ -85,7 +89,7 @@ function LexwareLieferschein({ nummer, stand, onGeaendert }) {
     try {
       const r = await api(`/api/fahrer-belege/${encodeURIComponent(nummer)}/lexware`, 'POST');
       const best = { fertig: ' Die Shop-Bestellung ist jetzt fertig.', war_fertig: ' Die Shop-Bestellung war schon fertig.', keine: '', fehler: ` ${r.hinweis || ''}` }[r.bestellung] || '';
-      setMeldung({ fehler: r.bestellung === 'fehler', text: `Entwurf in Lexware angelegt. Bitte dort prüfen und abschließen.${best}` });
+      setMeldung({ fehler: r.bestellung === 'fehler', text: `Entwurf in Lexware angelegt. Bitte dort prüfen (Sonderpreise des Kunden) und abschließen.${best}` });
     } catch (e) { setMeldung({ fehler: true, text: e.message }); }
     setLaeuft(false);
     await laden();
@@ -118,7 +122,7 @@ function LexwareLieferschein({ nummer, stand, onGeaendert }) {
       )}
       {s.lexwareId ? (
         <div className="alert alert-info" role="status">
-          ✓ An Lexware übergeben am {zeit(s.am)}{s.von ? ` von ${s.von}` : ''} (Entwurf). Abschließen in Lexware.
+          ✓ An Lexware übergeben am {zeit(s.am)}{s.von ? ` von ${s.von}` : ''} (Entwurf). Sonderpreise des Kunden prüfen und in Lexware abschließen.
           {s.bestellungFertigAm && <div>Shop-Bestellung auf fertig gesetzt am {zeit(s.bestellungFertigAm)}.</div>}
           {s.bestellungFehler && <div style={{ color: 'var(--err-fg)' }}>{s.bestellungFehler}</div>}
         </div>
@@ -128,6 +132,7 @@ function LexwareLieferschein({ nummer, stand, onGeaendert }) {
             <div>
               <div className="ui-table-sub" style={{ marginBottom: 4 }}>So geht der Lieferschein an Lexware{v.kunde?.name ? ` (Kunde ${v.kunde.name}${v.kunde.lexwareNr ? `, ${v.kunde.lexwareNr}` : ''})` : ''}:</div>
               <table className="ui-table">
+                <thead><tr><th>Position</th><th style={{ textAlign: 'right' }}>Menge</th><th style={{ textAlign: 'right' }}>Listenpreis netto</th></tr></thead>
                 <tbody>
                   {v.zeilen.map((z, i) => (
                     <tr key={i}>{z.art === 'text'
@@ -137,6 +142,7 @@ function LexwareLieferschein({ nummer, stand, onGeaendert }) {
                   ))}
                 </tbody>
               </table>
+              <div className="ui-table-sub" style={{ marginTop: 4 }}>{SONDERPREIS_HINWEIS}</div>
             </div>
           )}
           {v.sperren.length > 0 && <div className="alert alert-error">{v.sperren.map((x, i) => <div key={i}>{x}</div>)}</div>}

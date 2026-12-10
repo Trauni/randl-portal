@@ -7,6 +7,8 @@
  *  4. Kunde: Lexware-Kontakt des Shop-Kunden (customers.lexware_id). Fehlt er, ist nur dieser Beleg gesperrt.
  *  5. Positionen: gelieferte Mengen aus dem Beleg, Artikel über gas_artikel.lexware_id, Preis = Listenpreis des
  *     Lexware-Artikels. Fehlt einem Artikel die lexware_id, ist der Beleg gesperrt (mit Artikel im Hinweis).
+ *     Sonderpreise (#672): Die API liefert keine Kundenpreise, und ohne unitPrice setzt Lexware 0,00 € ein (Test
+ *     10.12.2026). Darum bleibt der Listenpreis; das Büro passt Sonderpreise im Entwurf an (Hinweis in der Vorschau).
  *  6. Pfand: nur bei Differenz eine Zeile mit dem Pfandartikel, Menge = voll geliefert − Leergut zurück (je Pfandartikel
  *     über den ganzen Beleg). Kommt mehr Leergut zurück als voll geliefert, wird es dieselbe Zeile mit negativer Menge:
  *     zurückgenommene Ware (Klaus 10.12.2026, vorher eine Textzeile).
