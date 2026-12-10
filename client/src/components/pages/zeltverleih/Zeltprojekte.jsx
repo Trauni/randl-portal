@@ -3,6 +3,8 @@
 // Nur lesend. Zeitraum-Filter wirkt auf den Planzeitraum inkl. Auf-/Abbau.
 
 import React, { useEffect, useState, useCallback } from 'react';
+import { Panel, Tag } from '../../ui';
+import { Seitenkopf, Meldung, Laedt } from '../content/bausteine';
 
 const heute = () => new Date().toISOString().slice(0, 10);
 const plusTage = (iso, n) => {
@@ -13,28 +15,17 @@ const plusTage = (iso, n) => {
 const dat = (iso) => iso ? new Date(iso).toLocaleDateString('de-DE',
   { day: '2-digit', month: '2-digit', year: '2-digit' }) : '—';
 
-const karte = {
-  background: 'var(--bg1)', border: '1px solid var(--border)',
-  borderRadius: '9px', padding: '16px 18px',
-};
-const ueberschrift = {
-  fontSize: '11px', fontWeight: 700, color: 'var(--text3)',
-  textTransform: 'uppercase', letterSpacing: '0.08em',
-};
-const eingabe = {
-  background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: '6px',
-  color: 'var(--text1)', padding: '6px 8px', fontSize: '13px',
-};
+const ueberschrift = { fontFamily: 'var(--font-head)', fontSize: '15px', fontWeight: 600, color: 'var(--text2)' };
 const knopf = (aktiv) => ({
-  background: aktiv ? 'var(--r)' : 'var(--bg2)', color: aktiv ? '#fff' : 'var(--text2)',
-  border: '1px solid ' + (aktiv ? 'var(--r)' : 'var(--border)'), borderRadius: '14px',
-  padding: '4px 11px', fontSize: '12px', cursor: 'pointer',
+  background: aktiv ? 'var(--r)' : 'var(--bg1)', color: aktiv ? '#fff' : 'var(--text2)',
+  border: '1px solid ' + (aktiv ? 'var(--r)' : 'var(--border)'), borderRadius: '999px',
+  padding: '5px 12px', fontSize: '14px', cursor: 'pointer', font: 'inherit',
 });
 
 const BELEGUNG = {
-  fest:       { text: 'fest',      farbe: 'var(--green)' },
-  vorlaeufig: { text: 'vorläufig', farbe: 'var(--amber)' },
-  annulliert: { text: 'annulliert', farbe: 'var(--text3)' },
+  fest:       { text: 'fest',       ton: 'ok' },
+  vorlaeufig: { text: 'vorläufig',  ton: 'warn' },
+  annulliert: { text: 'annulliert', ton: 'mute' },
 };
 
 const SCHNELLWAHL = [
@@ -95,17 +86,17 @@ function Kalender({ projekte, monat, setMonat, tag, setTag, von, bis }) {
   for (let d = 1; d <= tageImMonat; d++) zellen.push(d);
 
   return (
-    <div style={{ width: '252px', flexShrink: 0 }}>
+    <div style={{ width: '280px', flexShrink: 0, maxWidth: '100%' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
         <button type="button" style={knopf(false)} onClick={() => hSchritt(-1)} aria-label="Vormonat">‹</button>
         <button type="button" onClick={() => setMonat([new Date().getFullYear(), new Date().getMonth()])}
-          style={{ background: 'none', border: 'none', color: 'var(--text1)', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}
+          style={{ background: 'none', border: 'none', color: 'var(--text1)', font: 'inherit', fontSize: '15px', fontWeight: 600, cursor: 'pointer' }}
           title="Zum aktuellen Monat">{MONATE[m]} {jahr}</button>
         <button type="button" style={knopf(false)} onClick={() => hSchritt(1)} aria-label="Folgemonat">›</button>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '2px', textAlign: 'center' }}>
         {WOCHENTAGE.map((w) => (
-          <div key={w} style={{ fontSize: '10px', color: 'var(--text3)', padding: '2px 0' }}>{w}</div>
+          <div key={w} style={{ fontSize: '12px', color: 'var(--text2)', padding: '2px 0' }}>{w}</div>
         ))}
         {zellen.map((d, i) => {
           if (!d) return <div key={'l' + i} />;
@@ -117,29 +108,28 @@ function Kalender({ projekte, monat, setMonat, tag, setTag, von, bis }) {
             <button key={t} type="button" onClick={() => setTag(gewaehlt ? null : t)}
               title={liste.length ? liste.map((p) => p.projektName || p.name).join('\n') : undefined}
               style={{
-                position: 'relative', height: '32px', fontSize: '12px', cursor: 'pointer',
+                position: 'relative', height: '36px', fontSize: '14px', cursor: 'pointer', font: 'inherit',
                 borderRadius: '5px', padding: 0, fontVariantNumeric: 'tabular-nums',
                 background: gewaehlt ? 'var(--r)' : liste.length ? 'var(--bg3, var(--bg2))' : 'transparent',
-                color: gewaehlt ? '#fff' : imZeitraum ? 'var(--text1)' : 'var(--text3)',
+                color: gewaehlt ? '#fff' : imZeitraum ? 'var(--text1)' : 'var(--text2)',
                 opacity: imZeitraum ? 1 : 0.55,
                 border: '1px solid ' + (t === jetzt ? 'var(--r)' : 'transparent'),
               }}>
               {d}
               {liste.length > 0 && (
                 <span style={{
-                  position: 'absolute', right: '2px', bottom: '1px', fontSize: '9px', fontWeight: 700,
-                  color: gewaehlt ? '#fff' : 'var(--amber)',
+                  position: 'absolute', right: '3px', bottom: '1px', fontSize: '10px', fontWeight: 700,
+                  color: gewaehlt ? '#fff' : 'var(--warn-fg)',
                 }}>{liste.length}</span>
               )}
             </button>
           );
         })}
       </div>
-      <div style={{ fontSize: '10.5px', color: 'var(--text3)', marginTop: '6px' }}>
+      <p className="ui-hint" style={{ marginTop: '8px' }}>
         Zahl = laufende Projekte inkl. Auf-/Abbau. Tag anklicken zum Filtern.
-        {tag && <> <button type="button" onClick={() => setTag(null)}
-          style={{ background: 'none', border: 'none', color: 'var(--blue)', cursor: 'pointer', fontSize: '10.5px', padding: 0 }}>Tagesfilter aufheben</button></>}
-      </div>
+        {tag && <> <button type="button" className="ui-link" onClick={() => setTag(null)}>Tagesfilter aufheben</button></>}
+      </p>
     </div>
   );
 }
@@ -157,9 +147,9 @@ function Materialliste({ projektId }) {
     return () => { ab = true; };
   }, [projektId]);
 
-  if (fehler) return <div style={{ fontSize: '12.5px', color: 'var(--red2)', padding: '8px 0' }}>{fehler}</div>;
-  if (!daten) return <div style={{ fontSize: '12.5px', color: 'var(--text3)', padding: '8px 0' }}>Material lädt…</div>;
-  if (daten.length === 0) return <div style={{ fontSize: '12.5px', color: 'var(--text3)', padding: '8px 0' }}>Kein Material eingeplant.</div>;
+  if (fehler) return <Meldung msg={{ ok: false, text: fehler }} style={{ margin: '4px 14px 12px 40px' }} />;
+  if (!daten) return <p className="ui-hint" style={{ padding: '4px 14px 12px 40px' }}>Material lädt…</p>;
+  if (daten.length === 0) return <p className="ui-hint" style={{ padding: '4px 14px 12px 40px' }}>Kein Material eingeplant.</p>;
 
   // Nach Gruppe buendeln, Reihenfolge aus dem Backend beibehalten
   const gruppen = [];
@@ -170,13 +160,13 @@ function Materialliste({ projektId }) {
   }
 
   return (
-    <div style={{ padding: '6px 0 4px 18px' }}>
+    <div style={{ padding: '0 14px 10px 40px' }}>
       {gruppen.map((g) => (
         <div key={g.name} style={{ marginBottom: '8px' }}>
-          <div style={{ ...ueberschrift, fontSize: '10.5px', margin: '6px 0 4px' }}>{g.name || 'Ohne Gruppe'}</div>
+          <div style={{ ...ueberschrift, fontSize: '14px', margin: '6px 0 4px' }}>{g.name || 'Ohne Gruppe'}</div>
           {g.zeilen.map((z) => (
             <div key={z.id} style={{
-              display: 'flex', gap: '10px', alignItems: 'baseline', fontSize: '12.5px',
+              display: 'flex', gap: '10px', alignItems: 'baseline', fontSize: '14px',
               padding: '2px 0', paddingLeft: z.parentId ? '16px' : 0,
               color: z.parentId ? 'var(--text2)' : 'var(--text1)',
             }}>
@@ -185,9 +175,9 @@ function Materialliste({ projektId }) {
               </span>
               <span style={{ flex: 1, minWidth: 0 }}>
                 {z.name}
-                {z.option && <span style={{ marginLeft: '6px', fontSize: '10.5px', color: 'var(--amber)' }}>Option</span>}
+                {z.option && <span style={{ marginLeft: '6px' }}><Tag tone="warn">Option</Tag></span>}
               </span>
-              {z.ordner && <span style={{ fontSize: '11px', color: 'var(--text3)', whiteSpace: 'nowrap' }}>{z.ordner}</span>}
+              {z.ordner && <span className="ui-table-sub" style={{ whiteSpace: 'nowrap' }}>{z.ordner}</span>}
             </div>
           ))}
         </div>
@@ -265,79 +255,78 @@ export default function Zeltprojekte() {
   const anzahlFest = projekte.filter((p) => p.belegung === 'fest').length;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '1100px' }}>
-      <div>
-        <h1 style={{ fontSize: '20px', margin: 0, color: 'var(--text1)' }}>Zeltprojekte</h1>
-        <div style={{ fontSize: '12.5px', color: 'var(--text3)', marginTop: '4px' }}>
-          Aus Rentman, nur lesend. Der Zeitraum gilt inklusive Auf- und Abbau. Daten bis zu 10 Minuten alt.
-        </div>
-      </div>
+    <div style={{ display: 'grid', gap: '16px', maxWidth: '1100px' }}>
+      <Seitenkopf titel="Zeltprojekte" text="Aus Rentman, nur lesend. Der Zeitraum gilt inklusive Auf- und Abbau. Daten bis zu 10 Minuten alt." />
 
-      <div style={{ ...karte, display: 'flex', flexWrap: 'wrap', gap: '20px', alignItems: 'flex-start', justifyContent: 'space-between' }}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', flex: '1 1 380px', minWidth: 0 }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'flex-end' }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', color: 'var(--text3)' }}>
-            Von
-            <input type="date" value={von} onChange={(e) => setVon(e.target.value)} style={eingabe} />
-          </label>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', color: 'var(--text3)' }}>
-            Bis
-            <input type="date" value={bis} onChange={(e) => setBis(e.target.value)} style={eingabe} />
-          </label>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-            {SCHNELLWAHL.map((s) => {
-              const aktiv = von === s.von() && bis === s.bis();
-              return <button key={s.label} type="button" style={knopf(aktiv)}
-                onClick={() => { setVon(s.von()); setBis(s.bis()); }}>{s.label}</button>;
+      <Panel title="Zeitraum und Filter">
+        <div className="ui-panel-body" style={{ display: 'flex', flexWrap: 'wrap', gap: '20px', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+          <div style={{ display: 'grid', gap: '14px', flex: '1 1 380px', minWidth: 0 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'flex-end' }}>
+              <label style={{ display: 'grid', gap: '4px' }}>
+                <span className="form-label" style={{ margin: 0 }}>Von</span>
+                <input className="form-input" type="date" value={von} onChange={(e) => setVon(e.target.value)} />
+              </label>
+              <label style={{ display: 'grid', gap: '4px' }}>
+                <span className="form-label" style={{ margin: 0 }}>Bis</span>
+                <input className="form-input" type="date" value={bis} onChange={(e) => setBis(e.target.value)} />
+              </label>
+              <div className="ui-chips" role="group" aria-label="Schnellwahl">
+                {SCHNELLWAHL.map((s) => (
+                  <button key={s.label} type="button" className="ui-chip" aria-pressed={von === s.von() && bis === s.bis()}
+                    onClick={() => { setVon(s.von()); setBis(s.bis()); }}>{s.label}</button>
+                ))}
+              </div>
+            </div>
+
+            {typen.length > 0 && (
+              <div style={{ display: 'grid', gap: '6px' }}>
+                <span className="form-label" style={{ margin: 0 }}>Projekttyp</span>
+                <div className="ui-chips" role="group" aria-label="Projekttyp">
+                  {typen.map((t) => (
+                    <button key={t.id} type="button" className="ui-chip" aria-pressed={(gewaehlt || []).includes(t.id)}
+                      onClick={() => typUmschalten(t.id)}>{t.name}</button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 18px' }}>
+              <label className="ui-check">
+                <input type="checkbox" checked={vorlaeufige} onChange={(e) => setVorlaeufige(e.target.checked)} />
+                Vorläufige zeigen (Option, Anfrage, Konzept)
+              </label>
+              <label className="ui-check">
+                <input type="checkbox" checked={annullierte} onChange={(e) => setAnnullierte(e.target.checked)} />
+                Annullierte zeigen
+              </label>
+            </div>
+          </div>
+          <Kalender projekte={sichtbar} monat={monat} setMonat={setMonat} tag={tag} setTag={setTag} von={von} bis={bis} />
+        </div>
+      </Panel>
+
+      <Panel
+        title={daten ? `${projekte.length} Projekte · ${anzahlFest} fest` : 'Projekte'}
+        actions={tag ? <Tag tone="warn">Nur Tag {dat(tag)}</Tag> : null}
+      >
+        <div className="ui-panel-body" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center', borderBottom: '1px solid var(--border)' }}>
+          <span className="form-label" style={{ margin: '0 4px 0 0' }}>Sortieren</span>
+          <div className="ui-chips" role="group" aria-label="Sortieren">
+            {SORT_SPALTEN.map((c) => {
+              const aktiv = sort.key === c.key;
+              return (
+                <button key={c.key} type="button" className="ui-chip" aria-pressed={aktiv} onClick={() => sortWechsel(c.key)}
+                  aria-sort={aktiv ? (sort.richtung === 'auf' ? 'ascending' : 'descending') : 'none'}>
+                  {c.label}{aktiv ? (sort.richtung === 'auf' ? ' ▲' : ' ▼') : ''}
+                </button>
+              );
             })}
           </div>
         </div>
-
-        {typen.length > 0 && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
-            <span style={{ fontSize: '12px', color: 'var(--text3)', marginRight: '4px' }}>Projekttyp</span>
-            {typen.map((t) => (
-              <button key={t.id} type="button" style={knopf((gewaehlt || []).includes(t.id))}
-                onClick={() => typUmschalten(t.id)}>{t.name}</button>
-            ))}
-          </div>
-        )}
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', fontSize: '12.5px', color: 'var(--text2)' }}>
-          <label style={{ display: 'flex', gap: '6px', alignItems: 'center', cursor: 'pointer' }}>
-            <input type="checkbox" checked={vorlaeufige} onChange={(e) => setVorlaeufige(e.target.checked)} />
-            Vorläufige zeigen (Option, Anfrage, Konzept)
-          </label>
-          <label style={{ display: 'flex', gap: '6px', alignItems: 'center', cursor: 'pointer' }}>
-            <input type="checkbox" checked={annullierte} onChange={(e) => setAnnullierte(e.target.checked)} />
-            Annullierte zeigen
-          </label>
-        </div>
-      </div>
-      <Kalender projekte={sichtbar} monat={monat} setMonat={setMonat} tag={tag} setTag={setTag} von={von} bis={bis} />
-      </div>
-
-      <div style={karte}>
-        <div style={{ ...ueberschrift, marginBottom: '10px' }}>
-          {daten ? `${projekte.length} Projekte · ${anzahlFest} fest` : 'Projekte'}
-        </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center', marginBottom: '8px' }}>
-          <span style={{ fontSize: '12px', color: 'var(--text3)', marginRight: '4px' }}>Sortieren</span>
-          {SORT_SPALTEN.map((c) => {
-            const aktiv = sort.key === c.key;
-            return (
-              <button key={c.key} type="button" style={knopf(aktiv)} onClick={() => sortWechsel(c.key)}
-                aria-sort={aktiv ? (sort.richtung === 'auf' ? 'ascending' : 'descending') : 'none'}>
-                {c.label}{aktiv ? (sort.richtung === 'auf' ? ' ▲' : ' ▼') : ''}
-              </button>
-            );
-          })}
-          {tag && <span style={{ fontSize: '12px', color: 'var(--amber)', marginLeft: '6px' }}>Nur Tag {dat(tag)}</span>}
-        </div>
-        {fehler && <div style={{ fontSize: '13px', color: 'var(--red2)' }}>{fehler}</div>}
-        {!daten && !fehler && <div style={{ fontSize: '13px', color: 'var(--text3)' }}>lädt…</div>}
+        {fehler && <Meldung msg={{ ok: false, text: fehler }} style={{ margin: '14px' }} />}
+        {!daten && !fehler && <Laedt />}
         {daten && projekte.length === 0 && (
-          <div style={{ fontSize: '13px', color: 'var(--text3)' }}>Keine Projekte im gewählten Zeitraum und mit den gewählten Filtern.</div>
+          <p className="ui-hint ui-panel-body">Keine Projekte im gewählten Zeitraum und mit den gewählten Filtern.</p>
         )}
 
         {projekte.map((p) => {
@@ -346,40 +335,37 @@ export default function Zeltprojekte() {
           const aufbauAnders = p.planVon && p.von && (p.planVon !== p.von || p.planBis !== p.bis);
           return (
             <div key={p.id} style={{ borderBottom: '1px solid var(--border)' }}>
-              <div onClick={() => umschalten(p.id)} style={{
-                display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 12px',
-                padding: '9px 4px', cursor: 'pointer',
-              }}>
-                <span style={{ width: '12px', color: 'var(--text3)', fontSize: '11px' }}>{istOffen ? '▾' : '▸'}</span>
-                <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: p.farbe || 'var(--r)', flexShrink: 0 }} />
-                <span style={{ flex: '1 1 260px', minWidth: 0, fontSize: '13px', color: 'var(--text1)' }}>
-                  {p.projektName || p.name}
-                  {p.nummer && <span style={{ color: 'var(--text3)', fontSize: '11.5px', marginLeft: '6px' }}>Nr. {p.nummer}</span>}
-                  {p.name && p.projektName && p.name !== p.projektName && (
-                    <span style={{ display: 'block', color: 'var(--text3)', fontSize: '11.5px' }}>{p.name}</span>
-                  )}
-                </span>
-                <span style={{ fontSize: '12px', color: 'var(--text2)', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}
-                  title={aufbauAnders ? `Miete ${dat(p.von)} – ${dat(p.bis)}` : undefined}>
-                  {dat(p.planVon || p.von)} – {dat(p.planBis || p.bis)}
-                  {aufbauAnders && <span style={{ color: 'var(--text3)', fontSize: '11px' }}> (Miete {dat(p.von)} – {dat(p.bis)})</span>}
-                </span>
-                {p.typ && <span style={{ fontSize: '11px', color: 'var(--text3)', whiteSpace: 'nowrap' }}>{p.typ}</span>}
-                <span title={p.status || ''} style={{
-                  fontSize: '10.5px', padding: '2px 8px', borderRadius: '9px', whiteSpace: 'nowrap',
-                  border: '1px solid ' + b.farbe, color: b.farbe,
-                }}>{p.status || b.text}</span>
-                <span style={{ fontSize: '11px', color: 'var(--text3)', whiteSpace: 'nowrap' }}>{p.materialAnzahl} Pos.</span>
+              <div style={{ display: 'flex', alignItems: 'center' }}>
+                <button type="button" className="ui-klapp" aria-expanded={istOffen} onClick={() => umschalten(p.id)}
+                  style={{ flexWrap: 'wrap', gap: '6px 12px', color: 'var(--text1)' }}>
+                  <span aria-hidden="true" style={{ width: '12px', color: 'var(--text2)', fontSize: '12px' }}>{istOffen ? '▾' : '▸'}</span>
+                  <span style={{ width: '9px', height: '9px', borderRadius: '50%', background: p.farbe || 'var(--r)', flexShrink: 0 }} />
+                  <span style={{ flex: '1 1 260px', minWidth: 0 }}>
+                    {p.projektName || p.name}
+                    {p.nummer && <span className="ui-table-sub" style={{ marginLeft: '6px' }}>Nr. {p.nummer}</span>}
+                    {p.name && p.projektName && p.name !== p.projektName && (
+                      <span className="ui-table-sub" style={{ display: 'block' }}>{p.name}</span>
+                    )}
+                  </span>
+                  <span style={{ fontSize: '14px', color: 'var(--text2)', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}
+                    title={aufbauAnders ? `Miete ${dat(p.von)} – ${dat(p.bis)}` : undefined}>
+                    {dat(p.planVon || p.von)} – {dat(p.planBis || p.bis)}
+                    {aufbauAnders && <span className="ui-table-sub"> (Miete {dat(p.von)} – {dat(p.bis)})</span>}
+                  </span>
+                  {p.typ && <span className="ui-table-sub" style={{ whiteSpace: 'nowrap' }}>{p.typ}</span>}
+                  <span title={p.status || ''}><Tag tone={b.ton}>{p.status || b.text}</Tag></span>
+                  <span className="ui-table-sub" style={{ whiteSpace: 'nowrap' }}>{p.materialAnzahl} Pos.</span>
+                </button>
                 {p.link && (
-                  <a href={p.link} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}
-                    style={{ fontSize: '11.5px', color: 'var(--blue)', whiteSpace: 'nowrap' }}>Rentman ↗</a>
+                  <a href={p.link} target="_blank" rel="noreferrer" className="ui-link"
+                    style={{ fontSize: '14px', whiteSpace: 'nowrap', padding: '0 14px 0 4px' }}>Rentman ↗</a>
                 )}
               </div>
               {istOffen && <Materialliste projektId={p.id} />}
             </div>
           );
         })}
-      </div>
+      </Panel>
     </div>
   );
 }

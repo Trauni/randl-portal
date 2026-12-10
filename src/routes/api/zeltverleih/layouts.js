@@ -10,6 +10,11 @@
 const express = require('express');
 const router = express.Router();
 const { getPool } = require('../../../db');
+const { darfLoeschen, zelteKurz } = require('../../../services/zeltLayouts');
+
+// Seit Dezember 2026: gespeicherte Layouts sieht jeder mit Bereich „zeltplanung“,
+// löschen dürfen Ersteller und Geschäftsführung (Regeln in services/zeltLayouts.js).
+const tagsVon = req => req.session.user?.accessTags || [];
 
 async function getEmployeeId(uid) {
   const pool = getPool();
@@ -17,19 +22,24 @@ async function getEmployeeId(uid) {
   return rows[0]?.id ?? null;
 }
 
-// GET /api/zeltverleih/layouts — Referenzlayouts + eigene (des angemeldeten Nutzers)
+// GET /api/zeltverleih/layouts — Referenzlayouts und alle gespeicherten Layouts
 router.get('/', async (req, res) => {
   try {
     const pool = getPool();
     const empId = await getEmployeeId(req.session.user.authentikUid);
     const [rows] = await pool.execute(
-      `SELECT id, name, tent_type, tent_len, is_reference, created_by, created_at, updated_at
-       FROM zelt_layouts
-       WHERE is_reference = 1 OR created_by = ?
-       ORDER BY is_reference DESC, updated_at DESC`,
-      [empId]
+      `SELECT l.id, l.name, l.tent_type, l.tent_len, l.data, l.is_reference, l.created_by, l.created_at, l.updated_at,
+              COALESCE(e.display_name, e.full_name, e.username) AS created_by_name
+       FROM zelt_layouts l
+       LEFT JOIN employees e ON e.id = l.created_by
+       ORDER BY l.is_reference DESC, l.updated_at DESC`
     );
-    res.json(rows);
+    res.json(rows.map(({ data, ...r }) => ({
+      ...r,
+      zelte: zelteKurz(data, r.tent_type, r.tent_len),
+      eigenes: empId != null && r.created_by === empId,
+      darf_loeschen: darfLoeschen(r, empId, tagsVon(req)),
+    })));
   } catch (err) {
     console.error('[zeltverleih/layouts] GET Liste fehlgeschlagen:', err);
     res.status(500).json({ error: 'Layouts konnten nicht geladen werden.' });
@@ -48,13 +58,6 @@ router.get('/:id', async (req, res) => {
     if (rows.length === 0) return res.status(404).json({ error: 'Layout nicht gefunden.' });
 
     const layout = rows[0];
-    // Referenzlayouts sind für alle sichtbar, eigene nur für den Ersteller.
-    if (!layout.is_reference) {
-      const empId = await getEmployeeId(req.session.user.authentikUid);
-      if (layout.created_by !== empId) {
-        return res.status(403).json({ error: 'Kein Zugriff auf dieses Layout.' });
-      }
-    }
     layout.data = JSON.parse(layout.data);
     res.json(layout);
   } catch (err) {
@@ -111,7 +114,7 @@ router.put('/:id', async (req, res) => {
   }
 });
 
-// DELETE /api/zeltverleih/layouts/:id — löschen (nur eigenes, keine Referenzlayouts)
+// DELETE /api/zeltverleih/layouts/:id — löschen (Ersteller oder Geschäftsführung, keine Referenzlayouts)
 router.delete('/:id', async (req, res) => {
   try {
     const pool = getPool();
@@ -121,9 +124,10 @@ router.delete('/:id', async (req, res) => {
       [req.params.id]
     );
     if (existingRows.length === 0) return res.status(404).json({ error: 'Layout nicht gefunden.' });
-    const existing = existingRows[0];
-    if (existing.is_reference || existing.created_by !== empId) {
-      return res.status(403).json({ error: 'Kein Löschrecht für dieses Layout.' });
+    if (!darfLoeschen(existingRows[0], empId, tagsVon(req))) {
+      return res.status(403).json({ error: existingRows[0].is_reference
+        ? 'Werkseitige Referenzen können nicht gelöscht werden.'
+        : 'Löschen darf nur, wer das Layout gespeichert hat, oder die Geschäftsführung.' });
     }
 
     await pool.execute(`DELETE FROM zelt_layouts WHERE id = ?`, [req.params.id]);

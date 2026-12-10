@@ -1,41 +1,55 @@
 // client/src/components/pages/zeltverleih/Zeltplaner.jsx
 //
-// Faithful React-Portierung von zeltplaner.html (getesteter Prototyp, 30.07.2026,
-// hochgeladen 14.08.2026). Mathematik/Interaktion 1:1 aus dem Original übernommen —
+// React-Portierung von zeltplaner.html (getesteter Prototyp, 30.07.2026, hochgeladen 14.08.2026).
 // Objekte werden wie im Original über die LINKE OBERE ECKE (x,y in Metern) gespeichert,
-// Rotation ist ein Toggle (0/1 = 0°/90°, nicht 4-stufig), Drehen verschiebt x/y so, dass
-// der Mittelpunkt erhalten bleibt (siehe rotateSel unten — exakt wie im Original).
+// Rotation ist ein Toggle (0/1 = 0°/90°), Drehen hält den Mittelpunkt.
 //
-// Geometrie gegen den Regressionstest (Seite 189) nachgerechnet:
+// Dezember 2026:
+//  - Angebaute Zelte: der Plan besteht aus mehreren Zelten (Rechtecke auf einer gemeinsamen
+//    Fläche). Jedes Zelt hat oben links eine Griffleiste zum Ziehen; Kanten rasten an anderen
+//    Zelten ein. Objekte dürfen über die Naht zweier Zelte stehen. Geometrie und Hinweise in
+//    utils/zeltGeometrie.js (getestet in test/zeltplanerAnbau.test.js).
+//  - Gespeicherte Referenzen sehen alle mit Zeltplaner; löschen dürfen Ersteller und GF.
+//  - Neuer Look (#609): Bausteine, Farben aus den Variablen, funktioniert auch dunkel.
+//
+// Geometrie gegen den Regressionstest (BookStack Seite 189) nachgerechnet, mit einem Zelt bei 0/0:
 //   Galazelt 12×6 m  → 80 Sitzplätze / 0,90 m² pro Sitzplatz / 47 % Belegung
 //   Weinzelt 21×12 m → 128 Sitzplätze / 1,97 m² pro Sitzplatz / 34 % Belegung
-// Die beiden Referenzlayouts sind in sql/001_zelt_tables.sql mit der aus dem
-// Original extrahierten Geometrie hinterlegt und rechnerisch verifiziert.
 //
 // Fallstricke bewusst eingehalten:
-//  - EIN gemeinsamer Maßstab PX für X und Y (dynamisch berechnet, wie im Original).
-//  - Canvas bekommt echte Pixelmaße über style.width UND style.height (nicht nur CSS %),
-//    plus DPR-Skalierung fürs Attribut wie im Original.
+//  - EIN gemeinsamer Maßstab PX für X und Y.
+//  - Canvas bekommt echte Pixelmaße über style.width UND style.height, plus DPR-Skalierung.
 //  - useRef + useEffect fürs Canvas, alle Listener werden beim Unmount abgeräumt.
 //  - Maßstabsbalken "1 m" als Dauer-Sichtkontrolle gegen den Verzerrungs-Bug.
 //  - Personenzahlen/Maße: "!== null" statt Kurzform prüfen (0 ist gültig).
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-
-// Zelttypen bleiben bewusst im Code (kein Stammdatenfall) — 1:1 aus TENTS in zeltplaner.html.
-const TENTS = {
-  gala:   { label: 'Galazelt',        w: 6,  raster: 3, min: 3, recMax: 21, techMax: 30, hint: 'Über 21 m technisch möglich, optisch aber ein langer Schlauch.' },
-  wein:   { label: 'Weinzelt',        w: 12, raster: 3, min: 6, recMax: 36, techMax: 42, hint: 'Pagode kann angebaut werden.' },
-  pagode: { label: 'Pagode (Reihe)',  w: 6,  raster: 6, min: 6, recMax: 18, techMax: 18, hint: '3 Einheiten vorhanden. L-Form noch nicht abgebildet.' },
-  falt36: { label: 'Faltzelt 3 × 6 m',w: 3,  raster: 6, min: 6, recMax: 6,  techMax: 6,  hint: 'Für Bestuhlungsplanung kaum relevant.' },
-  falt48: { label: 'Faltzelt 4 × 8 m',w: 4,  raster: 8, min: 8, recMax: 8,  techMax: 8,  hint: 'Für Bestuhlungsplanung kaum relevant.' },
-};
+import { Panel } from '../../ui';
+import { Seitenkopf, Meldung } from '../content/bausteine';
+import {
+  TENTS, zeltRechteck, vereinigungsflaeche, imZelt, einrasten, umriss, anbauPosition,
+  zelteText, zeltHinweise, zelteAusDaten,
+} from '../../../utils/zeltGeometrie';
 
 const SNAP = 0.1;
 const PAD = 34;
+const GRIFF_H = 22; // Höhe der Griffleiste (Reiter über der oberen Zeltkante) in Pixeln
 
 const round2 = (v) => Math.round(v * 1000) / 1000;
-const esc = (s) => String(s);
+
+// Farben: am Bildschirm aus den Portal-Variablen (hell/dunkel), beim PNG-Export immer hell.
+const HELL = { text1: '#2b2926', text2: '#6b6660', border: '#d9d4cb', raster: '#eae6df', r: '#cc1111', bg: '#ffffff', warn: '#b3521f' };
+function farben(el) {
+  const css = getComputedStyle(el); // Variablen hängen an #root (hell über #root.light)
+  const v = (n, f) => (css.getPropertyValue(n) || '').trim() || f;
+  return { text1: v('--text1', HELL.text1), text2: v('--text2', HELL.text2), border: v('--border', HELL.border),
+    raster: v('--bg3', HELL.raster), r: v('--r', HELL.r), bg: v('--bg1', HELL.bg), warn: v('--warn-fg', HELL.warn) };
+}
+
+// Außerhalb der Komponente, sonst würden Formularfelder bei jedem Neuzeichnen neu angelegt.
+function Feld({ label, children }) {
+  return <label className="zp-feld"><span className="form-label">{label}</span>{children}</label>;
+}
 
 export default function Zeltplaner() {
   const [baseDefs, setBaseDefs] = useState([]);   // Grundbestand vom Backend (kategorie bestuhlung/technik)
@@ -48,25 +62,37 @@ export default function Zeltplaner() {
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingDef, setEditingDef] = useState(null); // null = Anlegen, sonst das zu bearbeitende Objekt
   const [saveName, setSaveName] = useState('');
-  const [statusMsg, setStatusMsg] = useState('');
-  const [tentUI, setTentUI] = useState({ type: 'gala', len: 12 }); // nur für die Steuerelemente
+  const [status, setStatus] = useState(null);        // { ok, text }
+  const [zelteUI, setZelteUI] = useState([]);         // Kopie von engine.tents für die Steuerelemente
+  const [aktivUid, setAktivUid] = useState(null);
+  const [anbauTyp, setAnbauTyp] = useState('pagode');
 
   const canvasRef = useRef(null);
   const scrollerRef = useRef(null);
   const fileInputRef = useRef(null);
 
-  // Mutable "Engine"-State, exakt wie die globalen Variablen im Original —
-  // bewusst NICHT über React state, weil Drag/Zeichnen bei jedem Mausevent
-  // laufen muss, ohne auf einen Re-Render zu warten.
+  // Mutable "Engine"-State wie die globalen Variablen im Original — bewusst NICHT über
+  // React state, weil Drag/Zeichnen bei jedem Mausevent laufen muss.
   const engine = useRef({
-    tent: { type: 'gala', len: 12 },
+    tents: [{ uid: 1, type: 'gala', len: 12, x: 0, y: 0, rot: 0 }],
+    aktiv: 1,
     objs: [],       // {uid, defSlug, x, y, rot}
     selection: [],  // Teilmenge von objs (per Referenz)
     drag: null,
+    tentDrag: null,
     band: null,
-    uid: 1,
+    griffe: [],     // Griffleisten in Bildschirm-Pixeln {uid, X, Y, W, H}
+    uid: 2,
     CAT: [],        // baseDefs + customDefs, flach
+    px: 20, wx: 0, wy: 0, // Maßstab und linke obere Ecke der gezeigten Fläche in Metern
   }).current;
+
+  const melde = (text, ok = true) => setStatus(text ? { ok, text } : null);
+
+  const ladeReferenzen = useCallback(() => fetch('/api/zeltverleih/layouts', { credentials: 'include' })
+    .then((r) => (r.ok ? r.json() : []))
+    .then(setReferences)
+    .catch((err) => console.error('[Zeltplaner] Referenzen laden fehlgeschlagen', err)), []);
 
   // ---- Katalog + Referenzen laden -----------------------------------------
   useEffect(() => {
@@ -77,11 +103,9 @@ export default function Zeltplaner() {
         setCustomDefs(rows.filter((r) => r.kategorie === 'eigene'));
       })
       .catch((err) => console.error('[Zeltplaner] Katalog laden fehlgeschlagen', err));
-
-    fetch('/api/zeltverleih/layouts', { credentials: 'include' })
-      .then((r) => r.json())
-      .then(setReferences)
-      .catch((err) => console.error('[Zeltplaner] Referenzen laden fehlgeschlagen', err));
+    ladeReferenzen();
+    syncZelte();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -92,13 +116,20 @@ export default function Zeltplaner() {
 
   const defBySlug = useCallback((slug) => engine.CAT.find((c) => c.slug === slug), [engine]);
 
-  // ---- Geometrie-Helfer (1:1 aus zeltplaner.html) -------------------------
+  function syncZelte() {
+    setZelteUI(engine.tents.map((t) => ({ ...t })));
+    setAktivUid(engine.aktiv);
+  }
+  const aktivesZelt = () => engine.tents.find((t) => t.uid === engine.aktiv) || engine.tents[0];
+
+  // ---- Geometrie-Helfer ---------------------------------------------------
   function dims(o) {
     const c = defBySlug(o.defSlug);
     if (!c) return { w: 0, h: 0 };
     const l = Number(c.laenge), t = Number(c.tiefe);
     return o.rot ? { w: t, h: l } : { w: l, h: t };
   }
+  function rect(o) { const d = dims(o); return { x: o.x, y: o.y, w: d.w, h: d.h }; }
   function isSel(o) { return engine.selection.indexOf(o) !== -1; }
   function hit(a, b) {
     const A = dims(a), B = dims(b);
@@ -114,26 +145,31 @@ export default function Zeltplaner() {
     });
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   }
+  // Objekte, deren Mittelpunkt in diesem Zelt liegt (wandern mit, wenn das Zelt bewegt wird)
+  function objsIn(t) {
+    const R = zeltRechteck(t);
+    return engine.objs.filter((o) => {
+      const d = dims(o), cx = o.x + d.w / 2, cy = o.y + d.h / 2;
+      return cx > R.x && cx < R.x + R.w && cy > R.y && cy < R.y + R.h;
+    });
+  }
 
-  // ---- Objekt platzieren (Auto-Positionierung wie im Original) -----------
+  // ---- Objekt platzieren (Auto-Positionierung im aktiven Zelt) ------------
   function addObj(slug, x, y, rot) {
     const c = defBySlug(slug);
     if (!c) return null;
-    const T = TENTS[engine.tent.type];
     const l = Number(c.laenge), t = Number(c.tiefe);
 
     if (x === undefined) {
-      x = 0.2; y = 0.2;
-      let placed = false;
+      const R = zeltRechteck(aktivesZelt());
+      x = R.x + 0.2; y = R.y + 0.2;
       outer:
-      for (let yy = 0.2; yy <= T.w - t; yy += 0.2) {
-        for (let xx = 0.2; xx <= engine.tent.len - l; xx += 0.2) {
-          if (!engine.objs.some((o) => hit(o, { defSlug: slug, x: xx, y: yy, rot: 0 }))) {
-            x = xx; y = yy; placed = true; break outer;
-          }
+      for (let yy = R.y + 0.2; yy <= R.y + R.h - t; yy += 0.2) {
+        for (let xx = R.x + 0.2; xx <= R.x + R.w - l; xx += 0.2) {
+          const probe = { defSlug: slug, x: round2(xx), y: round2(yy), rot: 0 };
+          if (!engine.objs.some((o) => hit(o, probe))) { x = probe.x; y = probe.y; break outer; }
         }
       }
-      if (!placed) { x = 0.2; y = 0.2; }
     }
     const o = { uid: engine.uid++, defSlug: slug, x, y, rot: rot || 0 };
     engine.objs.push(o);
@@ -142,13 +178,11 @@ export default function Zeltplaner() {
     return o;
   }
 
-  // ---- Drehen / Duplizieren / Löschen / Auswahl (1:1 aus dem Original) ---
+  // ---- Drehen / Duplizieren / Löschen / Auswahl (wie im Original) --------
   function rotateSel() {
     if (!engine.selection.length) return;
     engine.selection.forEach((o) => {
       const d = dims(o);
-      // Mittelpunkt bleibt erhalten: x/y so verschieben, dass die (jetzt vertauschte)
-      // Bounding-Box zentriert auf demselben Punkt liegt wie vorher.
       o.x = round2(o.x + (d.w - d.h) / 2);
       o.y = round2(o.y + (d.h - d.w) / 2);
       o.rot = o.rot ? 0 : 1;
@@ -175,11 +209,11 @@ export default function Zeltplaner() {
   function selectAllFn() { engine.selection = engine.objs.slice(); draw(); }
   function clearSelFn() { engine.selection = []; draw(); }
   function clearAllFn() {
-    if (engine.objs.length && !window.confirm('Alle Objekte aus dem Plan entfernen?')) return;
+    if (engine.objs.length && !window.confirm('Alle Objekte aus dem Plan entfernen? Die Zelte bleiben stehen.')) return;
     engine.objs = []; engine.selection = []; draw();
   }
 
-  // ---- Tastatur (1:1 aus dem Original, inkl. der Reihenfolge der Checks) -
+  // ---- Tastatur (wie im Original) -----------------------------------------
   useEffect(() => {
     function onKeyDown(e) {
       const tag = (e.target.tagName || '').toLowerCase();
@@ -193,39 +227,80 @@ export default function Zeltplaner() {
       if (e.key === 'Escape') { clearSelFn(); }
     }
     document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown); // Fallstrick: Listener MUSS abgeräumt werden
+    return () => document.removeEventListener('keydown', onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ---- Zelttyp / Länge wechseln -------------------------------------------
-  function handleTentTypeChange(newType) {
-    const T = TENTS[newType];
-    let len = Math.min(Math.max(engine.tent.len, T.min), T.recMax);
-    len = Math.round(len / T.raster) * T.raster || T.min;
-    engine.tent = { type: newType, len };
-    setTentUI({ type: newType, len });
-    draw();
+  // ---- Zelte: wählen, Typ, Länge, anbauen, drehen, entfernen -------------
+  function waehleZelt(uid) { engine.aktiv = uid; syncZelte(); draw(); }
+  function aendereZelt(uid, aenderung) {
+    engine.tents = engine.tents.map((t) => (t.uid === uid ? { ...t, ...aenderung } : t));
+    syncZelte(); draw();
   }
-  function handleTentLenChange(newLen) {
-    engine.tent = { ...engine.tent, len: newLen };
-    setTentUI((prev) => ({ ...prev, len: newLen }));
-    draw();
+  function zeltTyp(uid, type) {
+    const z = engine.tents.find((t) => t.uid === uid);
+    const T = TENTS[type];
+    let len = Math.min(Math.max(z.len, T.min), T.recMax);
+    len = Math.round(len / T.raster) * T.raster || T.min;
+    aendereZelt(uid, { type, len });
+  }
+  function zeltAnbauen() {
+    const neu = { uid: engine.uid++, ...anbauPosition(engine.tents, anbauTyp, aktivesZelt()) };
+    engine.tents = [...engine.tents, neu];
+    engine.aktiv = neu.uid;
+    syncZelte(); draw();
+    melde(`${TENTS[anbauTyp].label} rechts ans gewählte Zelt angebaut. Am Reiter ziehen, die Kanten rasten ein.`);
+  }
+  // Zelt um 90° drehen, Mittelpunkt bleibt; Objekte darin drehen mit.
+  function zeltDrehen(uid) {
+    const z = engine.tents.find((t) => t.uid === uid);
+    const R = zeltRechteck(z), cx = R.x + R.w / 2, cy = R.y + R.h / 2;
+    objsIn(z).forEach((o) => {
+      const d = dims(o), ox = o.x + d.w / 2, oy = o.y + d.h / 2;
+      const nx = cx - (oy - cy), ny = cy + (ox - cx);
+      o.x = round2(nx - d.h / 2); o.y = round2(ny - d.w / 2); o.rot = o.rot ? 0 : 1;
+    });
+    aendereZelt(uid, { rot: z.rot ? 0 : 1, x: round2(cx - R.h / 2), y: round2(cy - R.w / 2) });
+  }
+  function zeltEntfernen(uid) {
+    if (engine.tents.length < 2) return;
+    const z = engine.tents.find((t) => t.uid === uid);
+    const drin = objsIn(z);
+    if (!window.confirm(`${TENTS[z.type].label} ${z.len} m entfernen?${drin.length ? `\n\n${drin.length} Objekt(e) darin werden mit entfernt.` : ''}`)) return;
+    engine.objs = engine.objs.filter((o) => !drin.includes(o));
+    engine.selection = engine.selection.filter((o) => !drin.includes(o));
+    engine.tents = engine.tents.filter((t) => t.uid !== uid);
+    if (engine.aktiv === uid) engine.aktiv = engine.tents[0].uid;
+    syncZelte(); draw();
   }
 
-  // ---- Maus/Pointer-Interaktion (1:1 aus dem Original, Pointer Events) ---
+  // ---- Maus/Pointer-Interaktion -------------------------------------------
   function pt(e) {
     const cv = canvasRef.current;
     const r = cv.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
-    return {
-      x: ((e.clientX - r.left) * (cv.width / dpr / r.width) - PAD) / engine.px,
-      y: ((e.clientY - r.top) * (cv.height / dpr / r.height) - PAD) / engine.px,
-    };
+    const sx = (e.clientX - r.left) * (cv.width / dpr / r.width);
+    const sy = (e.clientY - r.top) * (cv.height / dpr / r.height);
+    return { sx, sy, x: (sx - PAD) / engine.px + engine.wx, y: (sy - PAD) / engine.px + engine.wy };
   }
   function at(p) {
     for (let i = engine.objs.length - 1; i >= 0; i--) {
       const o = engine.objs[i], d = dims(o);
       if (p.x >= o.x && p.x <= o.x + d.w && p.y >= o.y && p.y <= o.y + d.h) return o;
+    }
+    return null;
+  }
+  function griffAt(p) {
+    for (let i = engine.griffe.length - 1; i >= 0; i--) {
+      const g = engine.griffe[i];
+      if (p.sx >= g.X && p.sx <= g.X + g.W && p.sy >= g.Y && p.sy <= g.Y + g.H) return g.uid;
+    }
+    return null;
+  }
+  function zeltAt(p) {
+    for (let i = engine.tents.length - 1; i >= 0; i--) {
+      const R = zeltRechteck(engine.tents[i]);
+      if (p.x >= R.x && p.x <= R.x + R.w && p.y >= R.y && p.y <= R.y + R.h) return engine.tents[i].uid;
     }
     return null;
   }
@@ -235,7 +310,19 @@ export default function Zeltplaner() {
     if (!cv) return;
 
     function onPointerDown(e) {
-      const p = pt(e), found = at(p), addMode = e.shiftKey || e.ctrlKey || e.metaKey;
+      const p = pt(e);
+      const griff = griffAt(p);
+      if (griff !== null) {
+        const z = engine.tents.find((t) => t.uid === griff);
+        engine.aktiv = griff;
+        engine.tentDrag = { uid: griff, ox: p.x, oy: p.y, x: z.x, y: z.y,
+          objs: objsIn(z).map((o) => ({ o, x: o.x, y: o.y })) };
+        cv.setPointerCapture(e.pointerId);
+        cv.style.cursor = 'grabbing';
+        syncZelte(); draw();
+        return;
+      }
+      const found = at(p), addMode = e.shiftKey || e.ctrlKey || e.metaKey;
       if (found) {
         if (addMode) {
           const i = engine.selection.indexOf(found);
@@ -249,6 +336,8 @@ export default function Zeltplaner() {
           cv.style.cursor = 'grabbing';
         }
       } else {
+        const z = zeltAt(p);
+        if (z !== null && z !== engine.aktiv) { engine.aktiv = z; syncZelte(); }
         if (!addMode) engine.selection = [];
         engine.band = { x0: p.x, y0: p.y, x1: p.x, y1: p.y, addMode };
         cv.setPointerCapture(e.pointerId);
@@ -258,19 +347,36 @@ export default function Zeltplaner() {
 
     function onPointerMove(e) {
       const p = pt(e);
+      if (engine.tentDrag) {
+        const td = engine.tentDrag;
+        let dx = p.x - td.ox, dy = p.y - td.oy;
+        if (!e.shiftKey) { dx = Math.round(dx / SNAP) * SNAP; dy = Math.round(dy / SNAP) * SNAP; }
+        const z = engine.tents.find((t) => t.uid === td.uid);
+        let pos = { x: round2(td.x + dx), y: round2(td.y + dy) };
+        if (!e.shiftKey) pos = einrasten({ ...z, ...pos }, engine.tents.filter((t) => t.uid !== td.uid));
+        z.x = pos.x; z.y = pos.y;
+        const mx = pos.x - td.x, my = pos.y - td.y;
+        td.objs.forEach((s) => { s.o.x = round2(s.x + mx); s.o.y = round2(s.y + my); });
+        draw();
+        return;
+      }
       if (engine.band) { engine.band.x1 = p.x; engine.band.y1 = p.y; draw(); return; }
-      if (!engine.drag) return;
-      const T = TENTS[engine.tent.type];
+      if (!engine.drag) {
+        cv.style.cursor = griffAt(p) !== null ? 'move' : 'grab';
+        return;
+      }
       let dx = p.x - engine.drag.ox, dy = p.y - engine.drag.oy;
       if (!e.shiftKey) { dx = Math.round(dx / SNAP) * SNAP; dy = Math.round(dy / SNAP) * SNAP; }
       const b = bboxStart(engine.drag.start);
-      dx = Math.max(-1 - b.x, Math.min(dx, engine.tent.len + 1 - (b.x + b.w)));
-      dy = Math.max(-1 - b.y, Math.min(dy, T.w + 1 - (b.y + b.h)));
+      const U = umriss(engine.tents);
+      dx = Math.max(U.x - 1 - b.x, Math.min(dx, U.x + U.w + 1 - (b.x + b.w)));
+      dy = Math.max(U.y - 1 - b.y, Math.min(dy, U.y + U.h + 1 - (b.y + b.h)));
       engine.drag.start.forEach((s) => { s.o.x = round2(s.x + dx); s.o.y = round2(s.y + dy); });
       draw();
     }
 
     function onPointerUp() {
+      if (engine.tentDrag) { engine.tentDrag = null; syncZelte(); }
       if (engine.band) {
         const band = engine.band;
         const x0 = Math.min(band.x0, band.x1), x1 = Math.max(band.x0, band.x1);
@@ -312,21 +418,33 @@ export default function Zeltplaner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [baseDefs, customDefs]);
 
-  // ---- Zeichnen (1:1 aus dem Original, inkl. dynamischer PX-Skalierung) --
-  function draw() {
+  // ---- Zeichnen ------------------------------------------------------------
+  function draw(opt = {}) {
     const cv = canvasRef.current;
     if (!cv) return;
     const ctx = cv.getContext('2d');
-    const T = TENTS[engine.tent.type];
+    const F = opt.hell ? HELL : farben(cv);
     const dpr = window.devicePixelRatio || 1;
+
+    // Gezeigte Fläche: alle Zelte, plus Objekte, die herausragen (damit man sie findet)
+    const U = umriss(engine.tents);
+    let wx0 = U.x, wy0 = U.y, wx1 = U.x + U.w, wy1 = U.y + U.h;
+    engine.objs.forEach((o) => {
+      const d = dims(o);
+      wx0 = Math.min(wx0, o.x); wy0 = Math.min(wy0, o.y);
+      wx1 = Math.max(wx1, o.x + d.w); wy1 = Math.max(wy1, o.y + d.h);
+    });
+    const ww = Math.max(wx1 - wx0, 1), wh = Math.max(wy1 - wy0, 1);
 
     const availW = Math.max(320, (scrollerRef.current && scrollerRef.current.clientWidth) || 760);
     // EIN gemeinsamer Maßstab PX für X und Y — nie unabhängig setzen (Fallstrick Seite 189).
-    const px = Math.max(6, Math.min((availW - 2 * PAD) / engine.tent.len, (640 - 2 * PAD) / T.w, 60));
-    engine.px = px;
+    const px = Math.max(6, Math.min((availW - 2 * PAD) / ww, (640 - 2 * PAD) / wh, 60));
+    engine.px = px; engine.wx = wx0; engine.wy = wy0;
+    const X = (x) => PAD + (x - wx0) * px;
+    const Y = (y) => PAD + (y - wy0) * px;
 
-    const w = Math.round(engine.tent.len * px + 2 * PAD);
-    const h = Math.round(T.w * px + 2 * PAD);
+    const w = Math.round(ww * px + 2 * PAD);
+    const h = Math.round(wh * px + 2 * PAD);
 
     // Fallstrick: CSS-Größe UND Attribut-Größe IMMER gemeinsam setzen.
     cv.width = Math.round(w * dpr);
@@ -335,107 +453,134 @@ export default function Zeltplaner() {
     cv.style.height = `${h}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
+    if (opt.hell) { ctx.fillStyle = HELL.bg; ctx.fillRect(0, 0, w, h); }
 
-    // 1-m-Raster
-    ctx.strokeStyle = '#eae6df'; ctx.lineWidth = 1;
-    for (let x = 0; x <= engine.tent.len; x++) {
-      ctx.beginPath(); ctx.moveTo(PAD + x * px, PAD); ctx.lineTo(PAD + x * px, PAD + T.w * px); ctx.stroke();
-    }
-    for (let y = 0; y <= T.w; y++) {
-      ctx.beginPath(); ctx.moveTo(PAD, PAD + y * px); ctx.lineTo(PAD + engine.tent.len * px, PAD + y * px); ctx.stroke();
-    }
-    // Zeltabschnitte (Raster-Markierung)
-    ctx.strokeStyle = '#c9c2b6'; ctx.setLineDash([5, 4]);
-    for (let x = T.raster; x < engine.tent.len; x += T.raster) {
-      ctx.beginPath(); ctx.moveTo(PAD + x * px, PAD); ctx.lineTo(PAD + x * px, PAD + T.w * px); ctx.stroke();
-    }
-    ctx.setLineDash([]);
-    // Hülle
-    ctx.strokeStyle = '#4a453d'; ctx.lineWidth = 2.5;
-    ctx.strokeRect(PAD, PAD, engine.tent.len * px, T.w * px);
-
-    // Maße
-    ctx.fillStyle = '#7a746b'; ctx.font = '11px system-ui'; ctx.textAlign = 'center';
-    ctx.fillText(engine.tent.len.toFixed(0) + ' m', PAD + (engine.tent.len * px) / 2, PAD - 12);
-    ctx.save(); ctx.translate(PAD - 14, PAD + (T.w * px) / 2); ctx.rotate(-Math.PI / 2);
-    ctx.fillText(T.w.toFixed(0) + ' m', 0, 0); ctx.restore();
+    // Zelte: 1-m-Raster, Abschnitte, Hülle
+    engine.tents.forEach((z) => {
+      const T = TENTS[z.type], R = zeltRechteck(z);
+      ctx.strokeStyle = F.raster; ctx.lineWidth = 1;
+      for (let x = 0; x <= R.w + 0.001; x++) { ctx.beginPath(); ctx.moveTo(X(R.x + x), Y(R.y)); ctx.lineTo(X(R.x + x), Y(R.y + R.h)); ctx.stroke(); }
+      for (let y = 0; y <= R.h + 0.001; y++) { ctx.beginPath(); ctx.moveTo(X(R.x), Y(R.y + y)); ctx.lineTo(X(R.x + R.w), Y(R.y + y)); ctx.stroke(); }
+      ctx.strokeStyle = F.border; ctx.setLineDash([5, 4]);
+      for (let s = T.raster; s < z.len - 0.001; s += T.raster) {
+        ctx.beginPath();
+        if (z.rot) { ctx.moveTo(X(R.x), Y(R.y + s)); ctx.lineTo(X(R.x + R.w), Y(R.y + s)); }
+        else { ctx.moveTo(X(R.x + s), Y(R.y)); ctx.lineTo(X(R.x + s), Y(R.y + R.h)); }
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    });
+    engine.tents.forEach((z) => {
+      const R = zeltRechteck(z);
+      const aktiv = !opt.hell && z.uid === engine.aktiv && engine.tents.length > 1;
+      ctx.strokeStyle = aktiv ? F.r : F.text1; ctx.lineWidth = 2.5;
+      ctx.strokeRect(X(R.x), Y(R.y), R.w * px, R.h * px);
+    });
 
     // Maßstabsbalken "1 m" — Dauerkontrolle gegen den Verzerrungs-Bug, nicht wegoptimieren
-    const by = PAD + T.w * px + 16;
-    ctx.strokeStyle = '#4a453d'; ctx.lineWidth = 1.5;
+    const by = Y(wy1) + 16;
+    ctx.strokeStyle = F.text1; ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(PAD, by); ctx.lineTo(PAD + px, by);
     ctx.moveTo(PAD, by - 4); ctx.lineTo(PAD, by + 4);
     ctx.moveTo(PAD + px, by - 4); ctx.lineTo(PAD + px, by + 4);
     ctx.stroke();
-    ctx.fillStyle = '#7a746b'; ctx.textAlign = 'left'; ctx.fillText('1 m', PAD + px + 6, by + 4);
+    ctx.fillStyle = F.text2; ctx.font = '12px system-ui'; ctx.textAlign = 'left'; ctx.fillText('1 m', PAD + px + 6, by + 4);
 
     // Objekte
+    const zelte = engine.tents;
     engine.objs.forEach((o) => {
       const c = defBySlug(o.defSlug);
       if (!c) return;
       const d = dims(o);
-      const X = PAD + o.x * px, Y = PAD + o.y * px, W = d.w * px, H = d.h * px;
-      const out = o.x < -0.01 || o.y < -0.01 || o.x + d.w > engine.tent.len + 0.01 || o.y + d.h > T.w + 0.01;
+      const OX = X(o.x), OY = Y(o.y), W = d.w * px, H = d.h * px;
+      const out = !imZelt(rect(o), zelte);
       const ov = engine.objs.some((p2) => p2 !== o && hit(o, p2));
 
-      ctx.fillStyle = c.farbe + '33'; ctx.fillRect(X, Y, W, H);
-      ctx.strokeStyle = (out || ov) ? '#b3521f' : c.farbe + '88';
+      ctx.fillStyle = c.farbe + '33'; ctx.fillRect(OX, OY, W, H);
+      ctx.strokeStyle = (out || ov) ? F.warn : c.farbe + '88';
       ctx.lineWidth = (out || ov) ? 2 : 1;
-      ctx.setLineDash((out || ov) ? [] : [3, 3]); ctx.strokeRect(X, Y, W, H); ctx.setLineDash([]);
+      ctx.setLineDash((out || ov) ? [] : [3, 3]); ctx.strokeRect(OX, OY, W, H); ctx.setLineDash([]);
 
       ctx.fillStyle = c.farbe;
       if (c.kern_d) {
-        ctx.beginPath(); ctx.arc(X + W / 2, Y + H / 2, (Number(c.kern_d) / 2) * px, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(OX + W / 2, OY + H / 2, (Number(c.kern_d) / 2) * px, 0, Math.PI * 2); ctx.fill();
       } else if (c.kern_laenge && c.kern_tiefe) {
         const cw = (o.rot ? Number(c.kern_tiefe) : Number(c.kern_laenge)) * px;
         const ch = (o.rot ? Number(c.kern_laenge) : Number(c.kern_tiefe)) * px;
-        ctx.fillRect(X + (W - cw) / 2, Y + (H - ch) / 2, cw, ch);
+        ctx.fillRect(OX + (W - cw) / 2, OY + (H - ch) / 2, cw, ch);
       } else {
-        ctx.fillRect(X + 2, Y + 2, Math.max(1, W - 4), Math.max(1, H - 4));
+        ctx.fillRect(OX + 2, OY + 2, Math.max(1, W - 4), Math.max(1, H - 4));
       }
       if (isSel(o)) {
-        ctx.strokeStyle = '#2b2926'; ctx.lineWidth = 2; ctx.strokeRect(X - 2, Y - 2, W + 4, H + 4);
+        ctx.strokeStyle = F.text1; ctx.lineWidth = 2; ctx.strokeRect(OX - 2, OY - 2, W + 4, H + 4);
       }
       if (c.personen > 0 && px > 18) {
         ctx.fillStyle = '#fff'; ctx.font = 'bold 10px system-ui'; ctx.textAlign = 'center';
-        ctx.fillText(c.personen, X + W / 2, Y + H / 2 + 3.5);
+        ctx.fillText(c.personen, OX + W / 2, OY + H / 2 + 3.5);
       }
+    });
+
+    // Griffleisten: Name und Maß jedes Zelts als Reiter über der oberen Kante, zum Ziehen
+    engine.griffe = [];
+    engine.tents.forEach((z) => {
+      const T = TENTS[z.type], R = zeltRechteck(z);
+      ctx.font = '600 12px system-ui';
+      const platz = R.w * px - (opt.hell ? 14 : 30);
+      let text = `${T.label.replace(' (Reihe)', '')} · ${z.len} × ${T.w} m`;
+      if (ctx.measureText(text).width > platz) text = `${z.len} × ${T.w} m`; // schmale Zelte: nur das Maß
+      const GW = Math.min(ctx.measureText(text).width + (opt.hell ? 14 : 30), Math.max(40, R.w * px - 4));
+      const GX = X(R.x), GY = Y(R.y) - GRIFF_H; // Reiter über der Kante, verdeckt keine Objekte
+      const aktiv = z.uid === engine.aktiv && engine.tents.length > 1 && !opt.hell;
+      ctx.fillStyle = aktiv ? F.r : F.text1;
+      ctx.fillRect(GX, GY, GW, GRIFF_H);
+      ctx.fillStyle = opt.hell || aktiv ? '#fff' : F.bg;
+      ctx.textAlign = 'left';
+      ctx.save(); ctx.beginPath(); ctx.rect(GX, GY, GW - 4, GRIFF_H); ctx.clip();
+      if (!opt.hell) { // Griffpunkte als Hinweis aufs Ziehen
+        for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) ctx.fillRect(GX + 6 + j * 4, GY + 6 + i * 4, 2, 2);
+      }
+      ctx.fillText(text, GX + (opt.hell ? 7 : 20), GY + 15);
+      ctx.restore();
+      engine.griffe.push({ uid: z.uid, X: GX, Y: GY, W: GW, H: GRIFF_H });
     });
 
     // Auswahlrahmen der Gruppe
     if (engine.selection.length > 1) {
       const b = bbox(engine.selection);
-      ctx.strokeStyle = '#2b2926'; ctx.lineWidth = 1; ctx.setLineDash([6, 4]);
-      ctx.strokeRect(PAD + b.x * px - 5, PAD + b.y * px - 5, b.w * px + 10, b.h * px + 10);
+      ctx.strokeStyle = F.text1; ctx.lineWidth = 1; ctx.setLineDash([6, 4]);
+      ctx.strokeRect(X(b.x) - 5, Y(b.y) - 5, b.w * px + 10, b.h * px + 10);
       ctx.setLineDash([]);
     }
     // Gummiband
     if (engine.band) {
       const band = engine.band;
       const x = Math.min(band.x0, band.x1), y = Math.min(band.y0, band.y1);
-      ctx.strokeStyle = '#8a6a3b'; ctx.fillStyle = '#8a6a3b1a'; ctx.lineWidth = 1;
-      ctx.fillRect(PAD + x * px, PAD + y * px, Math.abs(band.x1 - band.x0) * px, Math.abs(band.y1 - band.y0) * px);
-      ctx.strokeRect(PAD + x * px, PAD + y * px, Math.abs(band.x1 - band.x0) * px, Math.abs(band.y1 - band.y0) * px);
+      ctx.strokeStyle = F.r; ctx.fillStyle = F.r + '1a'; ctx.lineWidth = 1;
+      ctx.fillRect(X(x), Y(y), Math.abs(band.x1 - band.x0) * px, Math.abs(band.y1 - band.y0) * px);
+      ctx.strokeRect(X(x), Y(y), Math.abs(band.x1 - band.x0) * px, Math.abs(band.y1 - band.y0) * px);
     }
 
-    updateStatsUI();
+    if (!opt.hell) updateStatsUI();
   }
 
-  // resize-Listener MUSS beim Unmount abgeräumt werden (Fallstrick).
+  // resize-Listener und Wechsel hell/dunkel: neu zeichnen, beim Unmount abräumen (Fallstrick).
   useEffect(() => {
     function onResize() { draw(); }
     window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    const mo = new MutationObserver(() => draw());
+    const root = document.getElementById('root') || document.body;
+    mo.observe(root, { attributes: true, attributeFilter: ['class'] });
+    return () => { window.removeEventListener('resize', onResize); mo.disconnect(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ---- Auswertung (1:1 Formeln aus zeltplaner.html, gegen die Referenzlayouts geprüft) ----
+  // ---- Auswertung (Formeln aus zeltplaner.html, Fläche jetzt über alle Zelte) ----
   function updateStatsUI() {
-    const T = TENTS[engine.tent.type];
-    const area = engine.tent.len * T.w;
+    const zelte = engine.tents;
+    const area = vereinigungsflaeche(zelte.map(zeltRechteck));
     let pers = 0, sit = 0, used = 0;
-    const warn = [];
+    const warn = zeltHinweise(zelte);
     const bom = {};
 
     engine.objs.forEach((o) => {
@@ -448,15 +593,11 @@ export default function Zeltplaner() {
       bom[c.name] = (bom[c.name] || 0) + 1;
     });
 
-    if (engine.tent.len > T.recMax) warn.push({ level: 'w', text: `${engine.tent.len} m überschreitet die empfohlene Länge von ${T.recMax} m.` });
-    const outCnt = engine.objs.filter((o) => {
-      const d = dims(o);
-      return o.x < -0.01 || o.y < -0.01 || o.x + d.w > engine.tent.len + 0.01 || o.y + d.h > T.w + 0.01;
-    }).length;
+    const outCnt = engine.objs.filter((o) => defBySlug(o.defSlug) && !imZelt(rect(o), zelte)).length;
     if (outCnt) warn.push({ level: 'w', text: `${outCnt} Objekt(e) ragen aus dem Zelt.` });
     const ovCnt = engine.objs.filter((o) => engine.objs.some((p2) => p2 !== o && hit(o, p2))).length;
     if (ovCnt) warn.push({ level: 'w', text: `${ovCnt} Objekt(e) überlappen sich.` });
-    if (used / area > 0.55) warn.push({ level: 'w', text: 'Belegung über 55 % – Gänge und Servicewege werden knapp.' });
+    if (area && used / area > 0.55) warn.push({ level: 'w', text: 'Belegung über 55 % – Gänge und Servicewege werden knapp.' });
     if (sit) {
       const pp = area / sit;
       if (pp < 0.8) warn.push({ level: 'w', text: `${pp.toFixed(2)} m²/Sitzplatz – unter dem Richtwert 0,8 für Bierzeltgarnituren.` });
@@ -468,7 +609,7 @@ export default function Zeltplaner() {
     setStatsView({
       pers, sitz: sit, area: area.toFixed(0),
       pp: sit ? (area / sit).toFixed(2) : null,
-      fill: Math.round((used / area) * 100),
+      fill: area ? Math.round((used / area) * 100) : 0,
       free: (area - used).toFixed(1),
     });
     setWarnMsgs(warn);
@@ -481,22 +622,23 @@ export default function Zeltplaner() {
   }
 
   // ---- Export / Speichern / Laden -----------------------------------------
+  const dateiname = () => `zeltplan_${engine.tents.map((t) => `${t.type}${t.len}`).join('+')}`;
+
   function exportPng() {
-    const cv = canvasRef.current;
-    const tmp = document.createElement('canvas');
-    tmp.width = cv.width; tmp.height = cv.height;
-    const c2 = tmp.getContext('2d');
-    c2.fillStyle = '#fff'; c2.fillRect(0, 0, tmp.width, tmp.height); c2.drawImage(cv, 0, 0);
+    draw({ hell: true }); // fürs Bild immer helle Farben auf Weiß
     const a = document.createElement('a');
-    a.download = `zeltplan_${engine.tent.type}_${engine.tent.len}m.png`;
-    a.href = tmp.toDataURL('image/png');
+    a.download = `${dateiname()}.png`;
+    a.href = canvasRef.current.toDataURL('image/png');
     a.click();
+    draw();
   }
 
   function payload() {
     const usedSlugs = [...new Set(engine.objs.map((o) => o.defSlug))];
+    const tents = engine.tents.map(({ type, len, x, y, rot }) => ({ type, len, x, y, rot }));
     return {
-      tent: { type: engine.tent.type, len: engine.tent.len },
+      tent: { type: tents[0].type, len: tents[0].len }, // erstes Zelt, für ältere Stände
+      tents,
       objs: engine.objs.map((o) => ({ defSlug: o.defSlug, x: o.x, y: o.y, rot: o.rot })),
       defs: customDefs.filter((c) => usedSlugs.includes(c.slug)),
     };
@@ -506,13 +648,12 @@ export default function Zeltplaner() {
     const blob = new Blob([JSON.stringify(payload(), null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `zeltplan_${engine.tent.type}_${engine.tent.len}m.json`;
+    a.download = `${dateiname()}.json`;
     a.click();
   }
 
   function loadJsonFile(e) {
-    // Portiert aus dem Original (document.getElementById("fi").onchange) — liest eine
-    // lokal gespeicherte .json wieder ein, inkl. mitgelieferter eigener Objektdefinitionen.
+    // Liest eine lokal gespeicherte .json wieder ein, inkl. mitgelieferter eigener Objektdefinitionen.
     const f = e.target.files[0];
     if (!f) return;
     const r = new FileReader();
@@ -520,10 +661,10 @@ export default function Zeltplaner() {
       try {
         const d = JSON.parse(r.result);
         if (!d.tent || !Array.isArray(d.objs)) throw new Error('Format');
-        applyPayload(null, d.tent.type, d.tent.len, d.objs, d.defs);
+        applyPayload(null, zelteAusDaten(d, d.tent.type, d.tent.len), d.objs, d.defs);
       } catch (err) {
         console.error('[Zeltplaner] JSON laden fehlgeschlagen', err);
-        setStatusMsg('Datei konnte nicht gelesen werden.');
+        melde('Datei konnte nicht gelesen werden.', false);
       }
     };
     r.readAsText(f);
@@ -531,29 +672,44 @@ export default function Zeltplaner() {
   }
 
   async function saveAsReference() {
-    if (!engine.objs.length) { setStatusMsg('Der Plan ist leer – es gibt nichts zu speichern.'); return; }
-    if (!saveName.trim()) { setStatusMsg('Bitte einen Namen eingeben.'); return; }
+    if (!engine.objs.length) { melde('Der Plan ist leer – es gibt nichts zu speichern.', false); return; }
+    if (!saveName.trim()) { melde('Bitte einen Namen eingeben.', false); return; }
     try {
       const p = payload();
       const res = await fetch('/api/zeltverleih/layouts', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: saveName.trim(), tent_type: p.tent.type, tent_len: p.tent.len, data: { objs: p.objs, defs: p.defs } }),
+        body: JSON.stringify({ name: saveName.trim(), tent_type: p.tent.type, tent_len: p.tent.len, data: { tents: p.tents, objs: p.objs, defs: p.defs } }),
       });
       if (!res.ok) throw new Error(await res.text());
-      setStatusMsg('Gespeichert.');
+      melde(`„${saveName.trim()}“ gespeichert.`);
       setSaveName('');
-      fetch('/api/zeltverleih/layouts', { credentials: 'include' }).then((r) => r.json()).then(setReferences);
+      ladeReferenzen();
     } catch (err) {
       console.error('[Zeltplaner] Speichern fehlgeschlagen', err);
-      setStatusMsg('Speichern fehlgeschlagen.');
+      melde('Speichern fehlgeschlagen.', false);
     }
   }
 
-  function applyPayload(name, tentType, tentLen, objs, defs) {
+  async function loescheReferenz(r) {
+    if (!window.confirm(`Referenz „${r.name}“ löschen?\n\nSie verschwindet für alle mit Zeltplaner.`)) return;
+    try {
+      const res = await fetch(`/api/zeltverleih/layouts/${r.id}`, { method: 'DELETE', credentials: 'include' });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(d.error || 'Löschen fehlgeschlagen.');
+      }
+      melde(`„${r.name}“ gelöscht.`);
+      ladeReferenzen();
+    } catch (err) {
+      melde(err.message, false);
+    }
+  }
+
+  function applyPayload(name, tents, objs, defs) {
     // Eigene Objektdefinitionen aus dem Layout ergänzen, falls lokal noch unbekannt
-    // (analog applyPayload() im Original — Referenz lädt auch nach Löschen des Objekts noch).
+    // (Referenz lädt auch nach Löschen des Objekts noch).
     setCustomDefs((prev) => {
       const known = new Set(prev.map((d) => d.slug));
       const merged = [...prev];
@@ -561,8 +717,8 @@ export default function Zeltplaner() {
       return merged;
     });
 
-    engine.tent = { type: tentType, len: tentLen };
-    setTentUI({ type: tentType, len: tentLen });
+    engine.tents = tents.map((t) => ({ uid: engine.uid++, ...t }));
+    engine.aktiv = engine.tents[0].uid;
 
     const knownSlugs = new Set(engine.CAT.map((c) => c.slug).concat((defs || []).map((d) => d.slug)));
     const missing = (objs || []).filter((o) => !knownSlugs.has(o.defSlug)).length;
@@ -570,9 +726,10 @@ export default function Zeltplaner() {
       .filter((o) => knownSlugs.has(o.defSlug))
       .map((o) => ({ uid: engine.uid++, defSlug: o.defSlug, x: o.x, y: o.y, rot: o.rot || 0 }));
     engine.selection = [];
+    syncZelte();
     draw();
-    if (missing) setStatusMsg(`${missing} Objekt(e) konnten nicht geladen werden – zugehörige Objektdefinition fehlt.`);
-    else setStatusMsg(name ? `Layout "${name}" geladen.` : 'Layout geladen.');
+    if (missing) melde(`${missing} Objekt(e) konnten nicht geladen werden – zugehörige Objektdefinition fehlt.`, false);
+    else melde(name ? `Layout „${name}“ geladen.` : 'Layout geladen.');
   }
 
   async function loadLayout(id) {
@@ -580,16 +737,15 @@ export default function Zeltplaner() {
       const res = await fetch(`/api/zeltverleih/layouts/${id}`, { credentials: 'include' });
       if (!res.ok) throw new Error(await res.text());
       const layout = await res.json();
-      applyPayload(layout.name, layout.tent_type, Number(layout.tent_len), layout.data.objs, layout.data.defs);
+      applyPayload(layout.name, zelteAusDaten(layout.data, layout.tent_type, layout.tent_len), layout.data.objs, layout.data.defs);
     } catch (err) {
       console.error('[Zeltplaner] Laden fehlgeschlagen', err);
-      setStatusMsg('Laden fehlgeschlagen.');
+      melde('Laden fehlgeschlagen.', false);
     }
   }
 
   // Ersetzt in Kategorie eine Definition per Slug, ODER entfernt sie, falls sie in eine
-  // andere Kategorie verschoben wurde (Katalog ist nach Kategorie in zwei States getrennt,
-  // siehe baseDefs/customDefs oben).
+  // andere Kategorie verschoben wurde (Katalog ist nach Kategorie in zwei States getrennt).
   function applyDefUpdate(updated, prevSlug) {
     const inBase = updated.kategorie !== 'eigene';
     setBaseDefs((prev) => {
@@ -621,8 +777,8 @@ export default function Zeltplaner() {
     const kern_laenge = kernLRaw === '' ? null : parseFloat(kernLRaw);
     const kern_tiefe = kernTRaw === '' ? null : parseFloat(kernTRaw);
 
-    if (!name) { setStatusMsg('Bitte eine Bezeichnung eingeben.'); return; }
-    if (!(laenge > 0) || !(tiefe > 0)) { setStatusMsg('Länge und Tiefe müssen größer als 0 sein.'); return; }
+    if (!name) { melde('Bitte eine Bezeichnung eingeben.', false); return; }
+    if (!(laenge > 0) || !(tiefe > 0)) { melde('Länge und Tiefe müssen größer als 0 sein.', false); return; }
 
     const body = { name, kategorie, laenge, tiefe, personen, sitzplatz, rund, farbe, kern_d, kern_laenge, kern_tiefe };
 
@@ -642,7 +798,7 @@ export default function Zeltplaner() {
           kern_d: saved.kern_d, kern_laenge: saved.kern_laenge, kern_tiefe: saved.kern_tiefe,
         };
         applyDefUpdate(updated, editingDef.slug);
-        setStatusMsg(`"${name}" aktualisiert.`);
+        melde(`„${name}“ aktualisiert.`);
       } else {
         const slug = `cu_${Date.now().toString(36)}`;
         const res = await fetch('/api/zeltverleih/objekte', {
@@ -662,26 +818,19 @@ export default function Zeltplaner() {
         else setBaseDefs((prev) => [...prev, newDef]);
         // sofort platzieren, wie addCustom() im Original
         setTimeout(() => addObj(slug), 0);
-        setStatusMsg(`"${name}" angelegt.`);
+        melde(`„${name}“ angelegt.`);
       }
       form.reset();
       setShowAddForm(false);
       setEditingDef(null);
     } catch (err) {
       console.error('[Zeltplaner] Objekt speichern fehlgeschlagen', err);
-      setStatusMsg('Objekt konnte nicht gespeichert werden.');
+      melde('Objekt konnte nicht gespeichert werden.', false);
     }
   }
 
-  function startEdit(def) {
-    setEditingDef(def);
-    setShowAddForm(true);
-  }
-
-  function cancelForm() {
-    setShowAddForm(false);
-    setEditingDef(null);
-  }
+  function startEdit(def) { setEditingDef(def); setShowAddForm(true); }
+  function cancelForm() { setShowAddForm(false); setEditingDef(null); }
 
   async function deleteCustomObject(def) {
     const inUse = engine.objs.some((o) => o.defSlug === def.slug);
@@ -696,7 +845,7 @@ export default function Zeltplaner() {
       draw();
     } catch (err) {
       console.error('[Zeltplaner] Objekt deaktivieren fehlgeschlagen', err);
-      setStatusMsg('Objekt konnte nicht entfernt werden.');
+      melde('Objekt konnte nicht entfernt werden.', false);
     }
   }
 
@@ -705,232 +854,265 @@ export default function Zeltplaner() {
     Technik: baseDefs.filter((d) => d.kategorie === 'technik'),
     Eigene: customDefs,
   };
+  const aktiv = zelteUI.find((t) => t.uid === aktivUid) || zelteUI[0];
 
   return (
     <div className="zp-root">
       <style>{`
-        .zp-root{font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#2b2926}
-        .zp-wrap{display:flex;gap:16px;padding:16px;align-items:flex-start;flex-wrap:wrap}
-        .zp-side{width:290px;flex-shrink:0;display:flex;flex-direction:column;gap:14px}
-        .zp-card{background:#fff;border:1px solid #d9d4cb;border-radius:8px;padding:14px}
-        .zp-card h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#7a746b;margin:0 0 10px}
-        .zp-card label{display:block;font-size:12px;color:#7a746b;margin:8px 0 3px}
-        .zp-card select,.zp-card input[type=number],.zp-card input[type=text]{width:100%;padding:6px 8px;border:1px solid #d9d4cb;border-radius:5px;background:#fff;font:inherit}
-        .zp-card input[type=range]{width:100%}
-        .zp-card input[type=color]{width:100%;height:30px;padding:2px;border:1px solid #d9d4cb;border-radius:5px;background:#fff}
-        .zp-row{display:flex;gap:8px}
-        .zp-row>div{flex:1}
-        .zp-chk{display:flex;align-items:center;gap:6px;font-size:12px;color:#7a746b;margin-top:8px}
-        .zp-pal{display:flex;flex-direction:column;gap:5px}
-        .zp-pal button,.zp-itm{display:flex;align-items:center;gap:9px;text-align:left;padding:7px 9px;border:1px solid #d9d4cb;border-radius:6px;background:#fff;cursor:pointer;font:inherit;width:100%}
-        .zp-pal button:hover{border-color:#8a6a3b;background:#fdfbf7}
+        .zp-root{display:grid;gap:16px}
+        .zp-wrap{display:grid;gap:16px;align-items:start;grid-template-columns:300px minmax(0,1fr)}
+        .zp-wrap>.zp-rechts{grid-column:1 / -1;display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));align-items:start}
+        @media (min-width:1500px){.zp-wrap{grid-template-columns:300px minmax(0,1fr) 300px}.zp-wrap>.zp-rechts{grid-column:auto;grid-template-columns:1fr}}
+        @media (max-width:900px){.zp-wrap{grid-template-columns:1fr}}
+        .zp-side{display:grid;gap:16px;min-width:0}
+        .zp-feld{display:grid;gap:4px;min-width:0}
+        .zp-feld .form-label{margin:0}
+        .zp-root .form-input,.zp-root .form-select{font-size:14px;padding:7px 10px;background:var(--bg1)}
+        .zp-root input[type=range]{width:100%;accent-color:var(--r)}
+        .zp-root input[type=color]{width:100%;height:34px;padding:2px;border:1px solid var(--border);border-radius:7px;background:var(--bg1)}
+        .zp-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+        .zp-liste{display:grid;gap:6px}
+        .zp-itm{display:flex;align-items:center;gap:9px;text-align:left;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg1);color:var(--text1);cursor:pointer;font:inherit;font-size:14px;width:100%;min-width:0}
+        .zp-itm:hover{border-color:var(--r)}
+        .zp-itm[aria-pressed="true"]{border-color:var(--r);box-shadow:inset 3px 0 0 var(--r)}
         .zp-sw{width:14px;height:14px;border-radius:3px;flex-shrink:0}
-        .zp-nm{flex:1;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-        .zp-dim{font-size:10.5px;color:#7a746b;font-variant-numeric:tabular-nums;flex-shrink:0}
-        .zp-grp{display:flex;align-items:center;gap:4px}
-        .zp-catlab{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:#7a746b;margin:8px 0 2px}
-        .zp-del{width:24px;min-width:24px;flex:0 0 24px;height:24px;padding:0;display:flex;align-items:center;justify-content:center;border:1px solid #d9d4cb;border-radius:5px;background:#fff;color:#7a746b;cursor:pointer;font-size:14px;line-height:1}
-        .zp-del:hover{color:#b3521f;border-color:#b3521f;background:#fdf1ea}
-        .zp-stage{flex:1;min-width:420px;background:#fff;border:1px solid #d9d4cb;border-radius:8px;padding:12px}
+        .zp-nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .zp-dim{font-size:12px;color:var(--text2);font-variant-numeric:tabular-nums;flex-shrink:0}
+        .zp-grp{display:flex;align-items:center;gap:4px;min-width:0}
+        .zp-grp .zp-itm,.zp-ref .zp-itm{flex:1;width:auto}
+        .zp-catlab{font-family:var(--font-head);font-size:16px;font-weight:600;color:var(--text2);margin:6px 0 0}
+        .zp-ico{width:32px;min-width:32px;height:32px;padding:0;justify-content:center;font-size:17px;line-height:1;color:var(--text2);border:1px solid var(--border)}
+        .zp-ico:hover{color:var(--r);border-color:var(--r)}
         .zp-scroller{overflow-x:auto}
-        .zp-stage canvas{display:block;cursor:grab;touch-action:none}
-        .zp-bar{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-        .zp-bar button{padding:6px 11px;border:1px solid #d9d4cb;border-radius:6px;background:#fff;cursor:pointer;font:inherit;font-size:12.5px}
-        .zp-bar button:hover{border-color:#8a6a3b}
-        .zp-bar .zp-prim{border-color:#8a6a3b;background:#fdf8f0}
-        .zp-selinfo{font-size:12px;color:#7a746b;margin-top:8px}
-        .zp-stats{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;margin-top:4px}
-        .zp-stat{border-bottom:1px dotted #d9d4cb;padding-bottom:5px}
-        .zp-stat .v{font-size:19px;font-variant-numeric:tabular-nums;font-weight:600}
-        .zp-stat .k{font-size:10.5px;color:#7a746b;text-transform:uppercase;letter-spacing:.05em}
-        .zp-msgs{margin-top:10px;display:flex;flex-direction:column;gap:5px}
-        .zp-msg{font-size:12px;padding:6px 9px;border-radius:5px;border-left:3px solid}
-        .zp-msg.w{background:#fdf1ea;border-color:#b3521f;color:#7d3a14}
-        .zp-msg.o{background:#eef4ef;border-color:#3d6b45;color:#2c4f33}
-        .zp-hint{font-size:11.5px;color:#7a746b;margin-top:8px;line-height:1.5}
-        .zp-lst{width:100%;border-collapse:collapse;font-size:12px}
-        .zp-lst td{padding:3px 0;border-bottom:1px dotted #d9d4cb}
-        .zp-lst td:last-child{text-align:right;font-variant-numeric:tabular-nums;color:#7a746b}
+        .zp-scroller canvas{display:block;cursor:grab;touch-action:none}
+        .zp-stats{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--border)}
+        .zp-stats .ui-kz{padding:10px 14px;border-left:0;border-bottom:1px solid var(--border)}
+        .zp-stats .ui-kz:nth-child(odd){border-right:1px solid var(--border)}
+        .zp-stats .ui-kz b{font-size:22px}
+        .zp-msgs{display:grid;gap:6px;padding:14px}
+        .zp-msg{font-size:14px;padding:7px 10px;border-radius:7px;line-height:1.4}
+        .zp-msg.w{background:var(--warn-bg);color:var(--warn-fg)}
+        .zp-msg.o{background:var(--ok-bg);color:var(--ok-fg)}
+        .zp-ref{display:flex;align-items:center;gap:4px}
+        .zp-ref .zp-itm{flex-direction:column;align-items:stretch;gap:2px}
+        .zp-ref .ui-table-sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       `}</style>
+
+      <Seitenkopf titel="Zeltplaner" text="Bestuhlung im Zelt planen, Zelte anbauen und fertige Pläne als Referenz ablegen." />
+      {status && <Meldung msg={status} />}
 
       <div className="zp-wrap">
         <div className="zp-side">
-          <div className="zp-card">
-            <h2>Zelt</h2>
-            <label>Zelttyp</label>
-            <select value={tentUI.type} onChange={(e) => handleTentTypeChange(e.target.value)}>
-              {Object.entries(TENTS).map(([key, t]) => <option key={key} value={key}>{t.label}</option>)}
-            </select>
-            <label>Länge {tentUI.len} m × {TENTS[tentUI.type].w} m Breite</label>
-            <input
-              type="range"
-              min={TENTS[tentUI.type].min}
-              max={TENTS[tentUI.type].techMax}
-              step={TENTS[tentUI.type].raster}
-              value={tentUI.len}
-              onChange={(e) => handleTentLenChange(+e.target.value)}
-            />
-            <div className="zp-hint">{TENTS[tentUI.type].hint}</div>
-          </div>
+          <Panel title="Zelte" actions={<span className="ui-table-sub">{zelteUI.length} im Plan</span>}>
+            <div className="ui-panel-body" style={{ display: 'grid', gap: 12 }}>
+              {zelteUI.length > 1 && (
+                <div className="zp-liste" role="group" aria-label="Zelt wählen">
+                  {zelteUI.map((t) => (
+                    <button key={t.uid} type="button" className="zp-itm" aria-pressed={t.uid === aktivUid} onClick={() => waehleZelt(t.uid)}>
+                      <span className="zp-nm">{TENTS[t.type].label}</span>
+                      <span className="zp-dim">{t.len} × {TENTS[t.type].w} m{t.rot ? ' · gedreht' : ''}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {aktiv && (
+                <>
+                  <Feld label={zelteUI.length > 1 ? 'Gewähltes Zelt' : 'Zelttyp'}>
+                    <select className="form-select" value={aktiv.type} onChange={(e) => zeltTyp(aktiv.uid, e.target.value)}>
+                      {Object.entries(TENTS).map(([key, t]) => <option key={key} value={key}>{t.label}</option>)}
+                    </select>
+                  </Feld>
+                  <Feld label={`Länge ${aktiv.len} m × ${TENTS[aktiv.type].w} m Breite`}>
+                    <input
+                      type="range"
+                      min={TENTS[aktiv.type].min}
+                      max={TENTS[aktiv.type].techMax}
+                      step={TENTS[aktiv.type].raster}
+                      value={aktiv.len}
+                      onChange={(e) => aendereZelt(aktiv.uid, { len: +e.target.value })}
+                    />
+                  </Feld>
+                  <p className="ui-hint">{TENTS[aktiv.type].hint}</p>
+                  <div className="ui-aktionen" style={{ gap: 6 }}>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => zeltDrehen(aktiv.uid)}>Zelt drehen</button>
+                    {zelteUI.length > 1 && <button type="button" className="btn btn-secondary btn-sm" onClick={() => zeltEntfernen(aktiv.uid)}>Zelt entfernen</button>}
+                  </div>
+                </>
+              )}
+              <div style={{ display: 'grid', gap: 6, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+                <Feld label="Weiteres Zelt anbauen">
+                  <span className="ui-aktionen" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                    <select className="form-select" value={anbauTyp} onChange={(e) => setAnbauTyp(e.target.value)} style={{ flex: 1, minWidth: 0 }}>
+                      {Object.entries(TENTS).map(([key, t]) => <option key={key} value={key}>{t.label}</option>)}
+                    </select>
+                    <button type="button" className="btn btn-primary btn-sm" onClick={zeltAnbauen}>+ Anbauen</button>
+                  </span>
+                </Feld>
+                <p className="ui-hint">Zelte am Reiter mit dem Namen ziehen. Kanten rasten an anderen Zelten ein, mit <b>Shift</b> ohne Einrasten. Objekte im Zelt wandern mit.</p>
+              </div>
+            </div>
+          </Panel>
 
-          <div className="zp-card">
-            <h2>Ausstattung hinzufügen</h2>
-            <div className="zp-pal">
+          <Panel title="Ausstattung">
+            <div className="ui-panel-body" style={{ display: 'grid', gap: 6 }}>
               {Object.entries(grouped).map(([cat, items]) => items.length > 0 && (
                 <React.Fragment key={cat}>
                   <div className="zp-catlab">{cat}</div>
                   {items.map((c) => (
                     <div className="zp-grp" key={c.slug}>
-                      <button onClick={() => addObj(c.slug)}>
+                      <button type="button" className="zp-itm" onClick={() => addObj(c.slug)}>
                         <span className="zp-sw" style={{ background: c.farbe }} />
-                        <span className="zp-nm">{esc(c.name)}</span>
-                        <span className="zp-dim">{Number(c.laenge).toFixed(2)}×{Number(c.tiefe).toFixed(2)}</span>
+                        <span className="zp-nm">{c.name}</span>
+                        <span className="zp-dim">{Number(c.laenge).toFixed(2)} × {Number(c.tiefe).toFixed(2)}</span>
                       </button>
-                      <button className="zp-del" title="Objekt bearbeiten" onClick={() => startEdit(c)}>✎</button>
+                      <button type="button" className="btn btn-ghost btn-sm zp-ico" title="Objekt bearbeiten" aria-label={`${c.name} bearbeiten`} onClick={() => startEdit(c)}>✎</button>
                       {cat === 'Eigene' && (
-                        <button className="zp-del" title="Objekt löschen" onClick={() => deleteCustomObject(c)}>×</button>
+                        <button type="button" className="btn btn-ghost btn-sm zp-ico" title="Objekt löschen" aria-label={`${c.name} löschen`} onClick={() => deleteCustomObject(c)}>×</button>
                       )}
                     </div>
                   ))}
                 </React.Fragment>
               ))}
+              <p className="ui-hint" style={{ marginTop: 6 }}>
+                Klick = ins gewählte Zelt setzen.<br />
+                <b>Ziehen</b> verschiebt · <b>Shift+Klick</b> zur Auswahl hinzufügen ·{' '}
+                <b>Rahmen ziehen</b> auf freier Fläche wählt mehrere · <b>Strg+A</b> alle ·{' '}
+                <b>R</b> drehen · <b>D</b> duplizieren · <b>Entf</b> löschen · <b>Shift</b> beim Ziehen = ohne Raster
+              </p>
             </div>
-            <div className="zp-hint">
-              Klick = hinzufügen.<br />
-              <b>Ziehen</b> verschiebt · <b>Shift+Klick</b> zur Auswahl hinzufügen ·{' '}
-              <b>Rahmen ziehen</b> auf freier Fläche wählt mehrere · <b>Strg+A</b> alle ·{' '}
-              <b>R</b> drehen · <b>D</b> duplizieren · <b>Entf</b> löschen · <b>Shift</b> beim Ziehen = ohne Raster
-            </div>
-          </div>
+          </Panel>
 
-          <div className="zp-card">
-            <h2>{editingDef ? `Objekt bearbeiten — ${esc(editingDef.name)}` : 'Objekt anlegen'}</h2>
-            {!showAddForm ? (
-              <button onClick={() => setShowAddForm(true)} style={{ width: '100%', padding: 8 }}>+ Objekt anlegen</button>
-            ) : (
-              <form onSubmit={submitObjectForm} key={editingDef ? editingDef.id : 'new'}>
-                <label>Bezeichnung</label>
-                <input name="name" type="text" placeholder="z. B. Cocktailbar" defaultValue={editingDef?.name || ''} required />
-                <label>Kategorie</label>
-                <select name="kategorie" defaultValue={editingDef?.kategorie || 'eigene'}>
-                  <option value="bestuhlung">Bestuhlung</option>
-                  <option value="technik">Technik</option>
-                  <option value="eigene">Eigene</option>
-                </select>
-                <div className="zp-row">
-                  <div><label>Länge (m)</label><input name="laenge" type="number" defaultValue={editingDef?.laenge ?? '2.00'} step="0.05" min="0.2" /></div>
-                  <div><label>Tiefe (m)</label><input name="tiefe" type="number" defaultValue={editingDef?.tiefe ?? '1.00'} step="0.05" min="0.2" /></div>
-                </div>
-                <div className="zp-row">
-                  <div><label>Personen</label><input name="personen" type="number" defaultValue={editingDef?.personen ?? '0'} step="1" min="0" /></div>
-                  <div><label>Farbe</label><input name="farbe" type="color" defaultValue={editingDef?.farbe || '#3f6f8f'} /></div>
-                </div>
-                <div className="zp-chk"><input name="sitzplatz" type="checkbox" id="zpSit" defaultChecked={!!editingDef?.sitzplatz} /><label htmlFor="zpSit" style={{ margin: 0 }}>zählt als Sitzplätze</label></div>
-                <div className="zp-chk"><input name="rund" type="checkbox" id="zpRound" defaultChecked={!!editingDef?.rund} /><label htmlFor="zpRound" style={{ margin: 0 }}>runde Darstellung</label></div>
-                <div className="zp-row">
-                  <div><label>Kern-Ø, rund (m)</label><input name="kern_d" type="number" defaultValue={editingDef?.kern_d ?? ''} step="0.05" min="0" placeholder="leer = automatisch" /></div>
-                </div>
-                <div className="zp-row">
-                  <div><label>Kern-Länge, eckig (m)</label><input name="kern_laenge" type="number" defaultValue={editingDef?.kern_laenge ?? ''} step="0.05" min="0" placeholder="leer = kein Kern" /></div>
-                  <div><label>Kern-Tiefe, eckig (m)</label><input name="kern_tiefe" type="number" defaultValue={editingDef?.kern_tiefe ?? ''} step="0.05" min="0" placeholder="leer = kein Kern" /></div>
-                </div>
-                <div className="zp-hint">
-                  Kernform = die innere Fläche, die im Objekt gezeichnet wird (z. B. echte Tischplatte).
-                  Bei "runde Darstellung" zählt nur Kern-Ø (leer = automatisch 80&nbsp;% der kleineren Seite),
-                  sonst Kern-Länge/-Tiefe (leer = einfaches Inset ohne eigene Kernform).
-                </div>
-                <div className="zp-bar">
-                  <button type="submit" className="zp-prim">{editingDef ? 'Änderungen speichern' : 'Objekt anlegen'}</button>
-                  <button type="button" onClick={cancelForm}>Abbrechen</button>
-                </div>
-              </form>
-            )}
-            <div className="zp-hint">Änderungen werden im Portal gespeichert (MariaDB) und sind für alle mit Zeltverleih-Zugriff sichtbar — auch bei den zehn Grundobjekten.</div>
-          </div>
+          <Panel title={editingDef ? `Objekt bearbeiten: ${editingDef.name}` : 'Objekt anlegen'}>
+            <div className="ui-panel-body" style={{ display: 'grid', gap: 10 }}>
+              {!showAddForm ? (
+                <button type="button" className="btn btn-secondary" onClick={() => setShowAddForm(true)}>+ Objekt anlegen</button>
+              ) : (
+                <form onSubmit={submitObjectForm} key={editingDef ? editingDef.id : 'new'} style={{ display: 'grid', gap: 10 }}>
+                  <Feld label="Bezeichnung"><input className="form-input" name="name" type="text" placeholder="z. B. Cocktailbar" defaultValue={editingDef?.name || ''} required /></Feld>
+                  <Feld label="Kategorie">
+                    <select className="form-select" name="kategorie" defaultValue={editingDef?.kategorie || 'eigene'}>
+                      <option value="bestuhlung">Bestuhlung</option>
+                      <option value="technik">Technik</option>
+                      <option value="eigene">Eigene</option>
+                    </select>
+                  </Feld>
+                  <div className="zp-row">
+                    <Feld label="Länge (m)"><input className="form-input" name="laenge" type="number" defaultValue={editingDef?.laenge ?? '2.00'} step="0.05" min="0.2" /></Feld>
+                    <Feld label="Tiefe (m)"><input className="form-input" name="tiefe" type="number" defaultValue={editingDef?.tiefe ?? '1.00'} step="0.05" min="0.2" /></Feld>
+                  </div>
+                  <div className="zp-row">
+                    <Feld label="Personen"><input className="form-input" name="personen" type="number" defaultValue={editingDef?.personen ?? '0'} step="1" min="0" /></Feld>
+                    <Feld label="Farbe"><input name="farbe" type="color" defaultValue={editingDef?.farbe || '#3f6f8f'} /></Feld>
+                  </div>
+                  <label className="ui-check" style={{ fontSize: 14 }}><input name="sitzplatz" type="checkbox" defaultChecked={!!editingDef?.sitzplatz} /> zählt als Sitzplätze</label>
+                  <label className="ui-check" style={{ fontSize: 14 }}><input name="rund" type="checkbox" defaultChecked={!!editingDef?.rund} /> runde Darstellung</label>
+                  <Feld label="Kern-Ø, rund (m)"><input className="form-input" name="kern_d" type="number" defaultValue={editingDef?.kern_d ?? ''} step="0.05" min="0" placeholder="leer = automatisch" /></Feld>
+                  <div className="zp-row">
+                    <Feld label="Kern-Länge, eckig (m)"><input className="form-input" name="kern_laenge" type="number" defaultValue={editingDef?.kern_laenge ?? ''} step="0.05" min="0" placeholder="leer = kein Kern" /></Feld>
+                    <Feld label="Kern-Tiefe, eckig (m)"><input className="form-input" name="kern_tiefe" type="number" defaultValue={editingDef?.kern_tiefe ?? ''} step="0.05" min="0" placeholder="leer = kein Kern" /></Feld>
+                  </div>
+                  <p className="ui-hint">
+                    Kernform = die innere Fläche, die im Objekt gezeichnet wird (z. B. echte Tischplatte).
+                    Bei „runde Darstellung“ zählt nur Kern-Ø (leer = automatisch 80&nbsp;% der kleineren Seite),
+                    sonst Kern-Länge/-Tiefe (leer = einfaches Inset ohne eigene Kernform).
+                  </p>
+                  <div className="ui-aktionen">
+                    <button type="submit" className="btn btn-primary">{editingDef ? 'Änderungen speichern' : 'Objekt anlegen'}</button>
+                    <button type="button" className="btn btn-secondary" onClick={cancelForm}>Abbrechen</button>
+                  </div>
+                </form>
+              )}
+              <p className="ui-hint">Änderungen werden im Portal gespeichert und sind für alle mit Zeltplaner sichtbar, auch bei den Grundobjekten.</p>
+            </div>
+          </Panel>
         </div>
 
-        <div className="zp-stage">
-          <div className="zp-scroller" ref={scrollerRef}>
-            <canvas ref={canvasRef} />
+        <Panel>
+          <div className="ui-panel-body">
+            <div className="zp-scroller" ref={scrollerRef}>
+              <canvas ref={canvasRef} aria-label="Zeltplan" />
+            </div>
           </div>
-          <div className="zp-bar">
-            <button onClick={rotateSel}>Drehen (R)</button>
-            <button onClick={dupSel}>Duplizieren (D)</button>
-            <button onClick={delSel}>Löschen (Entf)</button>
-            <button onClick={selectAllFn}>Alle wählen</button>
-            <button onClick={clearSelFn}>Auswahl aufheben</button>
-            <button onClick={clearAllFn}>Plan leeren</button>
+          <div className="ui-aktionen" style={{ padding: '10px 14px', borderTop: '1px solid var(--border)', gap: 6 }}>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={rotateSel}>Drehen (R)</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={dupSel}>Duplizieren (D)</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={delSel}>Löschen (Entf)</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={selectAllFn}>Alle wählen</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={clearSelFn}>Auswahl aufheben</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={clearAllFn}>Plan leeren</button>
+            <span className="ui-table-sub" role="status" style={{ marginLeft: 'auto' }}>{selInfo}</span>
           </div>
-          <div className="zp-bar">
-            <button onClick={exportPng}>PNG exportieren</button>
-            <button onClick={exportJson}>Als JSON-Datei speichern</button>
-            <button onClick={() => fileInputRef.current?.click()}>JSON laden</button>
+          <div className="ui-aktionen" style={{ padding: '10px 14px', borderTop: '1px solid var(--border)', gap: 6 }}>
             <input
-              ref={fileInputRef}
-              type="file"
-              accept=".json"
-              style={{ display: 'none' }}
-              onChange={loadJsonFile}
-            />
-            <input
+              className="form-input"
+              aria-label="Name für Referenz"
               placeholder="Name für Referenz"
               value={saveName}
               onChange={(e) => setSaveName(e.target.value)}
-              style={{ width: 160, padding: '6px 8px', border: '1px solid #d9d4cb', borderRadius: 6 }}
+              style={{ flex: '1 1 200px', width: 'auto' }}
             />
-            <button className="zp-prim" onClick={saveAsReference}>Zu Referenzen hinzufügen</button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={saveAsReference}>Zu Referenzen hinzufügen</button>
+            <span style={{ flex: '1 1 0' }} />
+            <button type="button" className="btn btn-secondary btn-sm" onClick={exportPng}>PNG exportieren</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={exportJson}>Als JSON speichern</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => fileInputRef.current?.click()}>JSON laden</button>
+            <input ref={fileInputRef} type="file" accept=".json" hidden onChange={loadJsonFile} />
           </div>
-          <div className="zp-selinfo">{selInfo}{statusMsg ? ` · ${statusMsg}` : ''}</div>
-        </div>
+        </Panel>
 
-        <div className="zp-side">
-          <div className="zp-card">
-            <h2>Auswertung</h2>
+        <div className="zp-rechts">
+          <Panel title="Auswertung">
             <div className="zp-stats">
-              <div className="zp-stat"><div className="v">{statsView.pers}</div><div className="k">Personen</div></div>
-              <div className="zp-stat"><div className="v">{statsView.sitz}</div><div className="k">davon sitzend</div></div>
-              <div className="zp-stat"><div className="v">{statsView.area}</div><div className="k">Zeltfläche m²</div></div>
-              <div className="zp-stat"><div className="v">{statsView.pp !== null ? statsView.pp : '–'}</div><div className="k">m² / Sitzplatz</div></div>
-              <div className="zp-stat"><div className="v">{statsView.fill} %</div><div className="k">Belegung</div></div>
-              <div className="zp-stat"><div className="v">{statsView.free}</div><div className="k">Freifläche m²</div></div>
+              <div className="ui-kz"><span>Personen</span><b>{statsView.pers}</b></div>
+              <div className="ui-kz"><span>davon sitzend</span><b>{statsView.sitz}</b></div>
+              <div className="ui-kz"><span>Zeltfläche m²</span><b>{statsView.area}</b></div>
+              <div className="ui-kz"><span>m² / Sitzplatz</span><b>{statsView.pp !== null ? statsView.pp : '–'}</b></div>
+              <div className="ui-kz"><span>Belegung</span><b>{statsView.fill} %</b></div>
+              <div className="ui-kz"><span>Freifläche m²</span><b>{statsView.free}</b></div>
             </div>
             <div className="zp-msgs">
               {warnMsgs.map((m, i) => <div key={i} className={`zp-msg ${m.level}`}>{m.text}</div>)}
             </div>
-          </div>
+          </Panel>
 
-          <div className="zp-card">
-            <h2>Referenz-Layouts</h2>
-            <div className="zp-pal">
+          <Panel title="Referenzen">
+            <div className="ui-panel-body" style={{ display: 'grid', gap: 6 }}>
+              {references.length === 0 && <p className="ui-hint">Noch keine Referenzen.</p>}
               {references.map((r) => (
-                <button key={r.id} onClick={() => loadLayout(r.id)}>
-                  <span className="zp-nm">{r.is_reference ? '★ ' : ''}{r.name}</span>
-                  <span className="zp-dim">{r.tent_len}×{TENTS[r.tent_type] ? TENTS[r.tent_type].w : '?'}</span>
-                </button>
+                <div className="zp-ref" key={r.id}>
+                  <button type="button" className="zp-itm" onClick={() => loadLayout(r.id)} title="Laden">
+                    <span className="zp-nm">{r.is_reference ? '★ ' : ''}{r.name}</span>
+                    <span className="ui-table-sub">
+                      {zelteText(r.zelte || [{ type: r.tent_type, len: Number(r.tent_len) }])}
+                      {!r.is_reference && r.created_by_name ? ` · ${r.eigenes ? 'von dir' : r.created_by_name}` : ''}
+                    </span>
+                  </button>
+                  {r.darf_loeschen && (
+                    <button type="button" className="btn btn-ghost btn-sm zp-ico" title="Referenz löschen" aria-label={`Referenz ${r.name} löschen`} onClick={() => loescheReferenz(r)}>×</button>
+                  )}
+                </div>
               ))}
+              <p className="ui-hint" style={{ marginTop: 6 }}>★ = werkseitig aus echten Angeboten, bleibt fest. Gespeicherte Referenzen sehen alle mit Zeltplaner; löschen kann, wer sie gespeichert hat, und die Geschäftsführung.</p>
             </div>
-            <div className="zp-hint">Werkseitige Referenzen aus echten Angeboten plus eigene, die du über „Zu Referenzen hinzufügen" ablegst.</div>
-          </div>
+          </Panel>
 
-          <div className="zp-card">
-            <h2>Stückliste</h2>
-            <table className="zp-lst"><tbody>
+          <Panel title="Stückliste">
+            <table className="ui-table"><tbody>
               {bomRows.length
-                ? bomRows.map(([name, count]) => <tr key={name}><td>{esc(name)}</td><td>{count}×</td></tr>)
-                : <tr><td colSpan="2" style={{ color: '#7a746b' }}>noch leer</td></tr>}
+                ? bomRows.map(([name, count]) => <tr key={name}><td>{name}</td><td className="r">{count}×</td></tr>)
+                : <tr><td style={{ color: 'var(--text2)' }}>noch leer</td></tr>}
             </tbody></table>
-          </div>
+          </Panel>
 
-          <div className="zp-card">
-            <h2>Richtwerte</h2>
-            <div className="zp-hint">
+          <Panel title="Richtwerte">
+            <p className="ui-hint ui-panel-body" style={{ fontSize: 14 }}>
               Gang / Rettungsweg min. <b>1,20 m</b>.<br />
               Tisch zu Tisch min. <b>1,50 m</b>.<br />
               Weg vom Platz zum Gang max. <b>10 m</b>.<br />
               Flächenbedarf: stehend 0,5 · Bierzeltgarnitur 0,8 · Bankett 1,2 · Rundtisch Gala ca. 2,0 m²/Person.<br />
-              <span style={{ color: '#7a746b' }}>Planungsrichtwerte (MVStättV-Logik); Zelte dieser Größe sind Fliegende Bauten.</span>
-            </div>
-          </div>
+              <span>Planungsrichtwerte (MVStättV-Logik); Zelte dieser Größe sind Fliegende Bauten.</span>
+            </p>
+          </Panel>
         </div>
       </div>
     </div>
