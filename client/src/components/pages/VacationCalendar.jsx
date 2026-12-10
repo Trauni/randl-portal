@@ -1,11 +1,26 @@
-// client/src/components/pages/VacationCalendar.jsx
+// HR → Urlaubskalender: Zeitleiste über vier Monate und Antragsliste mit Genehmigen, Ablehnen, Stornieren.
+// Aussehen: Bausteine des neuen Looks (#609), Abläufe unverändert.
 import { useState, useEffect, useCallback } from 'react';
+import { Panel, Tabs, Tag } from '../ui';
+import { Seitenkopf, Meldung, Laedt, Chips, Dialog } from './content/bausteine';
 
-const STATUS={pending:{label:'Ausstehend',color:'#e8a020',bg:'#2a2208',border:'#e8a02044'},approved:{label:'Genehmigt',color:'#2ebd7a',bg:'#0d2318',border:'#2ebd7a44'},rejected:{label:'Abgelehnt',color:'#e05050',bg:'#2a0e0e',border:'#e0505044'},cancelled:{label:'Storniert',color:'#52576a',bg:'#1a1c1f',border:'#52576a44'}};
-const MONTHS=['Jan','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez'];
-const fmt=d=>d?new Date(d+'T00:00').toLocaleDateString('de-DE',{day:'2-digit',month:'short',year:'numeric'}):'';
-const fmtS=d=>d?new Date(d+'T00:00').toLocaleDateString('de-DE',{day:'2-digit',month:'short'}):'';
-function Badge({status}){const s=STATUS[status]||STATUS.pending;return<span style={{padding:'2px 8px',borderRadius:10,fontSize:11,fontWeight:700,color:s.color,background:s.bg,border:`1px solid ${s.border}`,whiteSpace:'nowrap'}}>{s.label}</span>;}
+const STATUS = {
+  pending:   { label: 'Ausstehend', tone: 'warn' },
+  approved:  { label: 'Genehmigt',  tone: 'ok' },
+  rejected:  { label: 'Abgelehnt',  tone: 'err' },
+  cancelled: { label: 'Storniert',  tone: 'mute' },
+};
+const MONTHS = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+const fmt = d => (d ? new Date(d + 'T00:00').toLocaleDateString('de-DE', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
+const fmtS = d => (d ? new Date(d + 'T00:00').toLocaleDateString('de-DE', { day: '2-digit', month: 'short' }) : '');
+const tagMonat = d => (d ? `${Number(d.slice(8, 10))}.${Number(d.slice(5, 7))}.` : '');
+const uhr = t => String(t).slice(0, 5);
+const dauer = r => (r.abbau_von ? `${uhr(r.abbau_von)}–${uhr(r.abbau_bis)} Uhr` : null);
+const Marke = ({ status }) => { const st = STATUS[status] || STATUS.pending; return <Tag tone={st.tone}>{st.label}</Tag>; };
+const heuteIso = () => new Date().toLocaleDateString('sv-SE');
+const plusTage = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
+const namen = liste => [...new Set(liste.map(r => r.emp_display || r.emp_full || r.emp_name || '–'))];
+const leer = text => <p style={{ margin: 0, padding: 24, fontSize: 15, color: 'var(--text2)' }}>{text}</p>;
 
 export default function VacationCalendar() {
   const [view,setView]=useState('timeline');
@@ -60,108 +75,170 @@ export default function VacationCalendar() {
   const tlNext=()=>{if(tlM===11){setTlY(y=>y+1);setTlM(0);}else setTlM(m=>m+1);};
   const pending=all.filter(r=>r.status==='pending');
 
-  return(
-    <div className="vc-root">
-      <div className="vc-hdr">
-        <div><h1 className="vc-title">Urlaubskalender</h1>
-          <p className="vc-sub">{pending.length>0?<span className="vc-badge-p">{pending.length} offene{pending.length!==1?' Anträge':'r Antrag'}</span>:'Keine offenen Anträge'}</p>
-        </div>
-        <div className="vc-tabs">
-          <button className={`vc-tab${view==='timeline'?' vc-tab--on':''}`} onClick={()=>setView('timeline')}>Timeline</button>
-          <button className={`vc-tab${view==='list'?' vc-tab--on':''}`} onClick={()=>setView('list')}>Antragsliste</button>
-        </div>
-      </div>
-      {error&&<div className="alert alert--error">{error}</div>}
-      {success&&<div className="alert alert--success">{success}</div>}
-      {loading?<div className="vc-loading"><div className="spinner"/>Lade…</div>
-      :view==='timeline'
-        ?<TlView tl={tl} tlY={tlY} tlM={tlM} VM={VM} onPrev={tlPrev} onNext={tlNext} onToday={()=>{setTlY(now.getFullYear());setTlM(now.getMonth());}} onCancel={r=>{setCancelDlg(r);setCancelR('');}}/>
-        :<ListView all={all} actId={actId} note={note} setNote={setNote} onApprove={id=>doAction(id,'approve')} onReject={id=>doAction(id,'reject')} onCancel={r=>{setCancelDlg(r);setCancelR('');}}/>
-      }
-      {cancelDlg&&(
-        <div className="vc-overlay" onClick={e=>e.target===e.currentTarget&&setCancelDlg(null)}>
-          <div className="vc-dialog">
-            <div className="vc-dlg-hdr"><h2 className="vc-dlg-title">{cancelDlg.status==='pending'?'Urlaubsantrag':'Urlaub stornieren'}</h2><button className="vc-dlg-x" onClick={()=>setCancelDlg(null)}>✕</button></div>
-            <div className="vc-dlg-body">
-              <p style={{color:'var(--text2)',fontSize:13,margin:'0 0 14px'}}>
-                <strong style={{color:'var(--text1)'}}>{cancelDlg.emp_display||cancelDlg.emp_full}</strong>: {fmt(cancelDlg.start_date)} – {fmt(cancelDlg.end_date)} ({cancelDlg.art==='gleitzeitabbau'?'Gleitzeitabbau, ':''}{cancelDlg.abbau_von?`${String(cancelDlg.abbau_von).slice(0,5)}–${String(cancelDlg.abbau_bis).slice(0,5)} Uhr`:`${cancelDlg.days_count}T`})
-              </p>
-              {cancelDlg.status==='approved'&&<div className="alert alert--warn" style={{marginBottom:12}}>⚠ Bereits genehmigter Urlaub</div>}
-              {cancelDlg.status==='pending'&&<div className="alert alert--warn" style={{marginBottom:12}}>⚠ Noch nicht genehmigt</div>}
-              <label className="vc-lbl" style={{display:'block',marginBottom:4}}>Stornierungsgrund</label>
-              <textarea className="vc-input vc-ta" value={cancelR} onChange={e=>setCancelR(e.target.value)} placeholder="Grund…" rows={2}/>
+  // Wer fehlt heute, wer in den nächsten 14 Tagen (nur genehmigte Anträge)
+  const heute = heuteIso(), bald = plusTage(14);
+  const genehmigt = all.filter(r => r.status === 'approved');
+  const fehltHeute = namen(genehmigt.filter(r => r.start_date <= heute && r.end_date >= heute));
+  const fehltBald = namen(genehmigt.filter(r => r.start_date > heute && r.start_date <= bald));
+  const kurz = liste => (liste.length ? liste.slice(0, 3).join(', ') + (liste.length > 3 ? ` und ${liste.length - 3} weitere` : '') : 'niemand');
+
+  return (
+    <div style={{ display: 'grid', gap: 16 }}>
+      <Seitenkopf titel="Urlaubskalender" text="Wer fehlt wann, und welche Anträge warten auf eine Entscheidung." />
+      {error && <Meldung msg={{ ok: false, text: error }} />}
+      {success && <Meldung msg={{ ok: true, text: success }} />}
+      {loading ? <Laedt text="Lade…" /> : (<>
+        <Panel>
+          <div className="ui-kz-leiste">
+            <div className="ui-kz ui-kz--gross"><span>Offene Anträge</span><b className={pending.length ? 'is-warn' : undefined}>{pending.length}</b>
+              <span>{pending.length ? 'warten auf Entscheidung' : 'nichts zu entscheiden'}</span></div>
+            <div className="ui-kz ui-kz--gross"><span>Heute abwesend</span><b>{fehltHeute.length}</b><span>{kurz(fehltHeute)}</span></div>
+            <div className="ui-kz ui-kz--gross"><span>Urlaub beginnt in 14 Tagen</span><b>{fehltBald.length}</b><span>{kurz(fehltBald)}</span></div>
+          </div>
+        </Panel>
+
+        {pending.length > 0 && (
+          <Panel title={`Zu entscheiden · ${pending.length}`}>
+            <div style={{ overflowX: 'auto' }}>
+              <table className="ui-table" style={{ minWidth: 720 }}>
+                <tbody>
+                  {pending.map(req => (
+                    <tr key={req.id}>
+                      <td><b>{req.emp_display || req.emp_full || '–'}</b>{req.emp_department && <div className="ui-table-sub">{req.emp_department}</div>}</td>
+                      <td style={{ whiteSpace: 'nowrap' }}>{fmt(req.start_date)} – {fmt(req.end_date)}
+                        <div className="ui-table-sub">{req.art === 'gleitzeitabbau' ? 'Gleitzeitabbau · ' : ''}{dauer(req) || `${req.days_count} Arbeitstag${req.days_count !== 1 ? 'e' : ''}`}</div></td>
+                      <td style={{ color: 'var(--text2)' }}>{req.reason || '—'}</td>
+                      <td className="r">
+                        <span className="ui-aktionen" style={{ justifyContent: 'flex-end', gap: 6, flexWrap: 'nowrap' }}>
+                          <button type="button" className="btn btn-primary btn-sm" disabled={!!actId} onClick={() => doAction(req.id, 'approve')}>{actId === req.id ? '…' : 'Genehmigen'}</button>
+                          <button type="button" className="btn btn-secondary btn-sm" disabled={!!actId} onClick={() => doAction(req.id, 'reject')}>Ablehnen</button>
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-            <div className="vc-dlg-footer">
-              <button className="btn btn-ghost" onClick={()=>setCancelDlg(null)}>Abbrechen</button>
-              {cancelDlg.status==='pending'&&<button className="btn btn-approve" onClick={async()=>{await doAction(cancelDlg.id,'approve');setCancelDlg(null);}} disabled={!!actId}>{actId===cancelDlg.id?'…':'✓ Genehmigen'}</button>}
-              <button className="btn btn-danger" onClick={doCancel} disabled={!!actId}>{actId===cancelDlg.id?'Storniere…':'Stornieren'}</button>
+            <div className="ui-aktionen" style={{ padding: '10px 14px', borderTop: '1px solid var(--border)' }}>
+              <input className="form-input" aria-label="Anmerkung zur Entscheidung" placeholder="Anmerkung zur Entscheidung (optional, gilt für den nächsten Klick)" value={note} onChange={e => setNote(e.target.value)} style={{ flex: '1 1 260px', width: 'auto' }} />
+            </div>
+          </Panel>
+        )}
+
+        <Panel>
+          <Tabs label="Ansicht" value={view} onChange={setView}
+            items={[{ id: 'timeline', label: 'Zeitleiste' }, { id: 'list', label: 'Alle Anträge' }]} />
+        </Panel>
+        {view === 'timeline'
+          ? <TlView tl={tl} tlY={tlY} tlM={tlM} VM={VM} onPrev={tlPrev} onNext={tlNext} onToday={() => { setTlY(now.getFullYear()); setTlM(now.getMonth()); }} onCancel={r => { setCancelDlg(r); setCancelR(''); }} />
+          : <ListView all={all} actId={actId} note={note} setNote={setNote} onApprove={id => doAction(id, 'approve')} onReject={id => doAction(id, 'reject')} onCancel={r => { setCancelDlg(r); setCancelR(''); }} />}
+      </>)}
+      {cancelDlg && (
+        <Dialog titel={cancelDlg.status === 'pending' ? 'Urlaubsantrag' : 'Urlaub stornieren'} onClose={() => setCancelDlg(null)} breite={480}>
+          <div className="ui-form">
+            <p style={{ margin: 0, fontSize: 15, color: 'var(--text1)' }}>
+              <strong>{cancelDlg.emp_display || cancelDlg.emp_full}</strong>: {fmt(cancelDlg.start_date)} – {fmt(cancelDlg.end_date)} ({cancelDlg.art === 'gleitzeitabbau' ? 'Gleitzeitabbau, ' : ''}{dauer(cancelDlg) || `${cancelDlg.days_count} ${cancelDlg.days_count === 1 ? 'Tag' : 'Tage'}`})
+            </p>
+            {cancelDlg.status === 'approved' && <div><Tag tone="warn">Bereits genehmigter Urlaub</Tag></div>}
+            {cancelDlg.status === 'pending' && <div><Tag tone="warn">Noch nicht genehmigt</Tag></div>}
+            <label style={{ display: 'grid', gap: 4 }}>
+              <span className="form-label" style={{ margin: 0 }}>Stornierungsgrund</span>
+              <textarea className="form-textarea" value={cancelR} onChange={e => setCancelR(e.target.value)} placeholder="Grund…" rows={2} />
+            </label>
+            <div className="ui-aktionen">
+              {cancelDlg.status === 'pending' && (
+                <button type="button" className="btn btn-primary" disabled={!!actId} onClick={async () => { await doAction(cancelDlg.id, 'approve'); setCancelDlg(null); }}>
+                  {actId === cancelDlg.id ? '…' : 'Genehmigen'}
+                </button>
+              )}
+              <button type="button" className="btn btn-danger" onClick={doCancel} disabled={!!actId}>{actId === cancelDlg.id ? 'Storniere…' : 'Stornieren'}</button>
+              <button type="button" className="btn btn-secondary" style={{ marginLeft: 'auto' }} onClick={() => setCancelDlg(null)}>Abbrechen</button>
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
-      <Styles/>
     </div>
   );
 }
 
-function TlView({tl,tlY,tlM,VM,onPrev,onNext,onToday,onCancel}){
-  if(!tl)return<div className="vc-empty">Keine Timeline-Daten</div>;
-  const {employees,requests}=tl;
-  const months=[];
-  for(let i=0;i<VM;i++){const m=(tlM+i)%12,y=tlY+Math.floor((tlM+i)/12),days=new Date(y,m+1,0).getDate();months.push({y,m,days,label:`${MONTHS[m]} ${y}`});}
-  const total=months.reduce((s,m)=>s+m.days,0);
-  const ws=new Date(months[0].y,months[0].m,1);
-  const we=new Date(months[months.length-1].y,months[months.length-1].m,months[months.length-1].days);
-  const geo=(s,e)=>{
-    const cs=new Date(s+'T00:00')<ws?ws:new Date(s+'T00:00');
-    const ce=new Date(e+'T00:00')>we?we:new Date(e+'T00:00');
-    const sd=Math.round((cs-ws)/86400000),ed=Math.round((ce-ws)/86400000)+1;
-    return{left:`${(sd/total)*100}%`,width:`${Math.max((ed-sd)/total*100,0.3)}%`};
+const BALKEN = {
+  pending:  { background: 'var(--warn-bg)', border: '1.5px solid #d68c00', color: 'var(--warn-fg)' },
+  approved: { background: 'var(--ok-bg)', border: '1.5px solid var(--ok-fg)', color: 'var(--ok-fg)' },
+};
+
+function TlView({ tl, tlY, tlM, VM, onPrev, onNext, onToday, onCancel }) {
+  if (!tl) return <Panel>{leer('Keine Daten für die Zeitleiste.')}</Panel>;
+  const { employees, requests } = tl;
+  const months = [];
+  for (let i = 0; i < VM; i++) { const m = (tlM + i) % 12, y = tlY + Math.floor((tlM + i) / 12), days = new Date(y, m + 1, 0).getDate(); months.push({ y, m, days, label: `${MONTHS[m]} ${y}` }); }
+  const total = months.reduce((s, m) => s + m.days, 0);
+  const ws = new Date(months[0].y, months[0].m, 1);
+  const we = new Date(months[months.length - 1].y, months[months.length - 1].m, months[months.length - 1].days);
+  const geo = (s, e) => {
+    const cs = new Date(s + 'T00:00') < ws ? ws : new Date(s + 'T00:00');
+    const ce = new Date(e + 'T00:00') > we ? we : new Date(e + 'T00:00');
+    const sd = Math.round((cs - ws) / 86400000), ed = Math.round((ce - ws) / 86400000) + 1;
+    return { left: `${(sd / total) * 100}%`, width: `${Math.max((ed - sd) / total * 100, 0.3)}%` };
   };
-  const now=new Date();
-  const todayOff=(now>=ws&&now<=we)?`${(Math.round((now-ws)/86400000)/total)*100}%`:null;
-  const byEmp={};requests.forEach(r=>{if(!byEmp[r.emp_id])byEmp[r.emp_id]=[];byEmp[r.emp_id].push(r);});
-  const sorted=[...employees].sort((a,b)=>(a.department||'').localeCompare(b.department||'')||(a.name||'').localeCompare(b.name||''));
-  const LW=140;
-  return(
-    <div>
-      <div className="tl-nav">
-        <button className="btn btn-ghost" onClick={onPrev}>← Zurück</button>
-        <button className="btn btn-ghost" onClick={onToday}>Heute</button>
-        <span className="tl-nav-lbl">{MONTHS[tlM]} {tlY} – {months[months.length-1].label}</span>
-        <button className="btn btn-ghost" onClick={onNext}>Weiter →</button>
-      </div>
-      {employees.length===0?<div className="vc-empty">Keine Urlaube im Zeitraum</div>:(
-        <div className="card tl-wrap">
-          <div className="tl-scroll">
-            <div className="tl-mhdr" style={{paddingLeft:LW}}>
-              {months.map((m,i)=><div key={i} className="tl-mhdr-cell" style={{width:`${(m.days/total)*100}%`}}>{m.label}</div>)}
+  const now = new Date();
+  const todayOff = (now >= ws && now <= we) ? `${(Math.round((now - ws) / 86400000) / total) * 100}%` : null;
+  const byEmp = {}; requests.forEach(r => { if (!byEmp[r.emp_id]) byEmp[r.emp_id] = []; byEmp[r.emp_id].push(r); });
+  const sorted = [...employees].sort((a, b) => (a.department || '').localeCompare(b.department || '') || (a.name || '').localeCompare(b.name || ''));
+  const LW = 170;
+  // Wochenenden einmal berechnen, sie sind in jeder Zeile gleich
+  const wochenenden = [];
+  const monatsanfang = [];
+  let tagNr = 0;
+  months.forEach((m, i) => { if (i) monatsanfang.push(months.slice(0, i).reduce((x, mm) => x + mm.days, 0)); });
+  months.forEach(m => { for (let d = 1; d <= m.days; d++, tagNr++) { const wt = new Date(m.y, m.m, d).getDay(); if (wt === 0 || wt === 6) wochenenden.push(tagNr); } });
+
+  return (
+    <Panel title={`${MONTHS[tlM]} ${tlY} – ${months[months.length - 1].label}`}
+      actions={<>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={onPrev}>← Zurück</button>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={onToday}>Heute</button>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={onNext}>Weiter →</button>
+      </>}>
+      {employees.length === 0 ? leer('Keine Urlaube im Zeitraum.') : (
+        <div style={{ overflowX: 'auto' }}>
+          <div style={{ minWidth: 760 }}>
+            <div style={{ display: 'flex', paddingLeft: LW, borderBottom: '1px solid var(--border)' }}>
+              {months.map((m, i) => (
+                <div key={i} style={{ width: `${(m.days / total) * 100}%`, padding: '8px', textAlign: 'center', borderLeft: '1px solid var(--border)', fontFamily: 'var(--font-head)', fontSize: 16, fontWeight: 600, color: 'var(--text2)' }}>{m.label}</div>
+              ))}
             </div>
-            {sorted.map(emp=>{
-              const vs=byEmp[emp.id]||[];
-              return(
-                <div key={emp.id} className="tl-row">
-                  <div className="tl-name" style={{width:LW,flexShrink:0}}><span className="tl-emp-name" title={emp.name}>{emp.name}</span></div>
-                  <div style={{position:'relative',flex:1,height:'100%'}}>
-                    {months.map((m,mi)=>{
-                      const db=months.slice(0,mi).reduce((s,mm)=>s+mm.days,0);
-                      return Array.from({length:m.days},(_,d)=>{
-                        const date=new Date(m.y,m.m,d+1);
-                        const isWe=date.getDay()===0||date.getDay()===6;
-                        if(!isWe)return null;
-                        return<div key={`${mi}-${d}`} style={{position:'absolute',left:`${((db+d)/total)*100}%`,width:`${(1/total)*100}%`,top:0,bottom:0,background:'rgba(255,255,255,0.02)'}}/>;
-                      });
-                    })}
-                    {todayOff&&<div style={{position:'absolute',left:todayOff,top:0,bottom:0,width:1,background:'var(--r)',opacity:.8,zIndex:5}}/>}
-                    {vs.filter(v=>v.status==='pending'||v.status==='approved').map(v=>{
-                      const g=geo(v.start_date,v.end_date);
-                      const s=STATUS[v.status]||STATUS.pending;
-                      return<div key={v.id} title={`${v.art==='gleitzeitabbau'?'Gleitzeitabbau · ':''}${fmtS(v.start_date)}–${fmtS(v.end_date)} · ${v.abbau_von?`${String(v.abbau_von).slice(0,5)}–${String(v.abbau_bis).slice(0,5)} Uhr`:`${v.days_count}T`} · ${s.label}${v.reason?` · ${v.reason}`:''} · Klicken für Details`}
-                        onClick={()=>onCancel({...v, emp_display:v.emp_name})}
-                        style={{position:'absolute',left:g.left,width:g.width,top:'8%',height:'84%',background:s.color+'33',border:`1.5px solid ${s.color}`,borderRadius:4,display:'flex',alignItems:'center',paddingLeft:4,overflow:'hidden',cursor:'pointer',zIndex:3}}>
-                        <span style={{fontSize:9,fontWeight:700,color:s.color,whiteSpace:'nowrap'}}>{v.art==='gleitzeitabbau'?'GZ ':''}{v.abbau_von?'½':`${v.days_count}T`}</span>
-                      </div>;
-                    })}
+            {sorted.map((emp, zeile) => {
+              const vs = byEmp[emp.id] || [];
+              const neueAbteilung = zeile === 0 || (sorted[zeile - 1].department || '') !== (emp.department || '');
+              return (
+                <div key={emp.id}>
+                  {neueAbteilung && (
+                    <div style={{ padding: '5px 12px', background: 'var(--bg2)', borderTop: zeile ? '1px solid var(--border)' : 0, borderBottom: '1px solid var(--border)', fontFamily: 'var(--font-head)', fontSize: 15, fontWeight: 600, color: 'var(--text2)' }}>
+                      {emp.department || 'Ohne Abteilung'}
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', alignItems: 'stretch', height: 42, borderTop: neueAbteilung ? 0 : '1px solid var(--border)' }}>
+                    <div title={emp.name} style={{ width: LW, flex: 'none', display: 'flex', alignItems: 'center', padding: '0 12px', borderRight: '1px solid var(--border)', fontSize: 15, color: 'var(--text1)' }}>
+                      <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{emp.name}</span>
+                    </div>
+                    <div style={{ position: 'relative', flex: 1 }}>
+                      {wochenenden.map(t => <div key={t} aria-hidden="true" style={{ position: 'absolute', left: `${(t / total) * 100}%`, width: `${(1 / total) * 100}%`, top: 0, bottom: 0, background: 'var(--bg2)' }} />)}
+                      {monatsanfang.map(t => <div key={t} aria-hidden="true" style={{ position: 'absolute', left: `${(t / total) * 100}%`, top: 0, bottom: 0, width: 1, background: 'var(--border)' }} />)}
+                      {todayOff && <div aria-hidden="true" style={{ position: 'absolute', left: todayOff, top: 0, bottom: 0, width: 2, background: 'var(--r)', zIndex: 5 }} />}
+                      {vs.filter(v => v.status === 'pending' || v.status === 'approved').map(v => {
+                        const g = geo(v.start_date, v.end_date);
+                        const st = STATUS[v.status] || STATUS.pending;
+                        const info = `${v.art === 'gleitzeitabbau' ? 'Gleitzeitabbau · ' : ''}${fmtS(v.start_date)}–${fmtS(v.end_date)} · ${dauer(v) || `${v.days_count}T`} · ${st.label}${v.reason ? ` · ${v.reason}` : ''}`;
+                        const breit = parseFloat(g.width) >= 7.5;
+                        return (
+                          <button key={v.id} type="button" title={`${info} · Klicken für Details`} aria-label={`${emp.name}: ${info}`}
+                            onClick={() => onCancel({ ...v, emp_display: v.emp_name })}
+                            style={{ position: 'absolute', left: g.left, width: g.width, minWidth: 8, top: '12%', height: '76%', ...(BALKEN[v.status] || BALKEN.pending), borderRadius: 4, display: 'flex', alignItems: 'center', padding: '0 0 0 5px', overflow: 'hidden', cursor: 'pointer', zIndex: 3, font: 'inherit', fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap' }}>
+                            {v.art === 'gleitzeitabbau' ? 'GZ ' : ''}{breit ? `${tagMonat(v.start_date)}–${tagMonat(v.end_date)}` : v.abbau_von ? '½' : `${v.days_count}T`}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
               );
@@ -169,152 +246,69 @@ function TlView({tl,tlY,tlM,VM,onPrev,onNext,onToday,onCancel}){
           </div>
         </div>
       )}
-      <div className="tl-legend">
-        {Object.entries(STATUS).map(([k,s])=>(
-          <div key={k} className="tl-legend-item">
-            <div style={{width:12,height:12,borderRadius:3,background:s.color+'33',border:`1.5px solid ${s.color}`,flexShrink:0}}/>
-            <span>{s.label}</span>
-          </div>
+      <div className="ui-aktionen" style={{ padding: '10px 14px', borderTop: '1px solid var(--border)', fontSize: 13, color: 'var(--text2)', gap: 16 }}>
+        {['pending', 'approved'].map(k => (
+          <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <span aria-hidden="true" style={{ width: 14, height: 14, borderRadius: 3, ...BALKEN[k] }} />{STATUS[k].label}
+          </span>
         ))}
-        <div className="tl-legend-item"><div style={{width:2,height:14,background:'var(--r)',borderRadius:1,flexShrink:0}}/><span>Heute</span></div>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><span aria-hidden="true" style={{ width: 2, height: 14, background: 'var(--r)' }} />Heute</span>
+        <span>T = Arbeitstage · GZ = Gleitzeitabbau · ½ = stundenweise · Balken anklicken für Details</span>
       </div>
-    </div>
+    </Panel>
   );
 }
 
-function ListView({all,actId,note,setNote,onApprove,onReject,onCancel}){
-  const [filter,setFilter]=useState('all');
-  const [expand,setExpand]=useState(null);
-  const filtered=filter==='all'?all:all.filter(r=>r.status===filter);
-  return(
-    <div>
-      <div className="vc-filters">
-        {['all','pending','approved','rejected','cancelled'].map(f=>(
-          <button key={f} className={`vc-fb${filter===f?' vc-fb--on':''}`} onClick={()=>setFilter(f)}>
-            {f==='all'?'Alle':STATUS[f]?.label}
-            <span className="vc-fc">{f==='all'?all.length:all.filter(r=>r.status===f).length}</span>
-          </button>
-        ))}
+function ListView({ all, actId, note, setNote, onApprove, onReject, onCancel }) {
+  const [filter, setFilter] = useState('all');
+  const [expand, setExpand] = useState(null);
+  const filtered = filter === 'all' ? all : all.filter(r => r.status === filter);
+  return (
+    <Panel>
+      <div className="ui-panel-head">
+        <Chips label="Status" value={filter} onChange={setFilter}
+          items={['all', 'pending', 'approved', 'rejected', 'cancelled'].map(f => ({ id: f, label: f === 'all' ? 'Alle' : STATUS[f].label, count: f === 'all' ? all.length : all.filter(r => r.status === f).length }))} />
       </div>
-      {filtered.length===0?<div className="vc-empty">Keine Einträge</div>:(
-        <div className="vc-list">
-          {filtered.map(req=>{
-            const on=expand===req.id;
-            const eName=req.emp_display||req.emp_full||'–';
-            return(
-              <div key={req.id} className="card vc-item">
-                <div className="vc-item-top" onClick={()=>setExpand(on?null:req.id)}>
-                  <div className="vc-item-left">
-                    <div className="vc-emp-av">{eName.split(' ').slice(0,2).map(s=>s[0]).join('')}</div>
-                    <div className="vc-item-info"><span className="vc-emp-name">{eName}</span>{req.emp_department&&<span className="vc-emp-dept">{req.emp_department}</span>}</div>
-                  </div>
-                  <div className="vc-item-center"><span className="vc-dates">{fmt(req.start_date)} – {fmt(req.end_date)}</span><span className="vc-days">{req.art==='gleitzeitabbau'&&<strong>Gleitzeitabbau · </strong>}{req.abbau_von?`${String(req.abbau_von).slice(0,5)}–${String(req.abbau_bis).slice(0,5)} Uhr`:`${req.days_count} Arbeitstag${req.days_count!==1?'e':''}`}</span></div>
-                  <div className="vc-item-right"><Badge status={req.status}/><span className="vc-chev">{on?'▲':'▼'}</span></div>
-                </div>
-                {on&&(
-                  <div className="vc-item-detail">
-                    {req.reason&&<p className="vc-detail-note"><strong>Anmerkung:</strong> {req.reason}</p>}
-                    {req.status==='approved'&&req.approver_display&&<p className="vc-detail-note vc-note-g">✓ Genehmigt von {req.approver_display}</p>}
-                    {req.status==='cancelled'&&<p className="vc-detail-note vc-note-grey">Storniert{req.cancel_reason?`: ${req.cancel_reason}`:''}{ req.canceller_display?` (von ${req.canceller_display})`:''}</p>}
-                    {req.status==='pending'&&(
-                      <div className="vc-actions">
-                        <input className="vc-input vc-note-input" placeholder="Anmerkung (optional)" value={note} onChange={e=>setNote(e.target.value)}/>
-                        <button className="btn btn-approve" onClick={()=>onApprove(req.id)} disabled={!!actId}>{actId===req.id?'…':'✓ Genehmigen'}</button>
-                        <button className="btn btn-reject"  onClick={()=>onReject(req.id)}  disabled={!!actId}>✗ Ablehnen</button>
-                      </div>
-                    )}
-                    {['pending','approved'].includes(req.status)&&(
-                      <div style={{marginTop:8}}><button className="btn btn-danger-outline btn--sm" onClick={()=>onCancel(req)}>Stornieren</button></div>
-                    )}
+      {filtered.length === 0 ? leer('Keine Einträge.') : filtered.map((req, i) => {
+        const on = expand === req.id;
+        const eName = req.emp_display || req.emp_full || '–';
+        return (
+          <div key={req.id} style={{ borderTop: i ? '1px solid var(--border)' : 0 }}>
+            <button type="button" aria-expanded={on} onClick={() => setExpand(on ? null : req.id)}
+              style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 16px', width: '100%', padding: '12px 14px', background: on ? 'var(--bg2)' : 'transparent', border: 0, font: 'inherit', textAlign: 'left', cursor: 'pointer', color: 'var(--text1)' }}>
+              <span style={{ flex: '1 1 180px', minWidth: 0 }}>
+                <b style={{ fontSize: 15 }}>{eName}</b>
+                {req.emp_department && <span className="ui-table-sub" style={{ display: 'block' }}>{req.emp_department}</span>}
+              </span>
+              <span style={{ flex: '2 1 240px', minWidth: 0 }}>
+                <span style={{ fontSize: 15 }}>{fmt(req.start_date)} – {fmt(req.end_date)}</span>
+                <span className="ui-table-sub" style={{ display: 'block' }}>
+                  {req.art === 'gleitzeitabbau' && <strong>Gleitzeitabbau · </strong>}{dauer(req) || `${req.days_count} Arbeitstag${req.days_count !== 1 ? 'e' : ''}`}
+                </span>
+              </span>
+              <Marke status={req.status} />
+              <span aria-hidden="true" style={{ fontSize: 11, color: 'var(--text2)' }}>{on ? '▲' : '▼'}</span>
+            </button>
+            {on && (
+              <div className="ui-form" style={{ padding: '4px 14px 14px', background: 'var(--bg2)', gap: 10 }}>
+                {req.reason && <p style={{ margin: 0, fontSize: 15 }}><strong>Anmerkung:</strong> {req.reason}</p>}
+                {req.status === 'approved' && req.approver_display && <p className="ui-hint">Genehmigt von {req.approver_display}</p>}
+                {req.status === 'cancelled' && <p className="ui-hint">Storniert{req.cancel_reason ? `: ${req.cancel_reason}` : ''}{req.canceller_display ? ` (von ${req.canceller_display})` : ''}</p>}
+                {req.status === 'pending' && (
+                  <div className="ui-aktionen">
+                    <input className="form-input" aria-label="Anmerkung" placeholder="Anmerkung (optional)" value={note} onChange={e => setNote(e.target.value)} style={{ flex: '1 1 200px', width: 'auto' }} />
+                    <button type="button" className="btn btn-primary" onClick={() => onApprove(req.id)} disabled={!!actId}>{actId === req.id ? '…' : 'Genehmigen'}</button>
+                    <button type="button" className="btn btn-secondary" onClick={() => onReject(req.id)} disabled={!!actId}>Ablehnen</button>
                   </div>
                 )}
+                {['pending', 'approved'].includes(req.status) && (
+                  <div><button type="button" className="btn btn-danger btn-sm" onClick={() => onCancel(req)}>Stornieren</button></div>
+                )}
               </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
+            )}
+          </div>
+        );
+      })}
+    </Panel>
   );
 }
-
-function Styles(){return<style>{`
-  .vc-root{padding:18px;}
-  .vc-hdr{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:18px;}
-  .vc-title{font-size:20px;font-weight:700;color:var(--text1);margin:0 0 4px;}
-  .vc-sub{font-size:13px;color:var(--text3);margin:0;}
-  .vc-badge-p{color:var(--amber);font-weight:600;}
-  .vc-loading{display:flex;gap:10px;align-items:center;color:var(--text2);padding:30px 0;}
-  .vc-empty{color:var(--text3);font-size:13px;padding:30px 0;}
-  .vc-tabs{display:flex;background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:2px;gap:2px;}
-  .vc-tab{padding:5px 14px;border-radius:6px;border:none;background:transparent;color:var(--text2);font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;transition:all .15s;}
-  .vc-tab--on{background:var(--bg1);color:var(--text1);box-shadow:0 1px 3px rgba(0,0,0,.2);}
-  .alert{padding:10px 14px;border-radius:7px;font-size:13px;margin-bottom:14px;}
-  .alert--error{background:#3a1515;border:1px solid var(--red2);color:var(--red2);}
-  .alert--success{background:#0e2e1e;border:1px solid var(--green);color:var(--green);}
-  .alert--warn{background:#2a1e08;border:1px solid var(--amber);color:var(--amber);}
-  .tl-nav{display:flex;align-items:center;gap:8px;margin-bottom:12px;}
-  .tl-nav-lbl{flex:1;text-align:center;font-size:13px;font-weight:600;color:var(--text1);}
-  .card{background:var(--bg1);border:1px solid var(--border);border-radius:9px;}
-  .tl-wrap{overflow:hidden;}
-  .tl-scroll{overflow-x:auto;}
-  .tl-mhdr{display:flex;background:var(--bg2);border-bottom:1px solid var(--border);}
-  .tl-mhdr-cell{padding:6px 8px;font-size:11px;font-weight:700;color:var(--text2);text-align:center;border-right:1px solid var(--border);flex-shrink:0;}
-  .tl-row{display:flex;align-items:stretch;border-bottom:1px solid var(--border);height:38px;}
-  .tl-row:last-child{border-bottom:none;}
-  .tl-name{display:flex;align-items:center;padding:0 10px;border-right:1px solid var(--border);background:var(--bg1);}
-  .tl-emp-name{font-size:12px;font-weight:500;color:var(--text1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:120px;}
-  .tl-legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:12px;}
-  .tl-legend-item{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--text3);}
-  .vc-filters{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:14px;}
-  .vc-fb{display:flex;align-items:center;gap:5px;padding:5px 12px;border-radius:7px;border:1px solid var(--border);background:var(--bg2);color:var(--text2);font-size:12px;font-weight:500;cursor:pointer;font-family:inherit;transition:all .15s;}
-  .vc-fb:hover,.vc-fb--on{background:var(--bg3);color:var(--text1);}
-  .vc-fc{background:var(--bg3);color:var(--text3);font-size:10px;padding:1px 5px;border-radius:8px;}
-  .vc-list{display:flex;flex-direction:column;gap:8px;}
-  .vc-item{padding:0;}
-  .vc-item-top{display:flex;align-items:center;gap:12px;padding:12px 14px;cursor:pointer;border-radius:9px;transition:background .12s;}
-  .vc-item-top:hover{background:var(--bg2);}
-  .vc-item-left{display:flex;align-items:center;gap:9px;width:180px;flex-shrink:0;}
-  .vc-emp-av{width:28px;height:28px;border-radius:50%;background:var(--bg3);border:1px solid var(--border);color:var(--text2);font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;}
-  .vc-item-info{display:flex;flex-direction:column;gap:1px;min-width:0;}
-  .vc-emp-name{font-size:13px;font-weight:600;color:var(--text1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-  .vc-emp-dept{font-size:11px;color:var(--text3);}
-  .vc-item-center{flex:1;display:flex;flex-direction:column;gap:2px;}
-  .vc-dates{font-size:13px;color:var(--text1);font-weight:500;}
-  .vc-days{font-size:11px;color:var(--text3);}
-  .vc-item-right{display:flex;align-items:center;gap:10px;}
-  .vc-chev{font-size:9px;color:var(--text3);}
-  .vc-item-detail{padding:10px 14px 14px;border-top:1px solid var(--border);}
-  .vc-detail-note{font-size:12px;color:var(--text2);margin:0 0 8px;}
-  .vc-note-g{color:var(--green);}
-  .vc-note-grey{color:var(--text3);}
-  .vc-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
-  .vc-input{background:var(--bg2);border:1px solid var(--border);border-radius:7px;padding:6px 10px;color:var(--text1);font-size:12px;font-family:inherit;}
-  .vc-input:focus{outline:none;border-color:var(--r);}
-  .vc-ta{width:100%;resize:vertical;min-height:54px;box-sizing:border-box;}
-  .vc-note-input{flex:1;min-width:160px;}
-  .vc-lbl{font-size:11px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.05em;}
-  .vc-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:100;}
-  .vc-dialog{background:var(--bg1);border:1px solid var(--border);border-radius:12px;width:420px;max-width:92vw;box-shadow:0 20px 60px rgba(0,0,0,.5);}
-  .vc-dlg-hdr{display:flex;justify-content:space-between;align-items:center;padding:16px 18px;border-bottom:1px solid var(--border);}
-  .vc-dlg-title{font-size:15px;font-weight:700;color:var(--text1);margin:0;}
-  .vc-dlg-x{background:none;border:none;color:var(--text3);font-size:16px;cursor:pointer;padding:2px 6px;border-radius:5px;}
-  .vc-dlg-x:hover{color:var(--text1);background:var(--bg2);}
-  .vc-dlg-body{padding:18px;}
-  .vc-dlg-footer{display:flex;justify-content:flex-end;gap:8px;padding:14px 18px;border-top:1px solid var(--border);}
-  .btn{padding:6px 12px;border-radius:7px;font-size:12px;font-weight:600;cursor:pointer;border:none;font-family:inherit;transition:background .15s;}
-  .btn--sm{font-size:11px;padding:4px 9px;}
-  .btn-approve{background:#0d3d22;color:var(--green);border:1px solid #2ebd7a44;}
-  .btn-approve:hover:not(:disabled){background:#0f4d2a;}
-  .btn-approve:disabled,.btn-reject:disabled{opacity:.5;}
-  .btn-reject{background:#3a1515;color:var(--red2);border:1px solid #e0505044;}
-  .btn-reject:hover:not(:disabled){background:#4a1a1a;}
-  .btn-ghost{background:var(--bg2);color:var(--text2);border:1px solid var(--border);}
-  .btn-ghost:hover{background:var(--bg3);color:var(--text1);}
-  .btn-danger{background:#7a1515;color:#fff;border:1px solid var(--red2);}
-  .btn-danger:hover:not(:disabled){background:#9a1b1b;}
-  .btn-danger:disabled{opacity:.5;}
-  .btn-danger-outline{background:transparent;color:var(--red2);border:1px solid var(--red2);}
-  .btn-danger-outline:hover{background:#3a1515;}
-  .spinner{width:16px;height:16px;border:2px solid var(--bg3);border-top-color:var(--r);border-radius:50%;animation:spin .6s linear infinite;}
-  @keyframes spin{to{transform:rotate(360deg);}}
-`}</style>;}

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { Meldung, Feld } from '../content/bausteine';
 
 // Gleitzeitkonto (#490) — Abschnitt im Mitarbeiter-Dialog, speichert eigenständig.
 // Nur GF (hr.mitarbeiter): Arbeitszeitvereinbarung zählt zu den Personalstammdaten.
@@ -26,30 +27,15 @@ function parseStunden(text) {
   return Number.isFinite(dez) ? Math.round(dez * 60) : null;
 }
 
-const S = {
-  titel: {
-    fontSize: '11px', fontWeight: 600, color: 'var(--text3)',
-    textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '10px',
-  },
-  label: { display: 'block', fontSize: '12px', color: 'var(--text2)', marginBottom: '5px' },
-  input: {
-    background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: '6px',
-    padding: '8px 10px', color: 'var(--text1)', fontSize: '13px', boxSizing: 'border-box',
-  },
-  kachel: { background: 'var(--bg2)', borderRadius: '6px', padding: '8px 10px' },
-  hinweis: { fontSize: '11px', color: 'var(--text3)', marginTop: '6px' },
-  fehler: {
-    background: 'var(--bg2)', border: '1px solid var(--red2)', borderRadius: '6px',
-    padding: '8px 10px', margin: '8px 0', fontSize: '12px', color: 'var(--red2)',
-  },
-  knopf: (primaer, aus) => ({
-    background: primaer ? 'var(--r)' : 'var(--bg2)', border: '1px solid ' + (primaer ? 'var(--r)' : 'var(--border)'),
-    borderRadius: '6px', padding: '7px 12px', color: primaer ? '#fff' : 'var(--text2)',
-    fontSize: '12px', fontWeight: 600, cursor: aus ? 'not-allowed' : 'pointer', opacity: aus ? 0.6 : 1,
-  }),
-};
+const Zeile = ({ children, knopf }) => (
+  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, fontSize: 15, color: 'var(--text1)', padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
+    <span style={{ minWidth: 0 }}>{children}</span>{knopf}
+  </div>
+);
+const Titel = ({ text = 'Gleitzeitkonto' }) => <h3 className="ui-panel-title" style={{ fontSize: 17 }}>{text}</h3>;
 
-export default function GleitzeitEinstellungen({ employeeId }) {
+// teil: 'konto' (Stand, Arbeitszeit, Konto), 'freistellung' oder leer für alles untereinander.
+export default function GleitzeitEinstellungen({ employeeId, teil }) {
   const [daten, setDaten] = useState(null);
   const [fehler, setFehler] = useState('');
   const [busy, setBusy] = useState(false);
@@ -95,8 +81,12 @@ export default function GleitzeitEinstellungen({ employeeId }) {
   useEffect(() => { anfrage(); }, [anfrage]);
 
   if (!daten) {
-    return <div style={{ marginBottom: '20px' }}><div style={S.titel}>Gleitzeitkonto</div>
-      {fehler ? <div style={S.fehler}>{fehler}</div> : <div style={S.hinweis}>Lädt…</div>}</div>;
+    return (
+      <section style={{ display: 'grid', gap: 10 }}>
+        <Titel />
+        {fehler ? <Meldung msg={{ ok: false, text: fehler }} /> : <p className="ui-hint">Lädt…</p>}
+      </section>
+    );
   }
 
   const minijob = Boolean(daten.einstellungen.minijob);
@@ -125,164 +115,129 @@ export default function GleitzeitEinstellungen({ employeeId }) {
     anfrage(`/arbeitszeit/${ab}`, { method: 'DELETE' });
   };
 
+  const zeigKonto = teil !== 'freistellung';
+  const zeigFrei = teil !== 'konto';
+
   return (
-    <div style={{ marginBottom: '20px' }}>
-      <div style={S.titel}>Gleitzeitkonto</div>
+    <section className="ui-form" style={{ gap: 12 }}>
+      {!teil && <Titel />}
+      {zeigKonto && (<>
 
       {!portal && (
-        <div style={{ ...S.hinweis, marginTop: 0, marginBottom: '10px' }}>
+        <p className="ui-hint">
           Zeiterfassung läuft noch über Rentman — das Konto lässt sich erst aktivieren,
           wenn der Mitarbeiter im Portal erfasst.
-        </div>
+        </p>
       )}
 
       {/* Stand */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '12px' }}>
-        <div style={S.kachel}>
-          <div style={{ fontSize: '11px', color: 'var(--text3)' }}>Kontostand</div>
-          <div style={{
-            fontSize: '20px', fontWeight: 700,
-            color: !daten.wirksam ? 'var(--text3)' : daten.stand.minuten < 0 ? 'var(--red2)' : 'var(--green)',
-          }}>{daten.wirksam || daten.stand.minuten ? formatMinuten(daten.stand.minuten) : '—'} h</div>
-        </div>
-        <div style={S.kachel}>
-          <div style={{ fontSize: '11px', color: 'var(--text3)' }}>Gebucht bis</div>
-          <div style={{ fontSize: '13px', color: 'var(--text2)', marginTop: '4px' }}>
-            {daten.wirksam ? fmtDatum(daten.stand.gebuchtBis) : 'Konto nicht aktiv'}
-          </div>
+      <div className="ui-panel">
+        <div className="ui-kz-leiste" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
+          <div className="ui-kz"><span>Kontostand</span>
+            <b style={{ color: !daten.wirksam ? 'var(--text3)' : daten.stand.minuten < 0 ? 'var(--err-fg)' : 'var(--ok-fg)' }}>
+              {daten.wirksam || daten.stand.minuten ? formatMinuten(daten.stand.minuten) : '—'} h
+            </b></div>
+          <div className="ui-kz"><span>Gebucht bis</span>
+            <b style={{ fontSize: 18, lineHeight: '30px' }}>{daten.wirksam ? fmtDatum(daten.stand.gebuchtBis) : 'Konto nicht aktiv'}</b></div>
         </div>
       </div>
 
       {/* Wochenarbeitszeit */}
-      <label style={S.label}>Vereinbarte Arbeitszeit</label>
-      {daten.arbeitszeit.length > 0 ? (
-        <div style={{ marginBottom: '8px' }}>
-          {daten.arbeitszeit.map((a, i) => (
-            <div key={a.gueltigAb} style={{
-              display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px',
-              fontSize: '12px', color: i === 0 ? 'var(--text1)' : 'var(--text3)', padding: '4px 0',
-            }}>
-              <span>ab {fmtDatum(a.gueltigAb)}: <strong>{fmtStunden(a.wochenstunden)} h</strong> · {a.arbeitstage.map((t) => TAG_KURZ[t]).join(', ')}</span>
-              <button type="button" disabled={busy} onClick={() => arbeitszeitLoeschen(a.gueltigAb)}
-                style={{ ...S.knopf(false, busy), padding: '3px 8px', fontWeight: 400 }}>Löschen</button>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div style={{ ...S.hinweis, marginTop: 0, marginBottom: '8px' }}>Noch keine Arbeitszeit hinterlegt.</div>
-      )}
+      <div>
+        <span className="form-label">Vereinbarte Arbeitszeit</span>
+        {daten.arbeitszeit.length > 0 ? daten.arbeitszeit.map((a, i) => (
+          <Zeile key={a.gueltigAb} knopf={<button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => arbeitszeitLoeschen(a.gueltigAb)}>Löschen</button>}>
+            <span style={{ color: i === 0 ? 'var(--text1)' : 'var(--text2)' }}>
+              ab {fmtDatum(a.gueltigAb)}: <strong>{fmtStunden(a.wochenstunden)} h</strong> · {a.arbeitstage.map((t) => TAG_KURZ[t]).join(', ')}
+            </span>
+          </Zeile>
+        )) : <p className="ui-hint">Noch keine Arbeitszeit hinterlegt.</p>}
+      </div>
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'flex-end', marginBottom: '6px' }}>
-        <div>
-          <label style={S.label}>Gültig ab</label>
-          <input type="date" value={abDatum} onChange={(e) => setAbDatum(e.target.value)} style={{ ...S.input, width: '150px' }} />
-        </div>
-        <div>
-          <label style={S.label}>Stunden / Woche</label>
-          <input inputMode="decimal" value={stdText} onChange={(e) => setStdText(e.target.value)} style={{ ...S.input, width: '90px' }} />
+      <div className="ui-aktionen" style={{ alignItems: 'flex-end' }}>
+        <Feld label="Gültig ab" breite={170}>
+          <input className="form-input" type="date" value={abDatum} onChange={(e) => setAbDatum(e.target.value)} />
+        </Feld>
+        <Feld label="Stunden / Woche" breite={140}>
+          <input className="form-input" inputMode="decimal" value={stdText} onChange={(e) => setStdText(e.target.value)} />
+        </Feld>
+        <div className="ui-chips" role="group" aria-label="Arbeitstage" style={{ paddingBottom: 3 }}>
+          {WOCHENTAGE.map(([n, kurz]) => {
+            const an = tage.includes(n);
+            return (
+              <button key={n} type="button" className="ui-chip" aria-pressed={an} style={{ padding: '6px 10px' }}
+                onClick={() => setTage(an ? tage.filter((t) => t !== n) : [...tage, n])}>{kurz}</button>
+            );
+          })}
         </div>
       </div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '6px' }}>
-        {WOCHENTAGE.map(([n, kurz]) => {
-          const an = tage.includes(n);
-          return (
-            <button key={n} type="button" onClick={() => setTage(an ? tage.filter((t) => t !== n) : [...tage, n])}
-              style={{
-                background: an ? 'var(--r)' : 'var(--bg2)', border: '1px solid ' + (an ? 'var(--r)' : 'var(--border)'),
-                borderRadius: '6px', padding: '5px 9px', color: an ? '#fff' : 'var(--text2)', fontSize: '12px', cursor: 'pointer',
-              }}>{kurz}</button>
-          );
-        })}
-      </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '14px' }}>
-        <span style={{ ...S.hinweis, marginTop: 0 }}>
+      <div className="ui-aktionen" style={{ justifyContent: 'space-between' }}>
+        <span className="ui-hint">
           {sollTag !== null ? `Soll ${formatMinuten(sollTag).replace('+', '')} h pro Arbeitstag, Feiertage frei` : 'Stunden und Arbeitstage angeben'}
         </span>
-        <button type="button" disabled={busy || sollTag === null} onClick={arbeitszeitSpeichern}
-          style={S.knopf(false, busy || sollTag === null)}>Arbeitszeit speichern</button>
-      </div>
-
-      {/* Freistellung */}
-      <label style={S.label}>Freistellung (Elternzeit, Sonderurlaub)</label>
-      {daten.freistellungen?.length > 0 ? (
-        <div style={{ marginBottom: '8px' }}>
-          {daten.freistellungen.map((f) => (
-            <div key={f.id} style={{
-              display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px',
-              fontSize: '12px', color: 'var(--text1)', padding: '4px 0',
-            }}>
-              <span>{fmtDatum(f.von)} – {fmtDatum(f.bis)}: <strong>{f.art === 'elternzeit' ? 'Elternzeit' : 'Sonderurlaub'}</strong>{f.notiz ? ` · ${f.notiz}` : ''}</span>
-              <button type="button" disabled={busy} onClick={() => freistellungLoeschen(f)}
-                style={{ ...S.knopf(false, busy), padding: '3px 8px', fontWeight: 400 }}>Löschen</button>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div style={{ ...S.hinweis, marginTop: 0, marginBottom: '8px' }}>Keine Freistellung eingetragen.</div>
-      )}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'flex-end', marginBottom: '6px' }}>
-        <div>
-          <label style={S.label}>Von</label>
-          <input type="date" value={frVon} onChange={(e) => setFrVon(e.target.value)} style={{ ...S.input, width: '150px' }} />
-        </div>
-        <div>
-          <label style={S.label}>Bis</label>
-          <input type="date" value={frBis} onChange={(e) => setFrBis(e.target.value)} style={{ ...S.input, width: '150px' }} />
-        </div>
-        <div>
-          <label style={S.label}>Art</label>
-          <select value={frArt} onChange={(e) => setFrArt(e.target.value)} style={{ ...S.input, width: '140px' }}>
-            <option value="elternzeit">Elternzeit</option>
-            <option value="sonderurlaub">Sonderurlaub</option>
-          </select>
-        </div>
-        <div>
-          <label style={S.label}>Notiz (optional)</label>
-          <input value={frNotiz} onChange={(e) => setFrNotiz(e.target.value)} style={{ ...S.input, width: '160px' }} />
-        </div>
-      </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '14px' }}>
-        <span style={{ ...S.hinweis, marginTop: 0 }}>Soll ist in dem Zeitraum 0. Urlaubstage und Rentman bleiben unberührt.</span>
-        <button type="button" disabled={busy || !frVon || !frBis} onClick={freistellungSpeichern}
-          style={S.knopf(false, busy || !frVon || !frBis)}>Freistellung speichern</button>
+        <button type="button" className="btn btn-secondary btn-sm" disabled={busy || sollTag === null} onClick={arbeitszeitSpeichern}>Arbeitszeit speichern</button>
       </div>
 
       {/* Konto */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'flex-end' }}>
-        <div>
-          <label style={S.label}>Aktiv seit</label>
-          <input type="date" value={seit} onChange={(e) => setSeit(e.target.value)} style={{ ...S.input, width: '150px' }} />
-        </div>
-        <div>
-          <label style={S.label}>Startsaldo (h)</label>
-          <input value={saldoText} onChange={(e) => setSaldoText(e.target.value)} placeholder="z. B. 12:30 oder -3,5"
-            style={{ ...S.input, width: '110px', borderColor: saldo === null ? 'var(--red2)' : 'var(--border)' }} />
-        </div>
-        <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: 'var(--text1)', padding: '8px 0', cursor: portal ? 'pointer' : 'not-allowed' }}>
+      <div className="ui-aktionen" style={{ alignItems: 'flex-end' }}>
+        <Feld label="Aktiv seit" breite={170}>
+          <input className="form-input" type="date" value={seit} onChange={(e) => setSeit(e.target.value)} />
+        </Feld>
+        <Feld label="Startsaldo (h)" breite={190}>
+          <input className="form-input" value={saldoText} onChange={(e) => setSaldoText(e.target.value)} placeholder="z. B. 12:30 oder -3,5"
+            aria-invalid={saldo === null ? 'true' : undefined} style={saldo === null ? { borderColor: 'var(--err-fg)' } : undefined} />
+        </Feld>
+        <label className="ui-check" style={{ paddingBottom: 8, cursor: portal ? 'pointer' : 'not-allowed' }}>
           <input type="checkbox" checked={aktiv} disabled={!portal && !aktiv} onChange={(e) => setAktiv(e.target.checked)} />
           Konto aktiv
         </label>
-        {minijob && (
-          <div style={{ ...S.hinweis, marginTop: 0, padding: '8px 0', color: 'var(--red2)' }}>
-            Gesperrt: Minijobber haben kein Gleitzeitkonto, es gilt das Monatslimit.
-          </div>
-        )}
-        {!portal && !minijob && (
-          <div style={{ ...S.hinweis, marginTop: 0, padding: '8px 0', color: 'var(--red2)' }}>
-            Gesperrt: Die Zeiterfassung dieses Mitarbeiters läuft noch über Rentman, nicht über das Portal. Erst auf Portal umstellen lassen.
-          </div>
-        )}
       </div>
-      <div style={S.hinweis}>
+      {minijob && <Meldung msg={{ ok: false, text: 'Gesperrt: Minijobber haben kein Gleitzeitkonto, es gilt das Monatslimit.' }} />}
+      {!portal && !minijob && (
+        <Meldung msg={{ ok: false, text: 'Gesperrt: Die Zeiterfassung dieses Mitarbeiters läuft noch über Rentman, nicht über das Portal. Erst auf Portal umstellen lassen.' }} />
+      )}
+      <p className="ui-hint">
         Ab „Aktiv seit“ wird das Konto rückwirkend aus der Zeiterfassung berechnet.
         Der laufende Tag wird nach dem Tagesabschluss um 20 Uhr gebucht.
+      </p>
+      <div className="ui-aktionen">
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={kontoSpeichern}>{busy ? 'Speichern…' : 'Gleitzeitkonto speichern'}</button>
       </div>
-      {fehler && <div style={S.fehler}>{fehler}</div>}
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '8px' }}>
-        <button type="button" disabled={busy} onClick={kontoSpeichern} style={S.knopf(true, busy)}>
-          {busy ? 'Speichern…' : 'Gleitzeitkonto speichern'}
-        </button>
+      </>)}
+      {zeigFrei && (<>
+      {/* Freistellung */}
+      <div>
+        <span className="form-label">Freistellung (Elternzeit, Sonderurlaub)</span>
+        {daten.freistellungen?.length > 0 ? daten.freistellungen.map((f) => (
+          <Zeile key={f.id} knopf={<button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => freistellungLoeschen(f)}>Löschen</button>}>
+            {fmtDatum(f.von)} – {fmtDatum(f.bis)}: <strong>{f.art === 'elternzeit' ? 'Elternzeit' : 'Sonderurlaub'}</strong>{f.notiz ? ` · ${f.notiz}` : ''}
+          </Zeile>
+        )) : <p className="ui-hint">Keine Freistellung eingetragen.</p>}
       </div>
-    </div>
+      <div className="ui-aktionen" style={{ alignItems: 'flex-end' }}>
+        <Feld label="Von" breite={170}>
+          <input className="form-input" type="date" value={frVon} onChange={(e) => setFrVon(e.target.value)} />
+        </Feld>
+        <Feld label="Bis" breite={170}>
+          <input className="form-input" type="date" value={frBis} onChange={(e) => setFrBis(e.target.value)} />
+        </Feld>
+        <Feld label="Art" breite={170}>
+          <select className="form-select" value={frArt} onChange={(e) => setFrArt(e.target.value)}>
+            <option value="elternzeit">Elternzeit</option>
+            <option value="sonderurlaub">Sonderurlaub</option>
+          </select>
+        </Feld>
+        <Feld label="Notiz (optional)" flex="1 1 160px">
+          <input className="form-input" value={frNotiz} onChange={(e) => setFrNotiz(e.target.value)} />
+        </Feld>
+      </div>
+      <div className="ui-aktionen" style={{ justifyContent: 'space-between' }}>
+        <span className="ui-hint">Soll ist in dem Zeitraum 0. Urlaubstage und Rentman bleiben unberührt.</span>
+        <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !frVon || !frBis} onClick={freistellungSpeichern}>Freistellung speichern</button>
+      </div>
+
+      </>)}
+      {fehler && <Meldung msg={{ ok: false, text: fehler }} />}
+    </section>
   );
 }
