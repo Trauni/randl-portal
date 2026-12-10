@@ -131,7 +131,7 @@ export default function MailSignature({ initial }) {
   };
 
   return (
-    <div className="card ms-card">
+    <section className="ui-panel">
       <button type="button" className="ms-toggle" onClick={() => setOpen(o => !o)} aria-expanded={open}>
         <span className="ms-toggle-title">E-Mail-Signatur erstellen</span>
         <span className="ms-toggle-sub">Einheitliche Signatur für alle Postfächer der Randl Group</span>
@@ -142,20 +142,20 @@ export default function MailSignature({ initial }) {
           <div className="ms-grid">
             <form className="ms-form" onSubmit={e => e.preventDefault()} noValidate>
               <label className="ms-label">Name
-                <input className="pf-input" value={form.name} onChange={e => set('name', e.target.value)} placeholder="Vorname Nachname" autoComplete="name"/>
+                <input className="form-input" value={form.name} onChange={e => set('name', e.target.value)} placeholder="Vorname Nachname" autoComplete="name"/>
                 <small>Bei Sammelpostfächern z. B. „Team Bestellung“</small>
               </label>
               <label className="ms-label">Funktion
-                <input className="pf-input" value={form.role} onChange={e => set('role', e.target.value)} placeholder="z. B. Disposition"/>
+                <input className="form-input" value={form.role} onChange={e => set('role', e.target.value)} placeholder="z. B. Disposition"/>
               </label>
               <label className="ms-label">Mobil <small>optional</small>
-                <input className="pf-input" inputMode="tel" value={form.mobil} onChange={e => set('mobil', e.target.value)} placeholder="+49 172 …" autoComplete="tel"/>
+                <input className="form-input" inputMode="tel" value={form.mobil} onChange={e => set('mobil', e.target.value)} placeholder="+49 172 …" autoComplete="tel"/>
               </label>
               <label className="ms-label">Telefon <small>optional</small>
-                <input className="pf-input" inputMode="tel" value={form.tel} onChange={e => set('tel', e.target.value)} placeholder="+49 …"/>
+                <input className="form-input" inputMode="tel" value={form.tel} onChange={e => set('tel', e.target.value)} placeholder="+49 …"/>
               </label>
               <label className="ms-label">E-Mail
-                <input className="pf-input" type="email" value={form.mail} onChange={e => set('mail', e.target.value)} placeholder="vorname.nachname@randl.group" autoComplete="email" aria-invalid={mailInvalid}/>
+                <input className="form-input" type="email" value={form.mail} onChange={e => set('mail', e.target.value)} placeholder="vorname.nachname@randl.group" autoComplete="email" aria-invalid={mailInvalid}/>
               </label>
               <p className="ms-hint" role="status">{touched ? err : ''}</p>
             </form>
@@ -171,7 +171,7 @@ export default function MailSignature({ initial }) {
               </div>
               <div className="ms-actions">
                 <button type="button" className="btn btn-primary" onClick={copyRich} disabled={!!err}>Signatur kopieren</button>
-                <button type="button" className="btn btn-ghost" onClick={copyCode} disabled={!!err}>HTML-Code kopieren</button>
+                <button type="button" className="btn btn-secondary" onClick={copyCode} disabled={!!err}>HTML-Code kopieren</button>
               </div>
               <div className="ms-toast" role="status" aria-live="polite">{toast}</div>
 
@@ -190,32 +190,32 @@ export default function MailSignature({ initial }) {
         </div>
       )}
       <style>{`
-        .ms-card{margin-top:14px;}
-        .ms-toggle{display:flex;align-items:center;gap:12px;width:100%;padding:14px 16px;background:none;border:none;cursor:pointer;font-family:inherit;text-align:left;color:var(--text1);flex-wrap:wrap;}
-        .ms-toggle-title{font-size:13px;font-weight:700;}
-        .ms-toggle-sub{font-size:12px;color:var(--text3);flex:1;}
-        .ms-chevron{font-size:10px;color:var(--text3);}
-        .ms-body{padding:0 16px 16px;border-top:1px solid var(--border);padding-top:16px;}
-        .ms-grid{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:22px;align-items:start;}
+        .ms-toggle{display:flex;align-items:baseline;gap:6px 14px;width:100%;padding:14px 16px;background:none;border:none;cursor:pointer;font-family:inherit;text-align:left;color:var(--text1);flex-wrap:wrap;}
+        .ms-toggle-title{font-family:var(--font-head);font-size:18px;font-weight:700;}
+        .ms-toggle-sub{font-size:14px;color:var(--text2);flex:1;min-width:200px;}
+        .ms-chevron{font-size:12px;color:var(--text2);}
+        .ms-body{padding:16px;border-top:1px solid var(--border);}
+        .ms-grid{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:24px;align-items:start;}
         @media(max-width:820px){.ms-grid{grid-template-columns:1fr;}}
-        .ms-form{display:flex;flex-direction:column;gap:12px;}
-        .ms-label{display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.05em;}
-        .ms-label small{font-weight:400;text-transform:none;letter-spacing:0;color:var(--text3);}
-        .ms-label input[aria-invalid="true"]{border-color:var(--red2);}
-        .ms-hint{font-size:12px;color:var(--red2);min-height:1.2em;margin:0;}
+        .ms-form{display:grid;gap:14px;}
+        .ms-label{display:grid;gap:4px;font-family:var(--font-head);font-size:16px;font-weight:600;color:var(--text2);}
+        .ms-label small{font-family:var(--font-body,inherit);font-size:13px;font-weight:400;color:var(--text2);}
+        .ms-label .form-input,.ms-label .form-select{font-family:var(--font-body);font-weight:400;font-size:15px;padding:9px 12px;border-radius:8px;background-color:var(--bg1);}
+        .ms-label input[aria-invalid="true"]{border-color:var(--err-fg);}
+        .ms-hint{font-size:14px;color:var(--err-fg);min-height:1.2em;margin:0;}
         .ms-preview-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:8px;}
-        .ms-preview-title{font-size:13px;font-weight:700;color:var(--text1);margin:0;}
-        .ms-preview-head span{font-size:11px;color:var(--text3);}
+        .ms-preview-title{font-family:var(--font-head);font-size:17px;font-weight:700;color:var(--text1);margin:0;}
+        .ms-preview-head span{font-size:13px;color:var(--text2);}
         .ms-sheet{background:#fff;border:1px solid var(--border);border-radius:8px;padding:20px;overflow-x:auto;color:#2C2320;}
         .ms-greet{font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#555;margin:0 0 16px;}
         .ms-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;}
-        .ms-toast{min-height:1.4em;margin-top:8px;font-size:12px;color:var(--text2);}
-        .ms-details{margin-top:18px;border-top:1px solid var(--border);padding-top:12px;font-size:13px;color:var(--text2);}
+        .ms-toast{min-height:1.4em;margin-top:8px;font-size:14px;color:var(--text2);}
+        .ms-details{margin-top:18px;border-top:1px solid var(--border);padding-top:12px;font-size:14px;line-height:1.5;color:var(--text2);}
         .ms-details summary{cursor:pointer;font-weight:600;color:var(--text1);}
         .ms-details ol{padding-left:1.2em;margin:10px 0 0;}
         .ms-details li{margin-bottom:6px;}
-        .ms-note{margin-top:16px;font-size:12px;color:var(--text3);max-width:70ch;}
+        .ms-note{margin:16px 0 0;font-size:13px;color:var(--text2);max-width:70ch;}
       `}</style>
-    </div>
+    </section>
   );
 }

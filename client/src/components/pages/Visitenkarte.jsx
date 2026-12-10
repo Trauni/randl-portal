@@ -67,7 +67,7 @@ export default function Visitenkarte({ initial }) {
   };
 
   return (
-    <div className="card ms-card vk-card">
+    <section className="ui-panel">
       <button type="button" className="ms-toggle" onClick={() => setOpen(o => !o)} aria-expanded={open}>
         <span className="ms-toggle-title">Visitenkarte erstellen</span>
         <span className="ms-toggle-sub">Druckfertig als PDF oder Bild, 85 × 55 mm mit Beschnitt</span>
@@ -78,21 +78,21 @@ export default function Visitenkarte({ initial }) {
           <div className="ms-grid">
             <form className="ms-form" onSubmit={e => e.preventDefault()} noValidate>
               <label className="ms-label">Bereich
-                <select className="pf-input" value={form.bereich} onChange={e => set('bereich', e.target.value)}>
+                <select className="form-select" value={form.bereich} onChange={e => set('bereich', e.target.value)}>
                   {BEREICHE.map(x => <option key={x} value={x}>{x === 'Gruppe' ? 'Gruppe (alle Bereiche)' : x}</option>)}
                 </select>
               </label>
               <label className="ms-label">Name
-                <input className="pf-input" value={form.name} onChange={e => set('name', e.target.value)} placeholder="Vorname Nachname" autoComplete="name"/>
+                <input className="form-input" value={form.name} onChange={e => set('name', e.target.value)} placeholder="Vorname Nachname" autoComplete="name"/>
               </label>
               <label className="ms-label">Funktion <small>optional</small>
-                <input className="pf-input" value={form.funktion} onChange={e => set('funktion', e.target.value)} placeholder="z. B. Disposition"/>
+                <input className="form-input" value={form.funktion} onChange={e => set('funktion', e.target.value)} placeholder="z. B. Disposition"/>
               </label>
               <label className="ms-label">Mobil <small>leer = Zeile entfällt</small>
-                <input className="pf-input" inputMode="tel" value={form.mobil} onChange={e => set('mobil', e.target.value)} placeholder="+49 172 …" autoComplete="tel"/>
+                <input className="form-input" inputMode="tel" value={form.mobil} onChange={e => set('mobil', e.target.value)} placeholder="+49 172 …" autoComplete="tel"/>
               </label>
               <label className="ms-label">E-Mail
-                <input className="pf-input" type="email" value={form.email} onChange={e => set('email', e.target.value)} placeholder="vorname.nachname@randl.group" autoComplete="email" aria-invalid={!!form.email && fehler.includes('@randl')}/>
+                <input className="form-input" type="email" value={form.email} onChange={e => set('email', e.target.value)} placeholder="vorname.nachname@randl.group" autoComplete="email" aria-invalid={!!form.email && fehler.includes('@randl')}/>
               </label>
               <label className="vk-check">
                 <input type="checkbox" checked={form.zentrale && !!ZENTRALE_TELEFON} disabled={!ZENTRALE_TELEFON} onChange={e => set('zentrale', e.target.checked)}/>
@@ -100,7 +100,7 @@ export default function Visitenkarte({ initial }) {
                   {!ZENTRALE_TELEFON && <small>Noch nicht festgelegt</small>}</span>
               </label>
               <label className="ms-label">Druckerei
-                <select className="pf-input" value={beschnitt} onChange={e => setBeschnitt(e.target.value)}>
+                <select className="form-select" value={beschnitt} onChange={e => setBeschnitt(e.target.value)}>
                   {BESCHNITT.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}
                 </select>
                 <small>Den Beschnitt gibt das Datenblatt der Druckerei vor.</small>
@@ -119,7 +119,7 @@ export default function Visitenkarte({ initial }) {
                   <figure><div className="vk-sheet" dangerouslySetInnerHTML={{ __html: vorschau.hinten }}/><figcaption>Rückseite</figcaption></figure>
                 </div>
               ) : (
-                <div className="vk-loading"><div className="spinner"/>Lade Schriften…</div>
+                <div className="vk-loading">Lade Schriften…</div>
               )}
 
               <div className="ms-actions">
@@ -132,7 +132,7 @@ export default function Visitenkarte({ initial }) {
                 {[['vorne', 'Vorderseite'], ['rueck', 'Rückseite']].map(([s, l]) => (
                   <span key={s} className="vk-bild-gruppe">{l}
                     {['jpg', 'png'].map(t => (
-                      <button key={t} type="button" className="btn btn-ghost btn-sm" onClick={() => exportiere(t, s)} disabled={!!fehler || !assets || !!busy}>
+                      <button key={t} type="button" className="btn btn-secondary btn-sm" onClick={() => exportiere(t, s)} disabled={!!fehler || !assets || !!busy}>
                         {busy === t + s ? '…' : t.toUpperCase()}
                       </button>
                     ))}
@@ -155,18 +155,18 @@ export default function Visitenkarte({ initial }) {
         </div>
       )}
       <style>{`
-        .vk-check{display:flex;gap:8px;align-items:flex-start;font-size:13px;color:var(--text2);}
-        .vk-check input{margin-top:3px;}
-        .vk-check small{display:block;font-size:11px;color:var(--text3);}
+        .vk-check{display:flex;gap:8px;align-items:flex-start;font-size:15px;color:var(--text1);cursor:pointer;}
+        .vk-check input{margin-top:2px;width:18px;height:18px;accent-color:var(--r);flex-shrink:0;}
+        .vk-check small{display:block;font-size:13px;color:var(--text2);}
         .vk-sides{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;}
         .vk-sides figure{margin:0;}
-        .vk-sides figcaption{font-size:11px;color:var(--text3);margin-top:6px;text-align:center;}
+        .vk-sides figcaption{font-size:13px;color:var(--text2);margin-top:6px;text-align:center;}
         .vk-sheet{aspect-ratio:85/55;border-radius:4px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.18),0 6px 18px rgba(0,0,0,.08);}
         .vk-sheet svg{display:block;width:100%;height:100%;}
-        .vk-loading{display:flex;gap:10px;align-items:center;padding:30px;color:var(--text2);}
-        .vk-bilder{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-top:10px;font-size:12px;color:var(--text2);}
+        .vk-loading{padding:30px;color:var(--text2);font-size:15px;}
+        .vk-bilder{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-top:10px;font-size:14px;color:var(--text2);}
         .vk-bild-gruppe{display:inline-flex;gap:6px;align-items:center;}
       `}</style>
-    </div>
+    </section>
   );
 }
