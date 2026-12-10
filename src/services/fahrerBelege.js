@@ -184,7 +184,7 @@ async function bestelltePositionen(stoppId) {
 
 /** Artikel mit Lexware-ID und Flaschenbezug, dazu die Pfand- und Kaufflaschen-Artikel. { [artikel_nr]: Zeile } */
 async function artikelZu(nummern) {
-  const SPALTEN = 'artikel_nr, bezeichnung, typ, lexware_id, pfand_artikel_nr, kaufflasche_artikel_nr';
+  const SPALTEN = 'artikel_nr, bezeichnung, typ, zaehlt_als_flasche, lexware_id, pfand_artikel_nr, kaufflasche_artikel_nr';
   const karte = {};
   let offen = [...new Set(nummern.filter(Boolean))];
   for (let runde = 0; runde < 2 && offen.length; runde++) {

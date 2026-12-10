@@ -12,6 +12,8 @@
  *     zurückgenommene Ware (Klaus 10.12.2026, vorher eine Textzeile).
  *  7. Kaufflasche: mehr voll als leer → Kaufflaschen-Artikel mit der Differenz. Steht die Kaufflasche schon als eigene
  *     Position auf dem Beleg, zählt sie mit. Mehr leer als voll: Textzeile.
+ *     Hat eine Füllung weder Pfand- noch Kaufflasche zugewiesen, steht die Flaschen-Differenz als Textzeile da
+ *     (Klaus 10.12.2026: sollte es nicht geben, wird mit der neuen Warenwirtschaft geprüft).
  *  8. Danach Shop-Bestellung auf fertig (done). Weniger geliefert als bestellt: Rest verfällt.
  *  9. Barzahler: kein Sonderweg (#558 offen).
  *
@@ -22,6 +24,8 @@
 const STEUERSATZ_STANDARD = 19;
 const KEIN_LEERGUT = new Set(['Z', 'S', 'D']); // Zubehör, Kaufflasche, Dienstleistung: dort gibt es kein Leergut
 const SPERRE_MS = 2 * 60 * 1000;
+// Füllung in einer Flasche; Paletten und Kappen zählen nicht (wie artikelstamm.zaehltAlsFlasche)
+const istFlasche = (a) => a.typ === 'F' && a.zaehlt_als_flasche !== 0 && a.zaehlt_als_flasche !== false && !/palette|kappe/i.test(a.bezeichnung || '');
 
 const zahl = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? 0 : Number(v));
 const rund = (x) => Math.round(x * 10000) / 10000; // Lexware: bis 4 Nachkommastellen
@@ -116,6 +120,7 @@ function baueZeilen({ positionen, artikel, lexArtikel }) {
   const texte = [];
   const pfand = new Map();   // Pfandartikel → voll − leer
   const kauf = new Map();    // Kaufflaschen-Artikel → { bedarf, schonDa }
+  const ohneFlasche = new Map(); // Füllung ohne Pfand- und Kaufflasche → voll − leer
 
   const lexFuer = (nr, wozu) => {
     const a = artikel[nr];
@@ -155,6 +160,8 @@ function baueZeilen({ positionen, artikel, lexArtikel }) {
       const k = kauf.get(a.kaufflasche_artikel_nr) || { bedarf: 0, schonDa: 0 };
       k.bedarf += geliefert - leer;
       kauf.set(a.kaufflasche_artikel_nr, k);
+    } else if (istFlasche(a)) {
+      ohneFlasche.set(a.artikel_nr, (ohneFlasche.get(a.artikel_nr) || 0) + geliefert - leer);
     }
   }
 
@@ -174,6 +181,12 @@ function baueZeilen({ positionen, artikel, lexArtikel }) {
     } else if (rund(k.bedarf) < 0) {
       texte.push(`Kaufflasche: ${mengeText(-k.bedarf)} × leere Flasche (${name}) mehr zurückgenommen als voll geliefert`);
     }
+  }
+  for (const [nr, bilanz] of ohneFlasche) {
+    const b = rund(bilanz);
+    const name = artikel[nr]?.bezeichnung || nr;
+    if (b > 0) texte.push(`Flaschen zu ${name}: ${mengeText(b)} mehr voll geliefert als leer zurückgenommen`);
+    else if (b < 0) texte.push(`Flaschen zu ${name}: ${mengeText(-b)} mehr leer zurückgenommen als voll geliefert`);
   }
   for (const t of texte) lineItems.push({ type: 'text', name: t.slice(0, 255) });
 

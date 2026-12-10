@@ -15,12 +15,16 @@ const ARTIKEL = {
   T011K: { artikel_nr: 'T011K', bezeichnung: 'Propan 11 kg Kauf', typ: 'F', lexware_id: 'lx-t011k', pfand_artikel_nr: null, kaufflasche_artikel_nr: 'K011' },
   Z100: { artikel_nr: 'Z100', bezeichnung: 'Druckminderer', typ: 'Z', lexware_id: 'lx-z100', pfand_artikel_nr: null, kaufflasche_artikel_nr: null },
   P011: { artikel_nr: 'P011', bezeichnung: 'Pfandflasche 11 kg', typ: 'P', lexware_id: 'lx-p011', pfand_artikel_nr: null, kaufflasche_artikel_nr: null },
+  T005: { artikel_nr: 'T005', bezeichnung: 'Propan 5 kg', typ: 'F', lexware_id: 'lx-t005', pfand_artikel_nr: null, kaufflasche_artikel_nr: null },
+  PAL: { artikel_nr: 'PAL', bezeichnung: 'Propan Palette', typ: 'F', lexware_id: 'lx-pal', pfand_artikel_nr: null, kaufflasche_artikel_nr: null },
   K011: { artikel_nr: 'K011', bezeichnung: 'Kaufflasche 11 kg', typ: 'S', lexware_id: 'lx-k011', pfand_artikel_nr: null, kaufflasche_artikel_nr: null },
 };
 const lex = (id, title, netPrice, extra = {}) => ({ id, title, type: 'PRODUCT', unitName: 'Stück', price: { netPrice, taxRate: 19 }, archived: false, ...extra });
 const LEX = new Map([
   ['lx-t011', lex('lx-t011', 'Propan 11 kg Füllung', 24.5)],
   ['lx-t011k', lex('lx-t011k', 'Propan 11 kg Füllung (Kauf)', 24.5)],
+  ['lx-t005', lex('lx-t005', 'Propan 5 kg Füllung', 14)],
+  ['lx-pal', lex('lx-pal', 'Propan Palette', 300)],
   ['lx-z100', lex('lx-z100', 'Druckminderer 50 mbar', 19.9)],
   ['lx-p011', lex('lx-p011', 'Pfand Stahlflasche 11 kg', 40)],
   ['lx-k011', lex('lx-k011', 'Kaufflasche 11 kg', 49)],
@@ -71,6 +75,14 @@ test('Kaufflasche: mehr voll als leer → Kaufflaschen-Artikel mit der Differenz
 test('Kaufflasche steht schon als eigene Position: zählt mit, nur der Rest kommt dazu', () => {
   assert.deepEqual(kurz(zeilen([pos('T011K', 3, 0), pos('K011', 1)])), ['lx-t011k×3', 'lx-k011×1', 'lx-k011×2']);
   assert.deepEqual(kurz(zeilen([pos('T011K', 2, 0), pos('K011', 2)])), ['lx-t011k×2', 'lx-k011×2']);
+});
+
+test('Füllung ohne zugewiesene Flasche: Differenz als Textzeile, Tausch 1:1 ohne Zeile', () => {
+  assert.deepEqual(kurz(zeilen([pos('T005', 3, 1)])), ['lx-t005×3', 'text:Flaschen zu Propan 5 kg: 2 mehr voll geliefert als leer zurückgenommen']);
+  assert.deepEqual(kurz(zeilen([pos('T005', 1, 2)])), ['lx-t005×1', 'text:Flaschen zu Propan 5 kg: 1 mehr leer zurückgenommen als voll geliefert']);
+  assert.deepEqual(kurz(zeilen([pos('T005', 2, 2)])), ['lx-t005×2']);
+  assert.deepEqual(kurz(zeilen([pos('PAL', 1, 0)])), ['lx-pal×1'], 'Palette zählt nicht als Flasche');
+  assert.deepEqual(kurz(zeilen([pos('T005', 1, 0)], { ...ARTIKEL, T005: { ...ARTIKEL.T005, zaehlt_als_flasche: 0 } })), ['lx-t005×1']);
 });
 
 test('Kaufflasche: mehr leer als voll → nur eine Textzeile', () => {
