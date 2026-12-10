@@ -246,10 +246,10 @@ export default function Sidebar({ user }) {
 
         {showIT && (
           <NavSection id="it" label="IT Department" offen={!!sections.it} onToggle={toggleSection} collapsed={collapsed}>
-            {/* Alle IT-Dashboards liegen auf einer Seite mit Tabs (ITBereich.jsx) */}
-            <NavLink to="/it/system" className={() => `nav-item${location.pathname.startsWith('/it/') ? ' nav-item--active' : ''}${collapsed ? ' nav-item--collapsed' : ''}`} title={collapsed ? 'IT-Dashboards' : undefined}>
+            {/* Der IT-Bereich ist eine Seite mit Reitern (ITBereich.jsx) */}
+            <NavLink to="/it/uebersicht" className={() => `nav-item${location.pathname.startsWith('/it/') ? ' nav-item--active' : ''}${collapsed ? ' nav-item--collapsed' : ''}`} title={collapsed ? 'Server und Dienste' : undefined}>
               <span className="nav-icon"><Icon d={ICONS.system}/></span>
-              {!collapsed && <span className="nav-label">IT-Dashboards</span>}
+              {!collapsed && <span className="nav-label">Server und Dienste</span>}
             </NavLink>
           </NavSection>
         )}

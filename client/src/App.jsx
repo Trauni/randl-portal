@@ -90,8 +90,8 @@ function AppRoutes() {
           hasArea('hr.mitarbeiter') ? <Mitarbeiter /> : <Navigate to="/dashboard" replace />
         } />
         <Route path="urlaub/kalender" element={<Navigate to="/hr/urlaubskalender" replace />} />
-        {/* IT: alle Dashboards auf einer Seite mit Tabs */}
-        <Route path="it" element={<Navigate to="/it/system" replace />} />
+        {/* IT: vier Reiter auf einer Seite (#677); alte Adressen leitet ITBereich um */}
+        <Route path="it" element={<Navigate to="/it/uebersicht" replace />} />
         <Route path="it/:tab" element={
           hasArea('it') ? <ITBereich /> : <Navigate to="/dashboard" replace />
         } />

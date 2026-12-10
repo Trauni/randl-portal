@@ -1,53 +1,26 @@
-import { useState, useEffect, useCallback } from 'react';
+// IT → Cloudflare (#677 neuer Look): DNS-Einträge je Zone ansehen, ändern, anlegen, löschen und die TTL für alle setzen.
+import { useState, useEffect } from 'react';
+import { Panel, Tag } from '../../ui';
+import { Meldung, Laedt, Chips } from '../content/bausteine';
 
-const TYPE_COLOR = {
-  A:'var(--blue)', AAAA:'#bc8cff', CNAME:'#39d3f0',
-  MX:'var(--amber)', TXT:'var(--green)', NS:'var(--text3)',
-};
 const ALL_TYPES = ['A','AAAA','CNAME','MX','TXT','NS','SRV','CAA'];
+const MONO = { fontFamily: "'DM Mono', ui-monospace, monospace", fontSize: 13.5 };
 
-// ── Toast ────────────────────────────────────────────────────────────
+// Kurze Rückmeldung nach einer Aktion, verschwindet nach ein paar Sekunden.
 function useToast() {
   const [toast, setToast] = useState(null);
   const show = (msg, ok = true) => {
-    setToast({ msg, ok });
-    setTimeout(() => setToast(null), 3200);
+    setToast({ ok, text: msg });
+    setTimeout(() => setToast(null), ok ? 3200 : 8000);
   };
   return { toast, show };
 }
 
-function Toast({ toast }) {
-  if (!toast) return null;
-  return (
-    <div style={{ position:'fixed', bottom:'1.5rem', right:'1.5rem', zIndex:999,
-      background:'var(--bg1)', border:`1px solid ${toast.ok ? 'rgba(46,189,122,.4)' : 'rgba(224,80,80,.4)'}`,
-      borderRadius:9, padding:'.6rem 1.1rem', fontSize:'.82rem', fontFamily:'DM Mono, monospace',
-      color: toast.ok ? 'var(--green)' : 'var(--red2)' }}>
-      {toast.ok ? '✓' : '✗'} {toast.msg}
-    </div>
-  );
-}
-
-// ── Pill Button ──────────────────────────────────────────────────────
-function Pill({ children, active, onClick }) {
-  return (
-    <button onClick={onClick} style={{
-      padding:'.3rem .8rem', borderRadius:6, fontSize:'.75rem', border:'1px solid',
-      borderColor: active ? 'rgba(184,49,31,.5)' : 'var(--border)',
-      background:  active ? 'rgba(184,49,31,.12)' : 'transparent',
-      color:       active ? 'var(--r)' : 'var(--text2)',
-      cursor:'pointer', fontFamily:'DM Sans, sans-serif'
-    }}>{children}</button>
-  );
-}
-
-// ── Mono Input ───────────────────────────────────────────────────────
-const MonoInput = ({ value, onChange, placeholder, width, type = 'text' }) => (
-  <input type={type} value={value} onChange={e => onChange(e.target.value)}
-    placeholder={placeholder}
-    style={{ background:'var(--bg0)', border:'1px solid var(--border)', borderRadius:6,
-      padding:'.28rem .55rem', color:'var(--text1)', fontFamily:'DM Mono, monospace',
-      fontSize:'.78rem', outline:'none', width: width || '100%' }}/>
+const Feld = ({ label, children, breite }) => (
+  <label style={{ display: 'grid', gap: 4, flex: breite ? `0 0 ${breite}px` : '1 1 180px', minWidth: 0 }}>
+    <span className="form-label" style={{ margin: 0 }}>{label}</span>
+    {children}
+  </label>
 );
 
 export default function CloudflareDNS() {
@@ -112,7 +85,8 @@ export default function CloudflareDNS() {
 
   // Record löschen
   const deleteRec = async (id) => {
-    if (!confirm('Record löschen?')) return;
+    const rec = records.find(x => x.id === id);
+    if (!window.confirm(`DNS-Eintrag ${rec ? `${rec.type} ${rec.name}` : ''} wirklich löschen?`)) return;
     const r = await fetch(`/api/it/cloudflare/records/${id}`, {
       method:'DELETE',
       headers:{'Content-Type':'application/json'},
@@ -139,6 +113,7 @@ export default function CloudflareDNS() {
 
   // Bulk TTL
   const doBulkTtl = async () => {
+    if (!window.confirm(`TTL für alle Einträge von ${zones.find(z => z.id === activeZone)?.name || 'dieser Zone'} ändern?\n\nAlle Einträge: ${bulkTtl} s, MX: ${bulkMxTtl} s.`)) return;
     setBulkRunning(true);
     const r = await fetch('/api/it/cloudflare/bulk-ttl', {
       method:'POST',
@@ -163,242 +138,106 @@ export default function CloudflareDNS() {
   const activeZoneName = zones.find(z => z.id === activeZone)?.name || '';
 
   return (
-    <div>
-      <Toast toast={toast}/>
-
-      {/* Header */}
-      <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center',
-        marginBottom:'1.2rem', flexWrap:'wrap', gap:'.5rem' }}>
-        <div>
-          <h1 style={{ fontSize:'1.15rem', fontWeight:600, color:'var(--text1)' }}>Cloudflare DNS Manager</h1>
-          <p style={{ color:'var(--text2)', fontSize:'.8rem', marginTop:'.2rem' }}>
-            Records ansehen, bearbeiten, hinzufügen &amp; löschen
-          </p>
+    <div style={{ display: 'grid', gap: 16 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <div style={{ marginRight: 'auto', minWidth: 0 }}>
+          {loadingZones ? <span className="ui-hint">Lade Zonen…</span>
+            : zones.length === 0 ? <span className="ui-hint">Keine Zonen gefunden. Ist der Cloudflare-Zugang in der .env hinterlegt?</span>
+            : <Chips label="Zone" value={activeZone} onChange={setActiveZone} items={zones.map(z => ({ id: z.id, label: z.name }))} />}
         </div>
-        <div style={{ display:'flex', gap:'.5rem', alignItems:'center' }}>
-          <span style={{ fontSize:'.72rem', padding:'.2rem .6rem',
-            background: zones.length ? 'rgba(46,189,122,.1)' : 'var(--bg2)',
-            border:`1px solid ${zones.length ? 'rgba(46,189,122,.3)' : 'var(--border)'}`,
-            borderRadius:6, color: zones.length ? 'var(--green)' : 'var(--text3)' }}>
-            {zones.length} Zonen
-          </span>
-          <button onClick={reload} style={{ display:'flex', alignItems:'center', gap:'.4rem',
-            padding:'.4rem .9rem', background:'var(--bg2)', border:'1px solid var(--border)',
-            borderRadius:8, color:'var(--text2)', fontSize:'.82rem', cursor:'pointer' }}>
-            ↻ Neu laden
+        <button type="button" className="btn btn-secondary" onClick={reload} disabled={!activeZone || loading}>Neu laden</button>
+      </div>
+      <div aria-live="polite"><Meldung msg={toast} /></div>
+
+      <Panel title={activeZoneName ? `DNS-Einträge ${activeZoneName}` : 'DNS-Einträge'} actions={
+        <>
+          <input className="form-input" style={{ width: 200 }} value={filter} onChange={e => setFilter(e.target.value)}
+            placeholder="Name, Inhalt oder Typ" aria-label="Einträge filtern" />
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowAdd(!showAdd)} disabled={!activeZone} aria-expanded={showAdd}>
+            {showAdd ? 'Abbrechen' : 'Neuer Eintrag'}
           </button>
-        </div>
-      </div>
-
-      {loadingZones && <div style={{ color:'var(--text3)', fontSize:'.85rem', padding:'1rem 0' }}>Lade Zonen…</div>}
-
-      {/* Zonen-Tabs */}
-      {zones.length > 0 && (
-        <div style={{ display:'flex', flexWrap:'wrap', gap:'.4rem', marginBottom:'1rem' }}>
-          {zones.map(z => (
-            <Pill key={z.id} active={activeZone === z.id} onClick={() => setActiveZone(z.id)}>
-              {z.name}
-            </Pill>
-          ))}
-        </div>
-      )}
-
-      {/* Bulk TTL */}
-      <div style={{ background:'var(--bg1)', border:'1px solid var(--border)', borderRadius:9,
-        padding:'.75rem 1rem', display:'flex', alignItems:'center', gap:'1rem',
-        flexWrap:'wrap', marginBottom:'1rem' }}>
-        <span style={{ fontSize:'.78rem', color:'var(--r)', fontWeight:600 }}>⚡ Bulk TTL:</span>
-        <label style={{ display:'flex', alignItems:'center', gap:'.4rem', fontSize:'.78rem', color:'var(--text2)' }}>
-          Alle
-          <MonoInput value={bulkTtl} onChange={setBulkTtl} width="72px" type="number"/>s
-        </label>
-        <label style={{ display:'flex', alignItems:'center', gap:'.4rem', fontSize:'.78rem', color:'var(--text2)' }}>
-          MX
-          <MonoInput value={bulkMxTtl} onChange={setBulkMxTtl} width="72px" type="number"/>s
-        </label>
-        <button onClick={doBulkTtl} disabled={bulkRunning || !activeZone}
-          style={{ padding:'.3rem .85rem', background:'rgba(184,49,31,.1)',
-            border:'1px solid rgba(184,49,31,.35)', borderRadius:6, color:'var(--r)',
-            fontSize:'.75rem', cursor:'pointer', fontFamily:'DM Sans, sans-serif' }}>
-          {bulkRunning ? '…läuft' : 'Auf aktive Zone anwenden'}
-        </button>
-      </div>
-
-      {/* Toolbar */}
-      <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center',
-        marginBottom:'.75rem', gap:'.5rem', flexWrap:'wrap' }}>
-        <div style={{ display:'flex', alignItems:'center', gap:'.5rem' }}>
-          <span style={{ fontSize:'.68rem', fontWeight:700, letterSpacing:'.15em',
-            textTransform:'uppercase', color:'var(--text3)' }}>{activeZoneName}</span>
-          {records.length > 0 && (
-            <span style={{ fontSize:'.68rem', color:'var(--text3)' }}>· {records.length} Records</span>
-          )}
-        </div>
-        <div style={{ display:'flex', gap:'.5rem' }}>
-          <input value={filter} onChange={e => setFilter(e.target.value)}
-            placeholder="Filter…" style={{ background:'var(--bg0)',
-              border:'1px solid var(--border)', borderRadius:7,
-              padding:'.3rem .7rem', color:'var(--text1)', fontSize:'.8rem',
-              outline:'none', width:160 }}/>
-          <button onClick={() => setShowAdd(!showAdd)} style={{
-            padding:'.3rem .9rem', background:'rgba(184,49,31,.1)',
-            border:'1px solid rgba(184,49,31,.35)', borderRadius:7,
-            color:'var(--r)', fontSize:'.78rem', cursor:'pointer' }}>
-            + Record hinzufügen
-          </button>
-        </div>
-      </div>
-
-      {/* Add-Form */}
-      {showAdd && (
-        <div style={{ background:'var(--bg1)', border:'1px solid var(--border)', borderRadius:9,
-          padding:'1rem', marginBottom:'1rem' }}>
-          <div style={{ display:'grid', gridTemplateColumns:'90px 1fr 1fr 80px auto',
-            gap:'.6rem', alignItems:'end' }}>
-            <div>
-              <div style={{ fontSize:'.65rem', color:'var(--text3)', textTransform:'uppercase',
-                fontFamily:'DM Mono, monospace', marginBottom:'.25rem' }}>Typ</div>
-              <select value={newRec.type} onChange={e => setNewRec(p => ({...p, type:e.target.value}))}
-                style={{ width:'100%', background:'var(--bg0)', border:'1px solid var(--border)',
-                  borderRadius:6, padding:'.3rem .5rem', color:'var(--text1)',
-                  fontFamily:'DM Mono, monospace', fontSize:'.78rem' }}>
+        </>
+      }>
+        {showAdd && (
+          <form onSubmit={e => { e.preventDefault(); addRec(); }}
+            style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end', padding: 16, borderBottom: '1px solid var(--border)' }}>
+            <Feld label="Typ" breite={110}>
+              <select className="form-select" value={newRec.type} onChange={e => setNewRec(p => ({ ...p, type: e.target.value }))}>
                 {ALL_TYPES.map(t => <option key={t}>{t}</option>)}
               </select>
-            </div>
-            <div>
-              <div style={{ fontSize:'.65rem', color:'var(--text3)', textTransform:'uppercase',
-                fontFamily:'DM Mono, monospace', marginBottom:'.25rem' }}>Name</div>
-              <MonoInput value={newRec.name} onChange={v => setNewRec(p => ({...p,name:v}))}
-                placeholder="subdomain oder @"/>
-            </div>
-            <div>
-              <div style={{ fontSize:'.65rem', color:'var(--text3)', textTransform:'uppercase',
-                fontFamily:'DM Mono, monospace', marginBottom:'.25rem' }}>Inhalt</div>
-              <MonoInput value={newRec.content} onChange={v => setNewRec(p => ({...p,content:v}))}
-                placeholder="IP, Hostname oder Wert"/>
-            </div>
-            <div>
-              <div style={{ fontSize:'.65rem', color:'var(--text3)', textTransform:'uppercase',
-                fontFamily:'DM Mono, monospace', marginBottom:'.25rem' }}>TTL</div>
-              <MonoInput value={newRec.ttl} onChange={v => setNewRec(p => ({...p,ttl:v}))}
-                width="100%" type="number"/>
-            </div>
-            <div style={{ paddingTop:'1.1rem' }}>
-              <button onClick={addRec} style={{ padding:'.32rem .75rem',
-                background:'rgba(46,189,122,.1)', border:'1px solid rgba(46,189,122,.3)',
-                borderRadius:6, color:'var(--green)', fontSize:'.75rem',
-                cursor:'pointer', whiteSpace:'nowrap' }}>Hinzufügen</button>
-            </div>
-          </div>
-        </div>
-      )}
+            </Feld>
+            <Feld label="Name">
+              <input className="form-input" style={MONO} value={newRec.name} onChange={e => setNewRec(p => ({ ...p, name: e.target.value }))} placeholder="subdomain oder @" required />
+            </Feld>
+            <Feld label="Inhalt">
+              <input className="form-input" style={MONO} value={newRec.content} onChange={e => setNewRec(p => ({ ...p, content: e.target.value }))} placeholder="IP, Hostname oder Wert" required />
+            </Feld>
+            <Feld label="TTL (s)" breite={110}>
+              <input className="form-input" style={MONO} type="number" min="1" value={newRec.ttl} onChange={e => setNewRec(p => ({ ...p, ttl: e.target.value }))} />
+            </Feld>
+            <button type="submit" className="btn btn-primary">Anlegen</button>
+          </form>
+        )}
 
-      {/* Records-Tabelle */}
-      <div style={{ background:'var(--bg1)', border:'1px solid var(--border)',
-        borderRadius:9, overflow:'hidden' }}>
-        <div style={{ overflowX:'auto' }}>
-          {loading ? (
-            <div style={{ color:'var(--text3)', textAlign:'center',
-              padding:'2rem', fontSize:'.82rem' }}>Lade Records…</div>
-          ) : (
-            <table style={{ width:'100%', borderCollapse:'collapse', fontSize:'.8rem' }}>
-              <thead>
-                <tr style={{ background:'var(--bg2)', borderBottom:'1px solid var(--border)' }}>
-                  {['Typ','Name','Inhalt','TTL','Aktionen'].map(h => (
-                    <th key={h} style={{ textAlign:'left', padding:'.5rem .75rem',
-                      fontSize:'.65rem', textTransform:'uppercase', letterSpacing:'.06em',
-                      color:'var(--text3)', fontFamily:'DM Mono, monospace' }}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
+        {loading ? <Laedt text="Lade Einträge…" /> : (
+          <div style={{ overflowX: 'auto' }}>
+            <table className="ui-table" style={{ minWidth: 760 }}>
+              <thead><tr><th>Typ</th><th>Name</th><th>Inhalt</th><th>TTL</th><th className="r">Aktionen</th></tr></thead>
               <tbody>
-                {filteredRecords.map(rec => (
-                  <tr key={rec.id} style={{ borderBottom:'1px solid rgba(255,255,255,.04)' }}>
-                    {editId === rec.id ? (
-                      // Edit-Row
-                      <>
-                        <td style={{ padding:'.4rem .6rem' }}>
-                          <span style={{ fontFamily:'DM Mono, monospace', fontSize:'.78rem',
-                            color: TYPE_COLOR[rec.type] || 'var(--text2)' }}>{rec.type}</span>
-                        </td>
-                        <td style={{ padding:'.4rem .6rem' }}>
-                          <MonoInput value={editData.name}
-                            onChange={v => setEditData(p => ({...p,name:v}))}/>
-                        </td>
-                        <td style={{ padding:'.4rem .6rem' }}>
-                          <MonoInput value={editData.content}
-                            onChange={v => setEditData(p => ({...p,content:v}))}/>
-                        </td>
-                        <td style={{ padding:'.4rem .6rem' }}>
-                          <MonoInput value={editData.ttl}
-                            onChange={v => setEditData(p => ({...p,ttl:v}))}
-                            width="72px" type="number"/>
-                        </td>
-                        <td style={{ padding:'.4rem .6rem' }}>
-                          <div style={{ display:'flex', gap:'.3rem' }}>
-                            <button onClick={saveEdit} style={{ padding:'.22rem .55rem',
-                              background:'rgba(46,189,122,.1)', border:'1px solid rgba(46,189,122,.3)',
-                              borderRadius:5, color:'var(--green)', fontSize:'.7rem', cursor:'pointer' }}>
-                              ✓ Speichern
-                            </button>
-                            <button onClick={() => setEditId(null)} style={{ padding:'.22rem .45rem',
-                              background:'transparent', border:'1px solid var(--border)',
-                              borderRadius:5, color:'var(--text3)', fontSize:'.7rem', cursor:'pointer' }}>
-                              Abbrechen
-                            </button>
-                          </div>
-                        </td>
-                      </>
-                    ) : (
-                      // Normal-Row
-                      <>
-                        <td style={{ padding:'.45rem .75rem' }}>
-                          <span style={{ fontFamily:'DM Mono, monospace', fontSize:'.78rem',
-                            color: TYPE_COLOR[rec.type] || 'var(--text2)' }}>{rec.type}</span>
-                        </td>
-                        <td style={{ padding:'.45rem .75rem', fontFamily:'DM Mono, monospace',
-                          fontSize:'.78rem', maxWidth:180, overflow:'hidden',
-                          textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{rec.name}</td>
-                        <td style={{ padding:'.45rem .75rem', fontFamily:'DM Mono, monospace',
-                          fontSize:'.75rem', color:'var(--text2)', maxWidth:260,
-                          overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{rec.content}</td>
-                        <td style={{ padding:'.45rem .75rem', fontFamily:'DM Mono, monospace',
-                          fontSize:'.78rem' }}>{rec.ttl === 1 ? 'Auto' : rec.ttl + 's'}</td>
-                        <td style={{ padding:'.45rem .75rem' }}>
-                          <div style={{ display:'flex', gap:'.3rem' }}>
-                            <button onClick={() => {
-                              setEditId(rec.id);
-                              setEditData({ name:rec.name, content:rec.content,
-                                ttl: rec.ttl === 1 ? 300 : rec.ttl, type:rec.type });
-                            }} style={{ padding:'.22rem .55rem',
-                              background:'rgba(74,127,212,.08)', border:'1px solid rgba(74,127,212,.3)',
-                              borderRadius:5, color:'var(--blue)', fontSize:'.7rem', cursor:'pointer' }}>
-                              Edit
-                            </button>
-                            <button onClick={() => deleteRec(rec.id)} style={{ padding:'.22rem .45rem',
-                              background:'rgba(224,80,80,.08)', border:'1px solid rgba(224,80,80,.25)',
-                              borderRadius:5, color:'var(--red2)', fontSize:'.7rem', cursor:'pointer' }}>
-                              ✕
-                            </button>
-                          </div>
-                        </td>
-                      </>
-                    )}
-                  </tr>
-                ))}
-                {filteredRecords.length === 0 && !loading && (
-                  <tr>
-                    <td colSpan={5} style={{ padding:'2rem', textAlign:'center',
-                      color:'var(--text3)', fontSize:'.82rem' }}>
-                      {filter ? 'Keine Records gefunden.' : 'Keine Records vorhanden.'}
+                {filteredRecords.map(rec => (editId === rec.id ? (
+                  <tr key={rec.id}>
+                    <td><Tag>{rec.type}</Tag></td>
+                    <td><input className="form-input" style={MONO} aria-label="Name" value={editData.name} onChange={e => setEditData(p => ({ ...p, name: e.target.value }))} /></td>
+                    <td><input className="form-input" style={MONO} aria-label="Inhalt" value={editData.content} onChange={e => setEditData(p => ({ ...p, content: e.target.value }))} /></td>
+                    <td><input className="form-input" style={{ ...MONO, width: 90 }} aria-label="TTL in Sekunden" type="number" min="1" value={editData.ttl} onChange={e => setEditData(p => ({ ...p, ttl: e.target.value }))} /></td>
+                    <td>
+                      <div className="ui-aktionen" style={{ gap: 6, justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
+                        <button type="button" className="btn btn-primary btn-sm" onClick={saveEdit}>Speichern</button>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditId(null)}>Abbrechen</button>
+                      </div>
                     </td>
                   </tr>
+                ) : (
+                  <tr key={rec.id}>
+                    <td><Tag>{rec.type}</Tag></td>
+                    <td style={{ ...MONO, maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={rec.name}>{rec.name}</td>
+                    <td style={{ ...MONO, color: 'var(--text2)', maxWidth: 340, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={rec.content}>{rec.content}</td>
+                    <td style={MONO}>{rec.ttl === 1 ? 'Auto' : `${rec.ttl} s`}</td>
+                    <td>
+                      <div className="ui-aktionen" style={{ gap: 6, justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => {
+                          setEditId(rec.id);
+                          setEditData({ name: rec.name, content: rec.content, ttl: rec.ttl === 1 ? 300 : rec.ttl, type: rec.type });
+                        }}>Ändern</button>
+                        <button type="button" className="btn btn-danger btn-sm" onClick={() => deleteRec(rec.id)}>Löschen</button>
+                      </div>
+                    </td>
+                  </tr>
+                )))}
+                {filteredRecords.length === 0 && (
+                  <tr><td colSpan={5}>{filter ? 'Kein Eintrag passt zum Filter.' : 'Keine Einträge vorhanden.'}</td></tr>
                 )}
               </tbody>
             </table>
-          )}
+          </div>
+        )}
+        {records.length > 0 && <p className="ui-hint" style={{ padding: '10px 16px' }}>{filteredRecords.length} von {records.length} Einträgen</p>}
+      </Panel>
+
+      <Panel title="TTL für alle Einträge der Zone">
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end', padding: 16 }}>
+          <Feld label="Alle Einträge (s)" breite={150}>
+            <input className="form-input" style={MONO} type="number" min="1" value={bulkTtl} onChange={e => setBulkTtl(e.target.value)} />
+          </Feld>
+          <Feld label="MX-Einträge (s)" breite={150}>
+            <input className="form-input" style={MONO} type="number" min="1" value={bulkMxTtl} onChange={e => setBulkMxTtl(e.target.value)} />
+          </Feld>
+          <button type="button" className="btn btn-secondary" onClick={doBulkTtl} disabled={bulkRunning || !activeZone}>
+            {bulkRunning ? 'Läuft…' : `Auf ${activeZoneName || 'die Zone'} anwenden`}
+          </button>
+          <span className="ui-hint" style={{ flex: '1 1 240px' }}>Kurze TTL vor einem Umzug setzen, damit Änderungen schnell ankommen; danach wieder hochsetzen.</span>
         </div>
-      </div>
+      </Panel>
     </div>
   );
 }

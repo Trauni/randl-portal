@@ -1,178 +1,76 @@
+// IT → Docker (#677 neuer Look): Container ansehen, starten, stoppen, Protokolle lesen, Updates einspielen (#396).
 import { useState, useEffect } from 'react';
+import { Panel, Tag } from '../../ui';
+import { Meldung, Laedt, Dialog, Chips } from '../content/bausteine';
+import { fmtZeit } from './itHilfen';
 
-const SAFE_ID = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/;
+const ZUSTAND = { running: ['ok', 'läuft'], exited: ['err', 'gestoppt'], paused: ['warn', 'pausiert'], restarting: ['warn', 'startet neu'], created: ['mute', 'angelegt'], dead: ['err', 'defekt'] };
 
-// ── Status Badge ─────────────────────────────────────────────────────
-function StateBadge({ state }) {
-  const cfg = {
-    running: { bg:'rgba(46,189,122,.12)', border:'rgba(46,189,122,.3)', color:'var(--green)' },
-    exited:  { bg:'rgba(224,80,80,.1)',   border:'rgba(224,80,80,.25)', color:'var(--red2)' },
-    paused:  { bg:'rgba(232,160,32,.1)',  border:'rgba(232,160,32,.25)',color:'var(--amber)' },
-  };
-  const s = cfg[state] || cfg.exited;
-  return (
-    <span style={{ fontSize:'.7rem', padding:'.12rem .45rem', borderRadius:4,
-      background:s.bg, border:`1px solid ${s.border}`, color:s.color,
-      fontFamily:'DM Mono, monospace' }}>{state}</span>
-  );
-}
+function Protokoll({ container, onClose }) {
+  const [logs, setLogs] = useState('Lädt…');
+  const [lines, setLines] = useState('150');
 
-// ── Action Button ────────────────────────────────────────────────────
-function ActBtn({ label, onClick, color = 'var(--text2)', title }) {
-  return (
-    <button title={title} onClick={onClick} style={{
-      padding:'.22rem .55rem', borderRadius:5, fontSize:'.75rem',
-      background:'transparent', border:'1px solid var(--border)',
-      color, cursor:'pointer', transition:'opacity .15s',
-    }}>{label}</button>
-  );
-}
-
-// ── Logs Modal ───────────────────────────────────────────────────────
-function LogsModal({ container, onClose }) {
-  const [logs, setLogs]   = useState('Lade…');
-  const [lines, setLines] = useState(150);
-
-  const load = async (n) => {
-    setLogs('Lade…');
-    try {
-      const r = await fetch(`/api/it/docker/logs?id=${encodeURIComponent(container.id)}&lines=${n}`);
-      const d = await r.json();
-      setLogs(d.ok ? d.logs || '(keine Ausgabe)' : `Fehler: ${d.error}`);
-    } catch (e) { setLogs(`Fehler: ${e.message}`); }
-  };
-
-  useEffect(() => { load(lines); }, []);
-
-  const changeLines = (n) => { setLines(n); load(n); };
+  useEffect(() => {
+    let aktuell = true;
+    setLogs('Lädt…');
+    fetch(`/api/it/docker/logs?id=${encodeURIComponent(container.id)}&lines=${lines}`)
+      .then(r => r.json())
+      .then(d => { if (aktuell) setLogs(d.ok ? d.logs || '(keine Ausgabe)' : `Fehler: ${d.error}`); })
+      .catch(e => { if (aktuell) setLogs(`Fehler: ${e.message}`); });
+    return () => { aktuell = false; };
+  }, [container.id, lines]);
 
   return (
-    <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.85)',
-      zIndex:200, display:'flex', alignItems:'center', justifyContent:'center' }}>
-      <div style={{ background:'var(--bg1)', border:'1px solid var(--border)',
-        borderRadius:10, padding:'1.25rem', width:'95%', maxWidth:960,
-        maxHeight:'85vh', display:'flex', flexDirection:'column' }}>
-        <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center',
-          marginBottom:'1rem', flexShrink:0 }}>
-          <div>
-            <span style={{ fontWeight:600, color:'var(--text1)' }}>Logs: {container.name}</span>
-            <span style={{ fontFamily:'DM Mono, monospace', fontSize:'.72rem',
-              color:'var(--text3)', marginLeft:'.6rem' }}>{container.id}</span>
-          </div>
-          <div style={{ display:'flex', gap:'.4rem', alignItems:'center' }}>
-            {[50,100,150,300].map(n => (
-              <button key={n} onClick={() => changeLines(n)} style={{
-                padding:'.2rem .5rem', borderRadius:5, fontSize:'.72rem',
-                background: lines === n ? 'rgba(184,49,31,.1)' : 'transparent',
-                border:`1px solid ${lines === n ? 'rgba(184,49,31,.4)' : 'var(--border)'}`,
-                color: lines === n ? 'var(--r)' : 'var(--text2)', cursor:'pointer' }}>
-                {n}
-              </button>
-            ))}
-            <button onClick={onClose} style={{ padding:'.25rem .6rem', borderRadius:6,
-              background:'var(--bg2)', border:'1px solid var(--border)',
-              color:'var(--text2)', cursor:'pointer', fontSize:'.78rem' }}>✕</button>
-          </div>
-        </div>
-        <pre style={{ flex:1, overflowY:'auto', background:'#0d1117',
-          border:'1px solid var(--border)', borderRadius:7, padding:'1rem',
-          fontFamily:'DM Mono, monospace', fontSize:'.72rem', lineHeight:1.6,
-          color:'#e6edf3', whiteSpace:'pre-wrap', wordBreak:'break-all', margin:0 }}>
-          {logs}
-        </pre>
+    <Dialog titel={`Protokoll: ${container.name}`} onClose={onClose} breite={980}>
+      <div style={{ marginBottom: 10 }}>
+        <Chips label="Zeilen" value={lines} onChange={setLines} items={['50', '100', '150', '300'].map(n => ({ id: n, label: `${n} Zeilen` }))} />
       </div>
-    </div>
+      <pre className="ui-ausgabe" style={{ maxHeight: '62vh' }}>{logs}</pre>
+    </Dialog>
   );
 }
 
-// ── Action Feedback Modal ─────────────────────────────────────────────
-function ActionModal({ title, result, onClose }) {
+function Rueckmeldung({ title, result, onClose }) {
   return (
-    <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.75)',
-      zIndex:200, display:'flex', alignItems:'center', justifyContent:'center' }}>
-      <div style={{ background:'var(--bg1)', border:'1px solid var(--border)',
-        borderRadius:10, padding:'1.5rem', width:360 }}>
-        <div style={{ fontWeight:600, color:'var(--text1)', marginBottom:'.75rem' }}>{title}</div>
-        <div style={{ fontSize:'.85rem',
-          color: result === null ? 'var(--text2)'
-               : result === true ? 'var(--green)' : 'var(--red2)' }}>
-          {result === null ? '⏳ Wird ausgeführt…' : result === true ? '✓ Erfolgreich.' : `✗ ${result}`}
-        </div>
-        {result !== null && (
-          <button onClick={onClose} style={{ marginTop:'1rem', padding:'.35rem .8rem',
-            background:'var(--bg2)', border:'1px solid var(--border)',
-            borderRadius:7, color:'var(--text2)', cursor:'pointer', fontSize:'.8rem' }}>
-            Schließen
-          </button>
-        )}
+    <Dialog titel={title} onClose={onClose} breite={420}>
+      <div aria-live="polite">
+        {result === null ? <p className="ui-hint">Wird ausgeführt…</p>
+          : <Meldung msg={result === true ? { ok: true, text: 'Erledigt.' } : { ok: false, text: String(result) }} />}
       </div>
+      {result !== null && <div className="ui-aktionen" style={{ marginTop: 14 }}><button type="button" className="btn btn-secondary" onClick={onClose}>Schließen</button></div>}
+    </Dialog>
+  );
+}
+
+// Update-Stand je Container (#396)
+function UpdateZelle({ u, onUpdate }) {
+  if (!u) return <span className="ui-table-sub">–</span>;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+      {u.status === 'aktuell' && <Tag tone="ok">aktuell</Tag>}
+      {u.status === 'update' && <span title="Für den gleichen Tag gibt es ein neueres Image"><Tag tone="warn">neues Image</Tag></span>}
+      {u.neue_version && <span title="Neue Version: Tag in docker-compose bzw. .env anpassen und den Stack neu starten (bewusst ohne Knopf)"><Tag tone="warn">{u.neue_version} verfügbar</Tag></span>}
+      {u.status === 'lokal' && <span title={u.hinweis}><Tag>lokal gebaut</Tag></span>}
+      {u.status === 'fehler' && <span title={u.hinweis}><Tag>nicht prüfbar</Tag></span>}
+      {u.hinweis && ['aktuell', 'version', 'update'].includes(u.status) && <span className="ui-table-sub" style={{ maxWidth: 220 }}>{u.hinweis}</span>}
+      {u.kann_aktualisieren && <button type="button" className="btn btn-secondary btn-sm" onClick={() => onUpdate(u)}>Aktualisieren</button>}
+      {u.status === 'update' && u.gesperrt && <span className="ui-table-sub">{u.gesperrt}</span>}
+      {u.watchtower === 'aus' && <span className="ui-table-sub" title="Watchtower-Label enable=false: wird nicht automatisch aktualisiert">Auto-Update aus</span>}
     </div>
   );
 }
 
-// ── Update-Status pro Container (#396) ───────────────────────────────
-function UpdateCell({ u, onUpdate }) {
-  if (!u) return <span style={{ fontSize:'.72rem', color:'var(--text3)' }}>–</span>;
-  const pill = (text, color, title) => (
-    <span title={title} style={{ fontSize:'.68rem', padding:'.1rem .4rem', borderRadius:4,
-      border:`1px solid ${color}`, color, fontFamily:'DM Mono, monospace', whiteSpace:'nowrap' }}>{text}</span>
-  );
+function UpdateVerlauf({ job, onClose }) {
+  const fertig = job?.fertig;
   return (
-    <div style={{ display:'flex', flexDirection:'column', gap:'.2rem', alignItems:'flex-start' }}>
-      {u.status === 'aktuell' && pill('✓ aktuell', 'var(--green)')}
-      {u.status === 'update' && pill('neues Image', 'var(--amber)', 'Für den gleichen Tag gibt es ein neueres Image')}
-      {u.neue_version && pill(`${u.neue_version} verfügbar`, '#3b82f6',
-        'Neue Version: Tag in docker-compose bzw. .env anpassen und den Stack neu starten (kein Knopf, bewusst)')}
-      {u.status === 'lokal' && pill('lokal gebaut', 'var(--text3)', u.hinweis)}
-      {u.status === 'fehler' && pill('nicht prüfbar', 'var(--text3)', u.hinweis)}
-      {u.hinweis && ['aktuell', 'version', 'update'].includes(u.status) && (
-        <span style={{ fontSize:'.66rem', color:'var(--amber)', maxWidth:220 }}>⚠ {u.hinweis}</span>
-      )}
-      {u.kann_aktualisieren && (
-        <button onClick={() => onUpdate(u)} style={{ padding:'.15rem .5rem', borderRadius:5, fontSize:'.72rem',
-          background:'rgba(232,160,32,.1)', border:'1px solid rgba(232,160,32,.4)', color:'var(--amber)', cursor:'pointer' }}>
-          ⬆ Update
-        </button>
-      )}
-      {u.status === 'update' && u.gesperrt && (
-        <span style={{ fontSize:'.66rem', color:'var(--text3)' }}>{u.gesperrt}</span>
-      )}
-      {u.watchtower === 'aus' && (
-        <span title="Watchtower-Label enable=false: wird nicht automatisch aktualisiert"
-          style={{ fontSize:'.64rem', color:'var(--text3)' }}>Auto-Update aus</span>
-      )}
-    </div>
-  );
-}
-
-// ── Update-Verlauf ───────────────────────────────────────────────────
-function UpdateModal({ job, onClose }) {
-  const done = job?.fertig;
-  return (
-    <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.8)',
-      zIndex:200, display:'flex', alignItems:'center', justifyContent:'center' }}>
-      <div style={{ background:'var(--bg1)', border:'1px solid var(--border)',
-        borderRadius:10, padding:'1.25rem', width:'95%', maxWidth:760, maxHeight:'80vh',
-        display:'flex', flexDirection:'column' }}>
-        <div style={{ fontWeight:600, color:'var(--text1)', marginBottom:'.6rem' }}>
-          Update: {job?.name}{' '}
-          <span style={{ fontSize:'.8rem', fontWeight:400,
-            color: !done ? 'var(--text2)' : job.ok ? 'var(--green)' : 'var(--red2)' }}>
-            {!done ? '⏳ läuft… (Image laden kann einige Minuten dauern)' : job.ok ? '✓ fertig' : '✗ fehlgeschlagen'}
-          </span>
-        </div>
-        <pre style={{ flex:1, overflowY:'auto', background:'#0d1117', border:'1px solid var(--border)',
-          borderRadius:7, padding:'.8rem', fontFamily:'DM Mono, monospace', fontSize:'.7rem',
-          lineHeight:1.55, color:'#e6edf3', whiteSpace:'pre-wrap', wordBreak:'break-all', margin:0, minHeight:120 }}>
-          {(job?.log || []).join('\n') || '…'}
-        </pre>
-        {done && (
-          <button onClick={onClose} style={{ marginTop:'.8rem', alignSelf:'flex-start', padding:'.35rem .8rem',
-            background:'var(--bg2)', border:'1px solid var(--border)', borderRadius:7,
-            color:'var(--text2)', cursor:'pointer', fontSize:'.8rem' }}>Schließen</button>
-        )}
+    <Dialog titel={`Update: ${job?.name}`} onClose={fertig ? onClose : () => {}} breite={780}>
+      <div aria-live="polite" style={{ marginBottom: 10 }}>
+        {!fertig ? <p className="ui-hint">Läuft… Das Laden des Images kann einige Minuten dauern.</p>
+          : <Meldung msg={job.ok ? { ok: true, text: 'Fertig.' } : { ok: false, text: 'Fehlgeschlagen, Einzelheiten stehen unten.' }} />}
       </div>
-    </div>
+      <pre className="ui-ausgabe" style={{ minHeight: 120, maxHeight: '55vh' }}>{(job?.log || []).join('\n') || '…'}</pre>
+      {fertig && <div className="ui-aktionen" style={{ marginTop: 14 }}><button type="button" className="btn btn-secondary" onClick={onClose}>Schließen</button></div>}
+    </Dialog>
   );
 }
 
@@ -239,6 +137,7 @@ export default function Docker() {
 
   const doAction = async (action, container) => {
     const labels = { restart:'Neustart', stop:'Stoppen', start:'Starten' };
+    if (action !== 'start' && !window.confirm(`${container.name} wirklich ${action === 'stop' ? 'stoppen' : 'neu starten'}? Der Dienst ist dann ${action === 'stop' ? 'nicht mehr' : 'kurz nicht'} erreichbar.`)) return;
     setActionMod({ title:`${labels[action]}: ${container.name}`, result:null });
     try {
       const r = await fetch('/api/it/docker/action', {
@@ -258,132 +157,67 @@ export default function Docker() {
   );
 
   return (
-    <div>
-      {logsFor && <LogsModal container={logsFor} onClose={() => setLogsFor(null)}/>}
-      {actionMod && <ActionModal {...actionMod}
-        onClose={() => { setActionMod(null); }}/>}
-      {updJob && <UpdateModal job={updJob} onClose={() => setUpdJob(null)}/>}
+    <div style={{ display: 'grid', gap: 16 }}>
+      {logsFor && <Protokoll container={logsFor} onClose={() => setLogsFor(null)} />}
+      {actionMod && <Rueckmeldung {...actionMod} onClose={() => setActionMod(null)} />}
+      {updJob && <UpdateVerlauf job={updJob} onClose={() => setUpdJob(null)} />}
 
-      {/* Header */}
-      <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center',
-        marginBottom:'1.2rem', flexWrap:'wrap', gap:'.5rem' }}>
-        <div>
-          <h1 style={{ fontSize:'1.15rem', fontWeight:600, color:'var(--text1)' }}>Docker Container</h1>
-          <p style={{ color:'var(--text2)', fontSize:'.8rem', marginTop:'.2rem' }}>
-            {containers.length} Container ·{' '}
-            <span style={{ color:'var(--green)' }}>{running} laufend</span>
-            {' · /var/run/docker.sock'}
-          </p>
-          <p style={{ color:'var(--text3)', fontSize:'.74rem', marginTop:'.15rem' }}>
-            {upd?.laeuft ? `⏳ Prüfe Updates…${upd.fortschritt ? ` ${upd.fortschritt.fertig}/${upd.fortschritt.gesamt}` : ''}`
-              : upd?.geprueft_am
-                ? <>Updates geprüft {new Date(upd.geprueft_am).toLocaleString('de-DE', { dateStyle:'short', timeStyle:'short' })}
-                    {' · '}<span style={{ color: updCount ? 'var(--amber)' : 'var(--green)' }}>
-                      {updCount ? `${updCount} mit Update` : 'alles aktuell'}</span></>
-                : 'Updates noch nicht geprüft'}
-            {upd?.fehler && <span style={{ color:'var(--red2)' }}> · Fehler: {upd.fehler}</span>}
-          </p>
-        </div>
-        <div style={{ display:'flex', gap:'.5rem' }}>
-          <input value={filter} onChange={e => setFilter(e.target.value)}
-            placeholder="Filter…" style={{ background:'var(--bg0)',
-              border:'1px solid var(--border)', borderRadius:7,
-              padding:'.3rem .7rem', color:'var(--text1)', fontSize:'.8rem',
-              outline:'none', width:140 }}/>
-          <button onClick={() => loadUpdates(true)} disabled={upd?.laeuft} style={{ padding:'.4rem .9rem',
-            background:'var(--bg2)', border:'1px solid var(--border)',
-            borderRadius:8, color:'var(--text2)', fontSize:'.82rem', cursor:'pointer' }}>
-            ⬆ Updates prüfen
-          </button>
-          <button onClick={load} style={{ padding:'.4rem .9rem',
-            background:'var(--bg2)', border:'1px solid var(--border)',
-            borderRadius:8, color:'var(--text2)', fontSize:'.82rem', cursor:'pointer' }}>
-            ↻ Aktualisieren
-          </button>
-        </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <span className="ui-hint" style={{ marginRight: 'auto' }} aria-live="polite">
+          {containers.length} Container, {running} laufen ·{' '}
+          {upd?.laeuft ? `prüfe Updates…${upd.fortschritt ? ` ${upd.fortschritt.fertig}/${upd.fortschritt.gesamt}` : ''}`
+            : upd?.geprueft_am ? `Updates geprüft ${fmtZeit(upd.geprueft_am)}: ${updCount ? `${updCount} mit Update` : 'alles aktuell'}`
+            : 'Updates noch nicht geprüft'}
+        </span>
+        <input className="form-input" style={{ width: 200 }} value={filter} onChange={e => setFilter(e.target.value)}
+          placeholder="Name oder Image" aria-label="Container filtern" />
+        <button type="button" className="btn btn-secondary" onClick={() => loadUpdates(true)} disabled={upd?.laeuft}>Updates prüfen</button>
+        <button type="button" className="btn btn-secondary" onClick={load} disabled={loading}>Neu laden</button>
       </div>
+      {upd?.fehler && <Meldung msg={{ ok: false, text: `Update-Prüfung: ${upd.fehler}` }} />}
+      {error && <Meldung msg={{ ok: false, text: `${error} – Docker ist für das Portal nicht erreichbar (Nutzer in der Gruppe docker?).` }} />}
 
-      {error && (
-        <div style={{ background:'rgba(224,80,80,.08)', border:'1px solid rgba(224,80,80,.3)',
-          borderRadius:9, padding:'.75rem 1rem', color:'var(--red2)', fontSize:'.85rem',
-          marginBottom:'1rem', fontFamily:'DM Mono, monospace' }}>
-          ✗ {error}
-          <div style={{ fontSize:'.78rem', color:'var(--text2)', marginTop:'.3rem' }}>
-            Prüfe: <code>usermod -aG docker radmin</code> und pm2 danach neu starten
-          </div>
-        </div>
-      )}
-
-      {loading ? (
-        <div style={{ color:'var(--text3)', textAlign:'center', padding:'3rem' }}>Lade Container…</div>
-      ) : (
-        <div style={{ background:'var(--bg1)', border:'1px solid var(--border)',
-          borderRadius:9, overflow:'hidden' }}>
-          <div style={{ overflowX:'auto' }}>
-            <table style={{ width:'100%', borderCollapse:'collapse' }}>
+      {loading && !containers.length ? <Laedt text="Lade Container…" /> : (
+        <Panel>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="ui-table" style={{ minWidth: 860 }}>
               <thead>
-                <tr style={{ background:'var(--bg2)', borderBottom:'1px solid var(--border)' }}>
-                  {['ID','Name','Image','Status','CPU','RAM','Update','Aktionen'].map(h => (
-                    <th key={h} style={{ textAlign:'left', padding:'.5rem .65rem',
-                      fontSize:'.65rem', textTransform:'uppercase', letterSpacing:'.08em',
-                      color:'var(--text3)', fontFamily:'DM Mono, monospace', whiteSpace:'nowrap' }}>{h}</th>
-                  ))}
-                </tr>
+                <tr><th>Name</th><th>Image</th><th>Zustand</th><th className="r">CPU</th><th className="r">RAM</th><th>Update</th><th className="r">Aktionen</th></tr>
               </thead>
               <tbody>
-                {filtered.map(c => (
-                  <tr key={c.id} style={{ borderBottom:'1px solid rgba(255,255,255,.04)' }}>
-                    <td style={{ padding:'.5rem .65rem', fontFamily:'DM Mono, monospace',
-                      fontSize:'.72rem', color:'var(--text3)' }}>{c.id}</td>
-                    <td style={{ padding:'.5rem .65rem', fontWeight:500, fontSize:'.85rem',
-                      color:'var(--text1)' }}>{c.name}</td>
-                    <td style={{ padding:'.5rem .65rem', fontSize:'.75rem', color:'var(--text2)',
-                      maxWidth:160, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
-                      {c.image}
-                    </td>
-                    <td style={{ padding:'.5rem .65rem' }}>
-                      <StateBadge state={c.state}/>
-                      <div style={{ fontSize:'.68rem', color:'var(--text3)',
-                        marginTop:'.15rem', fontFamily:'DM Mono, monospace' }}>{c.status}</div>
-                    </td>
-                    <td style={{ padding:'.5rem .65rem', fontFamily:'DM Mono, monospace',
-                      fontSize:'.75rem', color:'var(--text2)' }}>{c.cpu}</td>
-                    <td style={{ padding:'.5rem .65rem', fontFamily:'DM Mono, monospace',
-                      fontSize:'.75rem', color:'var(--text2)' }}>{c.mem}</td>
-                    <td style={{ padding:'.5rem .65rem' }}>
-                      <UpdateCell u={updByName[c.name]} onUpdate={startUpdate}/>
-                    </td>
-                    <td style={{ padding:'.5rem .65rem' }}>
-                      <div style={{ display:'flex', gap:'.3rem' }}>
-                        {c.state === 'running' ? (
-                          <>
-                            <ActBtn label="↺" title="Restart"
-                              onClick={() => doAction('restart', c)} color="var(--amber)"/>
-                            <ActBtn label="■" title="Stop"
-                              onClick={() => doAction('stop', c)} color="var(--red2)"/>
-                          </>
-                        ) : (
-                          <ActBtn label="▶" title="Start"
-                            onClick={() => doAction('start', c)} color="var(--green)"/>
-                        )}
-                        <ActBtn label="≡" title="Logs"
-                          onClick={() => setLogsFor(c)} color="var(--text2)"/>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {filtered.map(c => {
+                  const [ton, wort] = ZUSTAND[c.state] || ['mute', c.state];
+                  return (
+                    <tr key={c.id}>
+                      <td><b>{c.name}</b><br /><span className="ui-table-sub">{c.id}</span></td>
+                      <td style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={c.image}>{c.image}</td>
+                      <td><Tag tone={ton}>{wort}</Tag><br /><span className="ui-table-sub">{c.status}</span></td>
+                      <td className="r">{c.cpu}</td>
+                      <td className="r">{c.mem}</td>
+                      <td><UpdateZelle u={updByName[c.name]} onUpdate={startUpdate} /></td>
+                      <td>
+                        <div className="ui-aktionen" style={{ gap: 6, justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
+                          {c.state === 'running' ? (
+                            <>
+                              <button type="button" className="btn btn-secondary btn-sm" onClick={() => doAction('restart', c)}>Neustart</button>
+                              <button type="button" className="btn btn-secondary btn-sm" onClick={() => doAction('stop', c)}>Stoppen</button>
+                            </>
+                          ) : (
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => doAction('start', c)}>Starten</button>
+                          )}
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setLogsFor(c)}>Protokoll</button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
                 {filtered.length === 0 && (
-                  <tr>
-                    <td colSpan={8} style={{ padding:'2rem', textAlign:'center',
-                      color:'var(--text3)', fontSize:'.82rem' }}>
-                      {filter ? 'Keine Container gefunden.' : 'Keine Container vorhanden.'}
-                    </td>
-                  </tr>
+                  <tr><td colSpan={7}>{filter ? 'Kein Container passt zum Filter.' : 'Keine Container vorhanden.'}</td></tr>
                 )}
               </tbody>
             </table>
           </div>
-        </div>
+        </Panel>
       )}
     </div>
   );
