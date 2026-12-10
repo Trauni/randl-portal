@@ -1,6 +1,9 @@
+// Persönlich → Dashboard: Begrüßung, Stempeluhr, Kennzahlen je Bereich, Projekte, Bestellungen, Notizen.
+// Aussehen: Bausteine des neuen Looks (#609), Abläufe unverändert.
 import { useState, useEffect, useCallback, cloneElement } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { Panel, Tag } from '../ui';
 
 const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni',
                 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
@@ -22,21 +25,17 @@ const uhr = (sek) => {
 };
 
 const ANTRAG_STATUS = {
-  pending:   { text: 'Ausstehend', farbe: 'var(--r)' },
-  approved:  { text: 'Genehmigt',  farbe: 'var(--text3)' },
-  rejected:  { text: 'Abgelehnt',  farbe: 'var(--text3)' },
-  cancelled: { text: 'Storniert',  farbe: 'var(--text3)' },
+  pending:   { text: 'Ausstehend', tone: 'warn' },
+  approved:  { text: 'Genehmigt',  tone: 'ok' },
+  rejected:  { text: 'Abgelehnt',  tone: 'err' },
+  cancelled: { text: 'Storniert',  tone: 'mute' },
 };
 
-const karte = {
-  background: 'var(--bg1)', border: '1px solid var(--border)',
-  borderRadius: '9px', padding: '16px 18px',
-};
-
-const ueberschrift = {
-  fontSize: '11px', fontWeight: 700, color: 'var(--text3)',
-  textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '12px',
-};
+const Karte = ({ titel, aktionen, children }) => (
+  <Panel title={titel} actions={aktionen}><div className="ui-panel-body">{children}</div></Panel>
+);
+const leise = { fontSize: '14px', color: 'var(--text2)' };
+const zeile = { display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 0', borderBottom: '1px solid var(--border)', fontSize: '14px' };
 
 const ICON = {
   uhr:      'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 6v6l4 2',
@@ -128,10 +127,10 @@ function Stempeluhr({ p, onGeaendert }) {
       <div className="stempel-uhr">{laufend ? uhr(sek) : stunden(p.heuteSekunden).replace(' h', '')}</div>
       <div className="stempel-sub">{laufend ? 'aktueller Eintrag' : 'heute erfasst'}</div>
       <div className="stempel-knoepfe">
-        {!laufend && <button className="dbtn dbtn--primaer" disabled={busy} onClick={() => aktion('/api/zeit/start')}>Einstempeln</button>}
-        {zustand === 'laufend' && <button className="dbtn" disabled={busy} onClick={() => aktion(`/api/zeit/${laufend.id}/pause`)}>Pause</button>}
-        {zustand === 'pausiert' && <button className="dbtn dbtn--primaer" disabled={busy} onClick={() => aktion(`/api/zeit/${laufend.id}/fortsetzen`)}>Weiter</button>}
-        {laufend && <button className="dbtn" disabled={busy} onClick={() => aktion(`/api/zeit/${laufend.id}/stop`)}>Ausstempeln</button>}
+        {!laufend && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => aktion('/api/zeit/start')}>Einstempeln</button>}
+        {zustand === 'laufend' && <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => aktion(`/api/zeit/${laufend.id}/pause`)}>Pause</button>}
+        {zustand === 'pausiert' && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => aktion(`/api/zeit/${laufend.id}/fortsetzen`)}>Weiter</button>}
+        {laufend && <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => aktion(`/api/zeit/${laufend.id}/stop`)}>Ausstempeln</button>}
       </div>
       {fehler && <div className="stempel-fehler">{fehler}</div>}
     </div>
@@ -146,7 +145,7 @@ function Zeitleiste({ jahr, monat, projekte }) {
     ? heute.getDate() : null;
 
   if (!projekte.length) {
-    return <div style={{ fontSize: '13px', color: 'var(--text3)', padding: '24px 0' }}>
+    return <div style={{ ...leise, padding: '12px 0' }}>
       Keine Projekte in diesem Monat.
     </div>;
   }
@@ -162,7 +161,7 @@ function Zeitleiste({ jahr, monat, projekte }) {
           <div />
           {Array.from({ length: tage }, (_, i) => (
             <div key={i} style={{
-              fontSize: '9px', textAlign: 'center', color: heuteTag === i + 1 ? 'var(--r)' : 'var(--text3)',
+              fontSize: '10px', textAlign: 'center', color: heuteTag === i + 1 ? 'var(--r)' : 'var(--text2)',
               fontWeight: heuteTag === i + 1 ? 700 : 400,
             }}>{i + 1}</div>
           ))}
@@ -180,15 +179,15 @@ function Zeitleiste({ jahr, monat, projekte }) {
               gap: '1px', alignItems: 'center', marginBottom: '3px',
             }}>
               <div style={{
-                fontSize: '11.5px', color: 'var(--text2)', paddingRight: '8px',
+                fontSize: '13px', color: 'var(--text1)', paddingRight: '8px',
                 whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
               }} title={p.name}>{p.name}</div>
               {(() => {
                 const stil = {
                   gridColumn: `${start + 1} / ${ende + 2}`,
-                  background: farbe, borderRadius: '3px', height: '18px',
+                  background: farbe, borderRadius: '3px', height: '20px',
                   display: 'flex', alignItems: 'center', paddingLeft: '5px',
-                  fontSize: '10px', color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden',
+                  fontSize: '11px', color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden',
                   textDecoration: 'none',
                 };
                 const titel = `${p.name}\n${dat(p.von)} – ${dat(p.bis)}\n${p.status}`
@@ -235,37 +234,21 @@ function NotizenKarte() {
   };
   const offene = Array.isArray(notizen) ? notizen.filter(n => !n.done) : [];
   return (
-    <div style={karte}>
-      <div style={ueberschrift}>Notizen</div>
-      <form onSubmit={anlegen} style={{ display: 'flex', gap: '6px', marginBottom: '10px' }}>
-        <input value={text} onChange={e => setText(e.target.value)} placeholder="Neue Notiz…"
-          style={{
-            flex: 1, fontSize: '12.5px', padding: '7px 9px', borderRadius: '6px',
-            border: '1px solid var(--border)', background: 'var(--bg2)', color: 'var(--text1)',
-          }} />
-        <button type="submit" disabled={speichert || !text.trim()} style={{
-          fontSize: '12px', padding: '0 12px', borderRadius: '6px', border: 'none',
-          background: 'var(--r)', color: '#fff', cursor: 'pointer',
-        }}>+</button>
+    <Karte titel="Notizen">
+      <form onSubmit={anlegen} style={{ display: 'flex', gap: '8px', marginBottom: '6px' }}>
+        <input className="form-input" value={text} onChange={e => setText(e.target.value)} placeholder="Neue Notiz…" aria-label="Neue Notiz" style={{ flex: 1, fontSize: '14px' }} />
+        <button type="submit" className="btn btn-primary" disabled={speichert || !text.trim()} aria-label="Notiz anlegen">+</button>
       </form>
-      {!notizen && <div style={{ fontSize: '13px', color: 'var(--text3)' }}>lädt…</div>}
-      {notizen?.fehler && <div style={{ fontSize: '12px', color: 'var(--text3)' }}>nicht abrufbar</div>}
-      {notizen && !notizen.fehler && offene.length === 0 && (
-        <div style={{ fontSize: '12.5px', color: 'var(--text3)' }}>Keine offenen Notizen.</div>
-      )}
+      {!notizen && <div style={leise}>lädt…</div>}
+      {notizen?.fehler && <div style={leise}>nicht abrufbar</div>}
+      {notizen && !notizen.fehler && offene.length === 0 && <div style={leise}>Keine offenen Notizen.</div>}
       {offene.map(n => (
-        <div key={n.id} style={{
-          display: 'flex', alignItems: 'center', gap: '8px',
-          padding: '6px 0', borderBottom: '1px solid var(--border)',
-        }}>
-          <span style={{ fontSize: '12.5px', color: 'var(--text1)', flex: 1 }}>{n.text}</span>
-          <button onClick={() => erledigt(n)} style={{
-            fontSize: '10.5px', padding: '2px 8px', borderRadius: '9px', whiteSpace: 'nowrap',
-            background: 'var(--bg3)', color: 'var(--text3)', border: '1px solid var(--border)', cursor: 'pointer',
-          }}>Erledigt</button>
+        <div key={n.id} style={zeile}>
+          <span style={{ color: 'var(--text1)', flex: 1 }}>{n.text}</span>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => erledigt(n)}>Erledigt</button>
         </div>
       ))}
-    </div>
+    </Karte>
   );
 }
 
@@ -415,7 +398,7 @@ export default function Dashboard() {
   const rasterKlasse = 'dash-grid' + (darfZelte ? ' dash-mit-projekten' : ' dash-ohne-projekte') + (zeigeRechts ? ' dash-drei' : '');
 
   return (
-    <div style={{ padding: '20px 24px', maxWidth: '1900px' }}>
+    <div style={{ maxWidth: '1900px' }}>
       {/* Kopf: Begrüßung, offene Punkte, Stempeluhr */}
       <div className="dash-hero dash-auftritt">
         <div className="dash-hero-text">
@@ -423,7 +406,7 @@ export default function Dashboard() {
             {uhrzeit.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}
             <span className="dash-hero-uhr">{uhrzeit.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</span>
           </div>
-          <div className="dash-hero-gruss">{gruss}, {vorname || 'willkommen'}</div>
+          <h1 className="page-title dash-hero-gruss">{gruss}, {vorname || 'willkommen'}</h1>
           <div className="dash-aufgaben">
             {daten && aufgaben.length === 0 && <span className="dash-chip dash-chip--ok">Alles erledigt — nichts Offenes in deinen Bereichen</span>}
             {aufgaben.map((a, i) => {
@@ -453,107 +436,78 @@ export default function Dashboard() {
       <div className={rasterKlasse} style={{ marginTop: '16px' }}>
         {/* Links: Schnellzugriff, Anträge, Abwesenheiten */}
         <div className="dash-spalte">
-          <div style={karte}>
-            <div style={ueberschrift}>Schnellzugriff</div>
+          <Karte titel="Schnellzugriff">
             <div className="dash-schnell">
               {schnell.map(([ziel, text]) => <Link key={ziel} to={ziel} className="dash-schnell-link">{text}</Link>)}
             </div>
-          </div>
+          </Karte>
 
-          <div style={karte}>
-            <div style={ueberschrift}>Meine letzten Anträge</div>
-            {!daten?.meineAntraege?.length && (
-              <div style={{ fontSize: '13px', color: 'var(--text3)' }}>Keine Anträge vorhanden.</div>
-            )}
+          <Karte titel="Meine letzten Anträge">
+            {!daten?.meineAntraege?.length && <div style={leise}>Keine Anträge vorhanden.</div>}
             {daten?.meineAntraege?.map(a => (
-              <div key={a.id} style={{
-                display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                padding: '7px 0', borderBottom: '1px solid var(--border)', fontSize: '12.5px',
-              }}>
-                <span style={{ color: 'var(--text2)' }}>
+              <div key={a.id} style={{ ...zeile, justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--text1)' }}>
                   {dat(a.start_date)} – {dat(a.end_date)}
-                  <span style={{ color: 'var(--text3)', marginLeft: '6px' }}>{a.art === 'gleitzeitabbau' ? 'Gleitzeitabbau · ' : ''}{a.abbau_von ? `${String(a.abbau_von).slice(0, 5)}–${String(a.abbau_bis).slice(0, 5)} Uhr` : `${a.days_count} Tage`}</span>
+                  <span style={{ color: 'var(--text2)', marginLeft: '8px', fontSize: '13px' }}>{a.art === 'gleitzeitabbau' ? 'Gleitzeitabbau · ' : ''}{a.abbau_von ? `${String(a.abbau_von).slice(0, 5)}–${String(a.abbau_bis).slice(0, 5)} Uhr` : `${a.days_count} Tage`}</span>
                 </span>
-                <span style={{
-                  fontSize: '11px', padding: '2px 8px', borderRadius: '10px',
-                  background: 'var(--bg3)',
-                  color: (ANTRAG_STATUS[a.status] || {}).farbe || 'var(--text2)',
-                }}>{(ANTRAG_STATUS[a.status] || {}).text || a.status}</span>
+                <Tag tone={(ANTRAG_STATUS[a.status] || {}).tone}>{(ANTRAG_STATUS[a.status] || {}).text || a.status}</Tag>
               </div>
             ))}
-            <Link to="/urlaub" style={{ fontSize: '12px', color: 'var(--r)', textDecoration: 'none', display: 'inline-block', marginTop: '9px' }}>
-              Alle anzeigen →
-            </Link>
-          </div>
+            <Link to="/urlaub" className="ui-link" style={{ fontSize: '14px', display: 'inline-block', marginTop: '10px' }}>Alle anzeigen →</Link>
+          </Karte>
 
-          <div style={karte}>
-            <div style={{ ...ueberschrift, marginBottom: '8px' }}>Diese Woche abwesend</div>
-            {!abwesend && <div style={{ fontSize: '13px', color: 'var(--text3)' }}>lädt…</div>}
-            {abwesend?.fehler && <div style={{ fontSize: '12px', color: 'var(--text3)' }}>nicht abrufbar</div>}
-            {abwesend?.abwesend?.length === 0 && (
-              <div style={{ fontSize: '12.5px', color: 'var(--text3)' }}>Keine Abwesenheiten erfasst</div>
-            )}
+          <Karte titel="Diese Woche abwesend">
+            {!abwesend && <div style={leise}>lädt…</div>}
+            {abwesend?.fehler && <div style={leise}>nicht abrufbar</div>}
+            {abwesend?.abwesend?.length === 0 && <div style={leise}>Keine Abwesenheiten erfasst</div>}
             {abwesend?.abwesend?.map((a, i) => (
-              <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: 'var(--text1)', padding: '4px 0' }}>
+              <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', color: 'var(--text1)', padding: '5px 0' }}>
                 <span className="dash-avatar">{a.name.split(' ').filter(Boolean).slice(0, 2).map(s => s[0]).join('').toUpperCase()}</span>
                 <span style={{ flex: 1 }}>{a.name}</span>
-                <span style={{ fontSize: '11px', color: 'var(--text3)' }}>{a.typ} · bis {datKurz(a.bis)}</span>
+                <span style={{ fontSize: '13px', color: 'var(--text2)' }}>{a.typ} · bis {datKurz(a.bis)}</span>
               </div>
             ))}
-          </div>
+          </Karte>
         </div>
 
         {/* Mitte: Projekte aus Rentman, nur mit Bereich zeltverleih.projekte (ohne GF/Backoffice nur Zelte) */}
         {darfZelte && (
           <div className="dash-spalte">
-            <div style={karte}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px', gap: '8px', flexWrap: 'wrap' }}>
-                <div style={{ ...ueberschrift, marginBottom: 0 }}>{nurZelte ? 'Zeltprojekte' : 'Projekte'} — Mietzeiträume</div>
-                <div style={{ display: 'flex', gap: '5px', alignItems: 'center' }}>
-                  <button onClick={() => blaettern(-1)} style={blaetterKnopf} aria-label="Vormonat">‹</button>
-                  <span style={{ fontSize: '12.5px', color: 'var(--text1)', minWidth: '110px', textAlign: 'center' }}>
-                    {MONATE[kalMonat - 1]} {kalJahr}
-                  </span>
-                  <button onClick={() => blaettern(1)} style={blaetterKnopf} aria-label="Folgemonat">›</button>
-                  <button onClick={() => { setKalJahr(jetzt.getFullYear()); setKalMonat(jetzt.getMonth() + 1); }}
-                    style={{ ...blaetterKnopf, width: 'auto', padding: '0 9px' }}>Heute</button>
-                </div>
-              </div>
-              {!kalender && <div style={{ fontSize: '13px', color: 'var(--text3)' }}>lädt…</div>}
-              {kalender?.fehler && <div style={{ fontSize: '13px', color: 'var(--red2)' }}>Rentman nicht erreichbar</div>}
+            <Karte titel={`${nurZelte ? 'Zeltprojekte' : 'Projekte'} · Mietzeiträume`} aktionen={<>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => blaettern(-1)} aria-label="Vormonat">‹</button>
+              <span style={{ fontSize: '14px', color: 'var(--text1)', minWidth: '120px', textAlign: 'center', alignSelf: 'center' }}>{MONATE[kalMonat - 1]} {kalJahr}</span>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => blaettern(1)} aria-label="Folgemonat">›</button>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setKalJahr(jetzt.getFullYear()); setKalMonat(jetzt.getMonth() + 1); }}>Heute</button>
+            </>}>
+              {!kalender && <div style={leise}>lädt…</div>}
+              {kalender?.fehler && <div style={{ ...leise, color: 'var(--err-fg)' }}>Rentman nicht erreichbar</div>}
               {kalender?.projekte && (
                 <Zeitleiste jahr={kalender.jahr} monat={kalender.monat} projekte={kalender.projekte} />
               )}
-            </div>
+            </Karte>
 
-            <div style={karte}>
-              <div style={ueberschrift}>{nurZelte ? 'Nächste Zeltprojekte' : 'Nächste Projekte'}</div>
-              {!naechste && <div style={{ fontSize: '13px', color: 'var(--text3)' }}>lädt…</div>}
-              {naechste?.fehler && <div style={{ fontSize: '13px', color: 'var(--red2)' }}>Rentman nicht erreichbar</div>}
-              {naechste?.projekte?.length === 0 && (
-                <div style={{ fontSize: '13px', color: 'var(--text3)' }}>Keine anstehenden Projekte.</div>
-              )}
+            <Karte titel={nurZelte ? 'Nächste Zeltprojekte' : 'Nächste Projekte'}>
+              {!naechste && <div style={leise}>lädt…</div>}
+              {naechste?.fehler && <div style={{ ...leise, color: 'var(--err-fg)' }}>Rentman nicht erreichbar</div>}
+              {naechste?.projekte?.length === 0 && <div style={leise}>Keine anstehenden Projekte.</div>}
               {naechste?.projekte?.map(pr => {
                 const Zeile = pr.link ? 'a' : 'div';
                 return (
                   <Zeile key={pr.id}
                     {...(pr.link ? { href: pr.link, target: '_blank', rel: 'noreferrer', title: 'In Rentman öffnen' } : {})}
                     className={'dash-projekt' + (pr.link ? ' dash-projekt--link' : '')}>
-                    <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: pr.farbe || 'var(--r)', flexShrink: 0 }} />
-                    <span style={{ fontSize: '12.5px', color: 'var(--text1)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: pr.farbe || 'var(--r)', flexShrink: 0 }} />
+                    <span style={{ fontSize: '14px', color: 'var(--text1)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {pr.name}
                     </span>
-                    <span style={{ fontSize: '11.5px', color: 'var(--text3)', whiteSpace: 'nowrap' }}>
+                    <span style={{ fontSize: '13px', color: 'var(--text2)', whiteSpace: 'nowrap' }}>
                       {dat(pr.von)} – {dat(pr.bis)}
                     </span>
-                    <span style={{
-                      fontSize: '10.5px', padding: '2px 7px', borderRadius: '9px',
-                      background: 'var(--bg3)', color: 'var(--text3)', whiteSpace: 'nowrap',
-                    }}>{pr.status}</span>
+                    <Tag>{pr.status}</Tag>
                   </Zeile>
                 );
               })}
-            </div>
+            </Karte>
           </div>
         )}
 
@@ -562,55 +516,39 @@ export default function Dashboard() {
           <div className="dash-rechts">
             <div className="dash-spalte">
               {bestellungen?.bestellungen && (
-                <div style={karte}>
-                  <div style={ueberschrift}>Letzte Gasbestellungen</div>
-                  {bestellungen.bestellungen.map(b => (
-                    <div key={b.id} style={{
-                      display: 'flex', alignItems: 'center', gap: '10px',
-                      padding: '8px 0', borderBottom: '1px solid var(--border)',
-                    }}>
-                      <span style={{ fontSize: '12.5px', color: 'var(--text1)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {b.kunde}
-                        <span style={{ color: 'var(--text3)', marginLeft: '6px', fontSize: '11px' }}>{b.kundennummer}</span>
-                      </span>
-                      <span style={{ fontSize: '12px', color: 'var(--text2)', whiteSpace: 'nowrap' }}>
-                        {Number(b.betrag).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' })}
-                      </span>
-                      {(() => {
-                        const zustand = b.storniert ? 'storniert'
-                                       : b.serStatus === 'ok' ? 'ok'
-                                       : b.serStatus === 'pending' ? 'pending' : 'offen';
-                        const text = { storniert: 'storniert', ok: 'SER ok', pending: 'übermittelt, offen', offen: 'nicht übertragen' }[zustand];
-                        const bg = { storniert: 'var(--bg3)', ok: 'var(--bg3)', pending: 'var(--amber)', offen: 'var(--r)' }[zustand];
-                        const farbe = { storniert: 'var(--text3)', ok: 'var(--text3)', pending: '#fff', offen: '#fff' }[zustand];
-                        return (
-                          <span style={{
-                            fontSize: '10.5px', padding: '2px 7px', borderRadius: '9px', whiteSpace: 'nowrap',
-                            background: bg, color: farbe, opacity: b.storniert ? 0.7 : 1,
-                          }} title={b.serFehler || ''}>{text}</span>
-                        );
-                      })()}
-                    </div>
-                  ))}
-                  <Link to="/finance/bestellungen" style={{ fontSize: '12px', color: 'var(--r)', textDecoration: 'none', display: 'inline-block', marginTop: '9px' }}>
-                    Alle Bestellungen →
-                  </Link>
-                </div>
+                <Karte titel="Letzte Gasbestellungen">
+                  {bestellungen.bestellungen.map(b => {
+                    const zustand = b.storniert ? 'storniert'
+                                   : b.serStatus === 'ok' ? 'ok'
+                                   : b.serStatus === 'pending' ? 'pending' : 'offen';
+                    const text = { storniert: 'storniert', ok: 'SER ok', pending: 'übermittelt, offen', offen: 'nicht übertragen' }[zustand];
+                    const tone = { storniert: 'mute', ok: 'ok', pending: 'warn', offen: 'err' }[zustand];
+                    return (
+                      <div key={b.id} style={zeile}>
+                        <span style={{ color: 'var(--text1)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {b.kunde}
+                          <span style={{ color: 'var(--text2)', marginLeft: '8px', fontSize: '13px' }}>{b.kundennummer}</span>
+                        </span>
+                        <span style={{ color: 'var(--text1)', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                          {Number(b.betrag).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' })}
+                        </span>
+                        <span title={b.serFehler || ''} style={b.storniert ? { opacity: 0.7 } : undefined}><Tag tone={tone}>{text}</Tag></span>
+                      </div>
+                    );
+                  })}
+                  <Link to="/finance/bestellungen" className="ui-link" style={{ fontSize: '14px', display: 'inline-block', marginTop: '10px' }}>Alle Bestellungen →</Link>
+                </Karte>
               )}
               {hasArea('notizen') && <NotizenKarte />}
               {doku?.seiten?.length > 0 && (
-                <div style={karte}>
-                  <div style={ueberschrift}>Zuletzt in der Doku geändert</div>
+                <Karte titel="Zuletzt in der Doku geändert">
                   {doku.seiten.map(s => (
-                    <a key={s.id} href={s.url} target="_blank" rel="noreferrer" style={{
-                      display: 'block', padding: '5px 0', fontSize: '12.5px',
-                      color: 'var(--text2)', textDecoration: 'none',
-                    }}>
+                    <a key={s.id} href={s.url} target="_blank" rel="noreferrer" style={{ display: 'block', padding: '6px 0', fontSize: '14px', color: 'var(--text1)', textDecoration: 'none' }}>
                       {s.name}
-                      <span style={{ color: 'var(--text3)', fontSize: '11px', marginLeft: '6px' }}>{dat(s.geaendert)}</span>
+                      <span style={{ color: 'var(--text2)', fontSize: '13px', marginLeft: '8px' }}>{dat(s.geaendert)}</span>
                     </a>
                   ))}
-                </div>
+                </Karte>
               )}
             </div>
           </div>
@@ -626,66 +564,60 @@ export default function Dashboard() {
           padding: 20px 22px; border-radius: 12px; border: 1px solid var(--border); margin-bottom: 18px;
           background: radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--r) 16%, var(--bg1)) 0%, var(--bg1) 55%); }
         .dash-hero-text { flex: 1 1 360px; min-width: 0; }
-        .dash-hero-datum { font-size: 12px; color: var(--text2); display: flex; gap: 10px; align-items: baseline; }
-        .dash-hero-uhr { font-family: 'DM Mono', monospace; color: var(--text3); font-variant-numeric: tabular-nums; }
-        .dash-hero-gruss { font-size: 22px; font-weight: 700; color: var(--text1); margin: 2px 0 12px; text-wrap: balance; }
+        .dash-hero-datum { font-size: 14px; color: var(--text2); display: flex; gap: 10px; align-items: baseline; }
+        .dash-hero-uhr { color: var(--text2); font-variant-numeric: tabular-nums; }
+        .dash-hero-gruss { margin: 4px 0 14px; text-wrap: balance; }
         .dash-aufgaben { display: flex; flex-wrap: wrap; gap: 6px; }
         .dash-chip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px;
-          background: var(--bg2); border: 1px solid var(--border); color: var(--text1); font-size: 12.5px; text-decoration: none;
+          background: var(--bg2); border: 1px solid var(--border); color: var(--text1); font-size: 14px; text-decoration: none;
           transition: border-color .15s, transform .15s; }
         a.dash-chip:hover { border-color: var(--r); }
         a.dash-chip:active { transform: scale(.97); }
         .dash-chip--ok { color: var(--text2); }
         .dash-chip-punkt { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
         .dash-chip-punkt--warn { background: var(--r); box-shadow: 0 0 0 3px color-mix(in srgb, var(--r) 25%, transparent); }
-        .dash-chip-punkt--amber { background: var(--amber); }
+        .dash-chip-punkt--amber { background: #d68c00; }
 
         .stempel { flex: 0 0 240px; background: var(--bg2); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; }
-        .stempel-zeile { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text2); }
+        .stempel-zeile { display: flex; align-items: center; gap: 7px; font-size: 14px; color: var(--text2); }
         .stempel-punkt { width: 8px; height: 8px; border-radius: 50%; background: var(--text3); }
         .stempel-punkt--laufend { background: var(--green); animation: stempelPuls 1.6s ease-in-out infinite; }
-        .stempel-punkt--pausiert { background: var(--amber); }
+        .stempel-punkt--pausiert { background: #d68c00; }
         @keyframes stempelPuls { 0%,100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--green) 55%, transparent); } 50% { box-shadow: 0 0 0 5px transparent; } }
         @media (prefers-reduced-motion: reduce) { .stempel-punkt--laufend { animation: none; } }
-        .stempel-uhr { font-family: 'DM Mono', monospace; font-size: 28px; font-weight: 500; color: var(--text1); font-variant-numeric: tabular-nums; margin-top: 6px; line-height: 1.1; }
-        .stempel-sub { font-size: 11px; color: var(--text3); margin-bottom: 10px; }
-        .stempel-knoepfe { display: flex; gap: 6px; margin-top: auto; }
-        .stempel-fehler { font-size: 11.5px; color: var(--red2); margin-top: 6px; }
-        .dbtn { flex: 1; font: inherit; font-size: 12.5px; font-weight: 600; padding: 7px 10px; border-radius: 7px; cursor: pointer;
-          border: 1px solid var(--border); background: var(--bg1); color: var(--text1); transition: background .12s, transform .12s; }
-        .dbtn:hover { background: var(--bg3); }
-        .dbtn:active { transform: scale(.96); }
-        .dbtn:disabled { opacity: .6; cursor: default; }
-        .dbtn--primaer { background: var(--r); border-color: var(--r); color: #fff; }
-        .dbtn--primaer:hover { background: var(--r2); }
+        .stempel-uhr { font-family: var(--font-display); font-size: 44px; font-weight: 400; letter-spacing: .02em; color: var(--text1); font-variant-numeric: tabular-nums; margin-top: 6px; line-height: 1; }
+        .stempel-sub { font-size: 13px; color: var(--text2); margin-bottom: 12px; }
+        .stempel-knoepfe { display: flex; gap: 8px; margin-top: auto; }
+        .stempel-knoepfe .btn { flex: 1; justify-content: center; font-size: 14px; }
+        .stempel-fehler { font-size: 13px; color: var(--err-fg); margin-top: 6px; }
 
-        .dash-gruppe { font-size: 11px; font-weight: 700; color: var(--text3); text-transform: uppercase; letter-spacing: .08em; margin: 4px 0 8px; }
-        .dash-kacheln { display: grid; gap: 12px; margin-bottom: 14px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
-        .dk { position: relative; overflow: hidden; background: var(--bg1); border: 1px solid var(--border); border-radius: 9px; padding: 14px 16px; display: block; text-decoration: none; }
+        .dash-gruppe { font-family: var(--font-head); font-size: 20px; font-weight: 700; color: var(--text1); margin: 4px 0 8px; }
+        .dash-kacheln { display: grid; gap: 12px; margin-bottom: 14px; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+        .dk { position: relative; overflow: hidden; background: var(--bg1); border: 1px solid var(--border); border-radius: var(--radius-card); padding: 14px 16px; display: block; text-decoration: none; }
         .dk--link { transition: border-color .15s, transform .15s; }
         .dk--link:hover { border-color: var(--r); transform: translateY(-1px); }
         .dk--link:active { transform: scale(.98); }
         .dk-kopf { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
         .dk-icon { width: 28px; height: 28px; border-radius: 7px; display: flex; align-items: center; justify-content: center; background: var(--bg2); color: var(--text2); flex-shrink: 0; }
-        .dk-label { font-size: 11px; font-weight: 700; color: var(--text3); text-transform: uppercase; letter-spacing: .06em; line-height: 1.25; }
-        .dk-wert { font-size: 24px; font-weight: 700; color: var(--text1); line-height: 1.15; font-variant-numeric: tabular-nums; }
-        .dk-sub { font-size: 11.5px; color: var(--text3); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .dk-label { font-family: var(--font-head); font-size: 17px; font-weight: 600; color: var(--text2); line-height: 1.15; }
+        .dk-wert { font-size: 26px; font-weight: 700; color: var(--text1); line-height: 1.15; font-variant-numeric: tabular-nums; }
+        .dk-sub { font-size: 13px; color: var(--text2); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .dk-streifen { position: absolute; left: 0; top: 0; bottom: 0; width: 3px; }
 
         .dash-spalte { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-        .dash-schnell { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
-        .dash-schnell-link { display: block; padding: 9px 11px; background: var(--bg2); border: 1px solid var(--border); border-radius: 6px;
-          font-size: 13px; color: var(--text1); text-decoration: none; transition: border-color .15s; }
+        .dash-schnell { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+        .dash-schnell-link { display: block; padding: 9px 11px; background: var(--bg2); border: 1px solid var(--border); border-radius: 8px;
+          font-size: 14px; color: var(--text1); text-decoration: none; transition: border-color .15s; }
         .dash-schnell-link:hover { border-color: var(--r); }
-        .dash-avatar { width: 24px; height: 24px; border-radius: 50%; background: var(--bg3); color: var(--text2); font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+        .dash-avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--bg3); color: var(--text2); font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
         .dash-projekt { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--border); text-decoration: none; border-radius: 5px; transition: background .12s; }
         .dash-projekt--link:hover { background: var(--bg2); }
 
-        .dash-grid { display: grid; gap: 16px; grid-template-columns: 1fr; }
-        .dash-rechts { grid-column: 1 / -1; }
+        .dash-grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+        .dash-rechts { grid-column: 1 / -1; min-width: 0; }
         @media (min-width: 900px) {
           .dash-grid.dash-mit-projekten { grid-template-columns: minmax(250px, 1fr) minmax(420px, 2fr); }
-          .dash-grid.dash-ohne-projekte { grid-template-columns: 1fr 1fr; }
+          .dash-grid.dash-ohne-projekte { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
           .dash-grid.dash-ohne-projekte .dash-rechts { grid-column: auto; }
         }
         @media (min-width: 1500px) {
@@ -697,9 +629,3 @@ export default function Dashboard() {
   );
 }
 
-const blaetterKnopf = {
-  width: '26px', height: '26px', borderRadius: '6px',
-  border: '1px solid var(--border)', background: 'var(--bg2)',
-  color: 'var(--text2)', cursor: 'pointer', fontSize: '14px',
-  display: 'flex', alignItems: 'center', justifyContent: 'center',
-};

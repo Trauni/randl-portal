@@ -1,6 +1,10 @@
+// Persönlich → Mein Urlaub: Resturlaub, Antrag stellen (Urlaub oder Gleitzeitabbau), eigene Anträge stornieren.
+// Aussehen: Bausteine des neuen Looks (#609), Abläufe unverändert.
 import { useState, useEffect } from 'react';
+import { Panel, Tag } from '../ui';
+import { Seitenkopf, Meldung, Laedt, Dialog } from './content/bausteine';
 
-const STATUS={pending:{label:'Ausstehend',color:'#e8a020',bg:'#2a2208'},approved:{label:'Genehmigt',color:'#2ebd7a',bg:'#0d2318'},rejected:{label:'Abgelehnt',color:'#e05050',bg:'#2a0e0e'},cancelled:{label:'Storniert',color:'#52576a',bg:'#1a1c1f'}};
+const STATUS={pending:{label:'Ausstehend',tone:'warn'},approved:{label:'Genehmigt',tone:'ok'},rejected:{label:'Abgelehnt',tone:'err'},cancelled:{label:'Storniert',tone:'mute'}};
 // Gleitzeitkonto (#490): Minuten als +12:30 / −3:05
 const fmtMin=m=>{const v=m>0?'+':m<0?'−':'';const a=Math.abs(Math.round(m));return `${v}${Math.floor(a/60)}:${String(a%60).padStart(2,'0')}`;};
 const ART_LABEL={urlaub:'Urlaub',gleitzeitabbau:'Gleitzeitabbau'};
@@ -9,11 +13,13 @@ const hhmm=t=>t?String(t).slice(0,5):'';
 const zeitText=r=>r.abbau_von?`${hhmm(r.abbau_von)}–${hhmm(r.abbau_bis)} Uhr`:null;
 const LEER={art:'urlaub',start_date:'',end_date:'',stundenweise:false,zeit_von:'',zeit_bis:'',reason:''};
 const fmt=d=>d?new Date(d+'T00:00').toLocaleDateString('de-DE',{day:'2-digit',month:'short',year:'numeric'}):'';
-function Badge({status}){const s=STATUS[status]||STATUS.pending;return<span style={{display:'inline-flex',alignItems:'center',padding:'2px 9px',borderRadius:10,fontSize:11,fontWeight:700,color:s.color,background:s.bg,border:`1px solid ${s.color}44`}}>{s.label}</span>;}
+const zahl=n=>String(n).replace('.',',');
+const Marke=({status})=>{const s=STATUS[status]||STATUS.pending;return <Tag tone={s.tone}>{s.label}</Tag>;};
+const Wahl=({aktiv,children,...rest})=><button type="button" aria-pressed={aktiv} className={`btn ${aktiv?'btn-primary':'btn-secondary'}`} {...rest}>{children}</button>;
+const Zeile=({label,children})=><label style={{display:'grid',gap:4,minWidth:0}}><span className="form-label" style={{margin:0}}>{label}</span>{children}</label>;
+const hinweis=rot=>({margin:0,fontSize:14,lineHeight:1.45,color:rot?'var(--err-fg)':'var(--text2)'});
 
-import { useAuth } from '../../context/AuthContext';
 export default function VacationRequest() {
-  // user aus Context falls benötigt
   const [reqs,setReqs]=useState([]);
   const [loading,setLoading]=useState(true);
   const [submitting,setSubmitting]=useState(false);
@@ -71,168 +77,121 @@ export default function VacationRequest() {
 
   const d=preview?preview.tage:null;
   return (
-    <div className="vr-root">
-      <div className="vr-hdr"><div><h1 className="vr-title">Mein Urlaub</h1><p className="vr-sub">Anträge stellen und verwalten</p></div>
-        <button className="btn btn-primary" onClick={()=>{setShowForm(v=>!v);setError('');}}>
+    <div style={{display:'grid',gap:16,maxWidth:860}}>
+      <Seitenkopf titel="Mein Urlaub" text="Anträge stellen und verwalten.">
+        <button type="button" className={`btn ${showForm?'btn-secondary':'btn-primary'}`} onClick={()=>{setShowForm(v=>!v);setError('');}}>
           {showForm?'Abbrechen':'+ Antrag stellen'}
         </button>
-      </div>
-      {saldo&&(
-        <div className="card" style={{display:'flex',flexWrap:'wrap',gap:'8px 28px',alignItems:'baseline',padding:'14px 18px',marginBottom:14}}>
-          <div><span style={{fontSize:26,fontWeight:700,color:saldo.rest<0?'#e05050':'var(--text1)'}}>{String(saldo.rest).replace('.',',')}</span> <span style={{color:'var(--text2)'}}>Resturlaubstage {saldo.jahr}</span></div>
-          <div style={{fontSize:12.5,color:'var(--text3)'}}>Anspruch {String(saldo.anspruch).replace('.',',')} · genehmigt {String(saldo.genehmigt).replace('.',',')}{saldo.beantragt>0?` · beantragt ${String(saldo.beantragt).replace('.',',')}`:''}</div>
-        </div>
+      </Seitenkopf>
+      {error&&<Meldung msg={{ok:false,text:error}}/>}
+      {success&&<Meldung msg={{ok:true,text:success}}/>}
+      {(saldo||konto)&&(
+        <Panel>
+          <div className="ui-kz-leiste">
+            {saldo&&<div className="ui-kz ui-kz--gross"><span>Resturlaub {saldo.jahr}</span><b className={saldo.rest<0?'is-warn':undefined}>{zahl(saldo.rest)}</b>
+              <span>{saldo.rest===1?'Tag':'Tage'} von {zahl(saldo.anspruch)}</span></div>}
+            {saldo&&<div className="ui-kz ui-kz--gross"><span>Genehmigt</span><b>{zahl(saldo.genehmigt)}</b><span>{saldo.beantragt>0?`dazu ${zahl(saldo.beantragt)} beantragt`:'nichts weiter beantragt'}</span></div>}
+            {konto&&<div className="ui-kz ui-kz--gross"><span>Gleitzeitkonto</span><b className={konto.minuten<0?'is-warn':undefined}>{fmtMin(konto.minuten)}</b><span>Stunden</span></div>}
+          </div>
+        </Panel>
       )}
-      {error&&<div className="alert alert--error">{error}</div>}
-      {success&&<div className="alert alert--success">{success}</div>}
       {showForm&&(
-        <div className="card vr-form">
-          <h2 className="vr-sec-title">{form.art==='gleitzeitabbau'?'Neuer Gleitzeitabbau':'Neuer Urlaubsantrag'}</h2>
-          {konto&&(
-            <div className="vr-ff" style={{marginBottom:12}}><label className="vr-lbl">Art</label>
-              <div style={{display:'flex',gap:6}}>
-                {Object.entries(ART_LABEL).map(([k,l])=>(
-                  <button key={k} type="button" className={`btn ${form.art===k?'btn-primary':'btn-ghost'}`} onClick={()=>setForm(f=>({...f,art:k}))}>{l}</button>
-                ))}
-              </div>
-              {form.art==='gleitzeitabbau'&&<div className="vr-note" style={{marginTop:6}}>Gleitzeitkonto: <strong>{fmtMin(konto.minuten)} h</strong> · {stunden?'abgebucht wird die Dauer, höchstens das Tages-Soll. Den Rest des Tages normal stempeln.':'pro Tag wird das vereinbarte Tages-Soll abgebucht, kein Urlaubstag.'}</div>}
-            </div>
-          )}
-          <div className="vr-form-grid">
-            <div className="vr-ff"><label className="vr-lbl">Von</label><input type="date" className="vr-inp" value={form.start_date} onChange={e=>{const v=e.target.value;setForm(f=>({...f,start_date:v,...(f.stundenweise?{end_date:v}:{})}));}}/></div>
-            <div className="vr-ff"><label className="vr-lbl">Bis (einschließlich)</label><input type="date" className="vr-inp" value={form.end_date} min={form.start_date} onChange={e=>setForm(f=>({...f,end_date:e.target.value}))}/></div>
-            {d!==null&&!stunden&&<div className="vr-days-preview"><span className="vr-days-num">{d}</span><span className="vr-days-lbl">Arbeitstag{d!==1?'e':''}{preview.feiertage.length>0&&` · ohne ${preview.feiertage.map(f=>f.name).join(', ')}`}</span></div>}
-            {stunden&&preview?.gleitzeit&&<div className="vr-days-preview"><span className="vr-days-num">{fmtMin(preview.gleitzeit.minuten).replace('+','')}</span><span className="vr-days-lbl">Stunden</span></div>}
-          </div>
-          {form.art==='gleitzeitabbau'&&(
-            <div style={{marginTop:12}}>
-              <div style={{display:'flex',gap:6}}>
-                <button type="button" className={`btn ${!form.stundenweise?'btn-primary':'btn-ghost'}`} onClick={()=>setForm(f=>({...f,stundenweise:false}))}>Ganzer Tag</button>
-                <button type="button" className={`btn ${form.stundenweise?'btn-primary':'btn-ghost'}`} disabled={!einTag} title={einTag?'':'Nur für einen einzelnen Tag'} onClick={()=>setForm(f=>({...f,stundenweise:true,end_date:f.start_date}))}>Stundenweise</button>
-              </div>
-              {form.stundenweise&&!einTag&&<div className="vr-note vr-note-red" style={{marginTop:6}}>Stundenweise geht nur für einen einzelnen Tag (Von = Bis).</div>}
-              {stunden&&(
-                <div className="vr-form-grid" style={{marginTop:10,gridTemplateColumns:'1fr 1fr'}}>
-                  <div className="vr-ff"><label className="vr-lbl">Frei ab</label><input type="time" step="300" className="vr-inp" value={form.zeit_von} onChange={e=>setForm(f=>({...f,zeit_von:e.target.value}))}/></div>
-                  <div className="vr-ff"><label className="vr-lbl">Frei bis</label><input type="time" step="300" className="vr-inp" value={form.zeit_bis} onChange={e=>setForm(f=>({...f,zeit_bis:e.target.value}))}/></div>
+        <Panel title={form.art==='gleitzeitabbau'?'Neuer Gleitzeitabbau':'Neuer Urlaubsantrag'}>
+          <div className="ui-panel-body ui-form">
+            {konto&&(
+              <div style={{display:'grid',gap:6}}>
+                <span className="form-label" style={{margin:0}}>Art</span>
+                <div className="ui-aktionen" role="group" aria-label="Art">
+                  {Object.entries(ART_LABEL).map(([k,l])=>(
+                    <Wahl key={k} aktiv={form.art===k} onClick={()=>setForm(f=>({...f,art:k}))}>{l}</Wahl>
+                  ))}
                 </div>
-              )}
-            </div>
-          )}
-          {preview?.gleitzeit&&(
-            <div className={`vr-note${preview.gleitzeit.danach<0?' vr-note-red':''}`} style={{marginTop:10}}>
-              Abbau <strong>{fmtMin(-preview.gleitzeit.minuten)} h</strong>
-              {preview.gleitzeit.geplant>0&&<> · bereits geplant {fmtMin(-preview.gleitzeit.geplant)} h</>}
-              {' · '}Konto voraussichtlich <strong>{fmtMin(preview.gleitzeit.stand)} → {fmtMin(preview.gleitzeit.danach)} h</strong>
-              {preview.gleitzeit.danach<0&&' (danach im Minus)'}
-            </div>
-          )}
-          <div className="vr-ff" style={{marginTop:12}}><label className="vr-lbl">Anmerkung (optional)</label>
-            <textarea className="vr-inp vr-ta" value={form.reason} onChange={e=>setForm(f=>({...f,reason:e.target.value}))} placeholder="z.B. Familienurlaub…" rows={2}/>
-          </div>
-          <div style={{display:'flex',justifyContent:'flex-end',marginTop:14}}>
-            <button className="btn btn-primary" onClick={submit} disabled={submitting}>{submitting?'Wird eingereicht…':'Antrag einreichen'}</button>
-          </div>
-        </div>
-      )}
-      {loading?<div className="vr-loading"><div className="spinner"/>Lade Anträge…</div>
-      :reqs.length===0?<div className="vr-empty">Noch keine Urlaubsanträge vorhanden.</div>
-      :<div className="vr-list">
-        {reqs.map(req=>(
-          <div key={req.id} className={`card vr-item${req.status==='cancelled'?' vr-item--cancelled':''}`}>
-            <div className="vr-item-main">
-              <div className="vr-item-dates"><span className="vr-date-range">{fmt(req.start_date)} – {fmt(req.end_date)}</span><span className="vr-days-info">{req.art==='gleitzeitabbau'&&<strong>Gleitzeitabbau · </strong>}{zeitText(req)||`${req.days_count} Arbeitstag${req.days_count!==1?'e':''}`}</span></div>
-              <div className="vr-item-meta"><Badge status={req.status}/><span className="vr-id">#{req.id}</span></div>
-            </div>
-            {req.reason&&<div className="vr-note"><span className="vr-note-lbl">Anmerkung:</span> {req.reason}</div>}
-            {req.status==='approved'&&req.approver_display&&<div className="vr-note vr-note-green">✓ Genehmigt von {req.approver_display}</div>}
-            {req.status==='rejected'&&req.note&&<div className="vr-note vr-note-red">✗ Abgelehnt: {req.note}</div>}
-            {req.status==='cancelled'&&<div className="vr-note vr-note-grey">Storniert{req.cancel_reason?`: ${req.cancel_reason}`:''}{req.canceller_display?` (von ${req.canceller_display})`:''}</div>}
-            {['pending','approved'].includes(req.status)&&(
-              <div className="vr-item-actions"><button className="btn btn-danger-outline" onClick={()=>{setCancelDlg(req);setCancelReason('');}}>Stornieren</button></div>
+                {form.art==='gleitzeitabbau'&&<p style={hinweis()}>Gleitzeitkonto: <strong>{fmtMin(konto.minuten)} h</strong> · {stunden?'abgebucht wird die Dauer, höchstens das Tages-Soll. Den Rest des Tages normal stempeln.':'pro Tag wird das vereinbarte Tages-Soll abgebucht, kein Urlaubstag.'}</p>}
+              </div>
             )}
-          </div>
-        ))}
-      </div>}
-      {cancelDlg&&(
-        <div className="vr-overlay" onClick={e=>e.target===e.currentTarget&&setCancelDlg(null)}>
-          <div className="vr-dialog">
-            <div className="vr-dlg-hdr"><h2 className="vr-dlg-title">{cancelDlg.art==='gleitzeitabbau'?'Gleitzeitabbau':'Urlaub'} stornieren</h2><button className="vr-dlg-close" onClick={()=>setCancelDlg(null)}>✕</button></div>
-            <div className="vr-dlg-body">
-              <p style={{color:'var(--text2)',fontSize:13,margin:'0 0 14px'}}>
-                {fmt(cancelDlg.start_date)} – {fmt(cancelDlg.end_date)} ({zeitText(cancelDlg)||`${cancelDlg.days_count} Tage`}) stornieren?
+            <div className="ui-spalten" style={{alignItems:'end'}}>
+              <Zeile label="Von"><input type="date" className="form-input" value={form.start_date} onChange={e=>{const v=e.target.value;setForm(f=>({...f,start_date:v,...(f.stundenweise?{end_date:v}:{})}));}}/></Zeile>
+              <Zeile label="Bis (einschließlich)"><input type="date" className="form-input" value={form.end_date} min={form.start_date} onChange={e=>setForm(f=>({...f,end_date:e.target.value}))}/></Zeile>
+              {d!==null&&!stunden&&<div className="ui-kz" style={{padding:0,border:0}}><b>{d}</b><span>Arbeitstag{d!==1?'e':''}{preview.feiertage.length>0&&` · ohne ${preview.feiertage.map(f=>f.name).join(', ')}`}</span></div>}
+              {stunden&&preview?.gleitzeit&&<div className="ui-kz" style={{padding:0,border:0}}><b>{fmtMin(preview.gleitzeit.minuten).replace('+','')}</b><span>Stunden</span></div>}
+            </div>
+            {form.art==='gleitzeitabbau'&&(
+              <div style={{display:'grid',gap:10}}>
+                <div className="ui-aktionen" role="group" aria-label="Dauer">
+                  <Wahl aktiv={!form.stundenweise} onClick={()=>setForm(f=>({...f,stundenweise:false}))}>Ganzer Tag</Wahl>
+                  <Wahl aktiv={form.stundenweise} disabled={!einTag} title={einTag?'':'Nur für einen einzelnen Tag'} onClick={()=>setForm(f=>({...f,stundenweise:true,end_date:f.start_date}))}>Stundenweise</Wahl>
+                </div>
+                {form.stundenweise&&!einTag&&<p style={hinweis(true)}>Stundenweise geht nur für einen einzelnen Tag (Von = Bis).</p>}
+                {stunden&&(
+                  <div className="ui-spalten">
+                    <Zeile label="Frei ab"><input type="time" step="300" className="form-input" value={form.zeit_von} onChange={e=>setForm(f=>({...f,zeit_von:e.target.value}))}/></Zeile>
+                    <Zeile label="Frei bis"><input type="time" step="300" className="form-input" value={form.zeit_bis} onChange={e=>setForm(f=>({...f,zeit_bis:e.target.value}))}/></Zeile>
+                  </div>
+                )}
+              </div>
+            )}
+            {preview?.gleitzeit&&(
+              <p style={hinweis(preview.gleitzeit.danach<0)}>
+                Abbau <strong>{fmtMin(-preview.gleitzeit.minuten)} h</strong>
+                {preview.gleitzeit.geplant>0&&<> · bereits geplant {fmtMin(-preview.gleitzeit.geplant)} h</>}
+                {' · '}Konto voraussichtlich <strong>{fmtMin(preview.gleitzeit.stand)} → {fmtMin(preview.gleitzeit.danach)} h</strong>
+                {preview.gleitzeit.danach<0&&' (danach im Minus)'}
               </p>
-              {cancelDlg.status==='approved'&&<div className="alert alert--warn" style={{marginBottom:12}}>⚠ {cancelDlg.art==='gleitzeitabbau'?'Dieser Gleitzeitabbau':'Dieser Urlaub'} ist bereits genehmigt.</div>}
-              <label className="vr-lbl" style={{display:'block',marginBottom:4}}>Grund (optional)</label>
-              <textarea className="vr-inp vr-ta" value={cancelReason} onChange={e=>setCancelReason(e.target.value)} placeholder="Stornierungsgrund…" rows={2}/>
-            </div>
-            <div className="vr-dlg-footer">
-              <button className="btn btn-ghost" onClick={()=>setCancelDlg(null)}>Abbrechen</button>
-              <button className="btn btn-danger" onClick={doCancel} disabled={!!cancelling}>{cancelling===cancelDlg.id?'Storniere…':'Stornieren bestätigen'}</button>
+            )}
+            <Zeile label="Anmerkung (optional)">
+              <textarea className="form-textarea" value={form.reason} onChange={e=>setForm(f=>({...f,reason:e.target.value}))} placeholder="z. B. Familienurlaub…" rows={2}/>
+            </Zeile>
+            <div className="ui-aktionen" style={{justifyContent:'flex-end'}}>
+              <button type="button" className="btn btn-primary" onClick={submit} disabled={submitting}>{submitting?'Wird eingereicht…':'Antrag einreichen'}</button>
             </div>
           </div>
-        </div>
+        </Panel>
       )}
-      <style>{`
-        .vr-root{padding:18px;max-width:760px;}
-        .vr-hdr{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:18px;}
-        .vr-title{font-size:20px;font-weight:700;color:var(--text1);margin:0 0 4px;}
-        .vr-sub{font-size:13px;color:var(--text3);margin:0;}
-        .vr-sec-title{font-size:14px;font-weight:700;color:var(--text1);margin:0 0 14px;}
-        .vr-loading{display:flex;gap:10px;align-items:center;color:var(--text2);padding:30px 0;}
-        .vr-empty{color:var(--text3);font-size:13px;padding:30px 0;}
-        .alert{padding:10px 14px;border-radius:7px;font-size:13px;margin-bottom:14px;}
-        .alert--error{background:#3a1515;border:1px solid var(--red2);color:var(--red2);}
-        .alert--success{background:#0e2e1e;border:1px solid var(--green);color:var(--green);}
-        .alert--warn{background:#2a1e08;border:1px solid var(--amber);color:var(--amber);}
-        .card{background:var(--bg1);border:1px solid var(--border);border-radius:9px;}
-        .vr-form{padding:18px;margin-bottom:18px;}
-        .vr-form-grid{display:grid;grid-template-columns:1fr 1fr auto;gap:12px;align-items:end;}
-        .vr-ff{display:flex;flex-direction:column;gap:5px;}
-        .vr-lbl{font-size:11px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.05em;}
-        .vr-inp{background:var(--bg2);border:1px solid var(--border);border-radius:7px;padding:7px 10px;color:var(--text1);font-size:13px;font-family:inherit;width:100%;box-sizing:border-box;}
-        .vr-inp:focus{outline:none;border-color:var(--r);}
-        .vr-ta{resize:vertical;min-height:58px;}
-        .vr-days-preview{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px 14px;background:var(--bg2);border:1px solid var(--border);border-radius:7px;}
-        .vr-days-num{font-size:22px;font-weight:700;color:var(--r);font-family:'DM Mono',monospace;line-height:1;}
-        .vr-days-lbl{font-size:10px;color:var(--text3);}
-        .vr-list{display:flex;flex-direction:column;gap:10px;}
-        .vr-item{padding:14px 16px;}
-        .vr-item--cancelled{opacity:.65;}
-        .vr-item-main{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;}
-        .vr-item-dates{display:flex;flex-direction:column;gap:3px;}
-        .vr-date-range{font-size:14px;font-weight:600;color:var(--text1);}
-        .vr-days-info{font-size:12px;color:var(--text3);}
-        .vr-item-meta{display:flex;align-items:center;gap:10px;}
-        .vr-id{font-size:11px;color:var(--text3);font-family:'DM Mono',monospace;}
-        .vr-note{font-size:12px;color:var(--text2);margin-top:4px;}
-        .vr-note-lbl{font-weight:600;color:var(--text3);}
-        .vr-note-green{color:var(--green);}
-        .vr-note-red{color:var(--red2);}
-        .vr-note-grey{color:var(--text3);}
-        .vr-item-actions{margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;}
-        .btn{padding:7px 14px;border-radius:7px;font-size:13px;font-weight:600;cursor:pointer;border:none;font-family:inherit;transition:background .15s;}
-        .btn-primary{background:var(--r);color:#fff;}
-        .btn-primary:hover:not(:disabled){background:var(--r2);}
-        .btn-primary:disabled{opacity:.5;}
-        .btn-ghost{background:var(--bg2);color:var(--text2);border:1px solid var(--border);}
-        .btn-ghost:hover{background:var(--bg3);color:var(--text1);}
-        .btn-danger{background:#7a1515;color:#fff;border:1px solid var(--red2);}
-        .btn-danger:hover:not(:disabled){background:#9a1b1b;}
-        .btn-danger:disabled{opacity:.5;}
-        .btn-danger-outline{background:transparent;color:var(--red2);border:1px solid var(--red2);font-size:12px;padding:5px 11px;}
-        .btn-danger-outline:hover{background:#3a1515;}
-        .vr-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:100;}
-        .vr-dialog{background:var(--bg1);border:1px solid var(--border);border-radius:12px;width:420px;max-width:92vw;box-shadow:0 20px 60px rgba(0,0,0,.5);}
-        .vr-dlg-hdr{display:flex;justify-content:space-between;align-items:center;padding:16px 18px;border-bottom:1px solid var(--border);}
-        .vr-dlg-title{font-size:15px;font-weight:700;color:var(--text1);margin:0;}
-        .vr-dlg-close{background:none;border:none;color:var(--text3);font-size:16px;cursor:pointer;padding:2px 6px;border-radius:5px;}
-        .vr-dlg-close:hover{color:var(--text1);background:var(--bg2);}
-        .vr-dlg-body{padding:18px;}
-        .vr-dlg-footer{display:flex;justify-content:flex-end;gap:8px;padding:14px 18px;border-top:1px solid var(--border);}
-        .spinner{width:16px;height:16px;border:2px solid var(--bg3);border-top-color:var(--r);border-radius:50%;animation:spin .6s linear infinite;}
-        @keyframes spin{to{transform:rotate(360deg);}}
-      `}</style>
+      {loading?<Laedt text="Lade Anträge…"/>:(
+        <Panel title={`Meine Anträge${reqs.length?` · ${reqs.length}`:''}`}>
+          {reqs.length===0?<p style={{margin:0,padding:24,fontSize:15,color:'var(--text2)'}}>Noch keine Urlaubsanträge vorhanden.</p>:(
+            <div style={{overflowX:'auto'}}>
+              <table className="ui-table" style={{minWidth:560}}>
+                <tbody>
+                  {reqs.map(req=>(
+                    <tr key={req.id} style={req.status==='cancelled'?{opacity:.65}:undefined}>
+                      <td><b style={{whiteSpace:'nowrap'}}>{fmt(req.start_date)} – {fmt(req.end_date)}</b>
+                        <div className="ui-table-sub">{req.art==='gleitzeitabbau'&&'Gleitzeitabbau · '}{zeitText(req)||`${req.days_count} Arbeitstag${req.days_count!==1?'e':''}`} · #{req.id}</div></td>
+                      <td style={{color:'var(--text2)'}}>
+                        {req.reason&&<div>{req.reason}</div>}
+                        {req.status==='approved'&&req.approver_display&&<div className="ui-table-sub">Genehmigt von {req.approver_display}</div>}
+                        {req.status==='rejected'&&req.note&&<div className="ui-table-sub" style={{color:'var(--err-fg)'}}>Abgelehnt: {req.note}</div>}
+                        {req.status==='cancelled'&&<div className="ui-table-sub">Storniert{req.cancel_reason?`: ${req.cancel_reason}`:''}{req.canceller_display?` (von ${req.canceller_display})`:''}</div>}
+                      </td>
+                      <td><Marke status={req.status}/></td>
+                      <td className="r">{['pending','approved'].includes(req.status)&&(
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={()=>{setCancelDlg(req);setCancelReason('');}}>Stornieren</button>
+                      )}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Panel>
+      )}
+      {cancelDlg&&(
+        <Dialog titel={`${cancelDlg.art==='gleitzeitabbau'?'Gleitzeitabbau':'Urlaub'} stornieren`} onClose={()=>setCancelDlg(null)} breite={480}>
+          <div className="ui-form">
+            <p style={{margin:0,fontSize:15,color:'var(--text1)'}}>
+              {fmt(cancelDlg.start_date)} – {fmt(cancelDlg.end_date)} ({zeitText(cancelDlg)||`${cancelDlg.days_count} ${cancelDlg.days_count===1?'Tag':'Tage'}`}) stornieren?
+            </p>
+            {cancelDlg.status==='approved'&&<div><Tag tone="warn">{cancelDlg.art==='gleitzeitabbau'?'Dieser Gleitzeitabbau':'Dieser Urlaub'} ist bereits genehmigt</Tag></div>}
+            <Zeile label="Grund (optional)">
+              <textarea className="form-textarea" value={cancelReason} onChange={e=>setCancelReason(e.target.value)} placeholder="Stornierungsgrund…" rows={2}/>
+            </Zeile>
+            <div className="ui-aktionen">
+              <button type="button" className="btn btn-danger" onClick={doCancel} disabled={!!cancelling}>{cancelling===cancelDlg.id?'Storniere…':'Stornieren bestätigen'}</button>
+              <button type="button" className="btn btn-secondary" style={{marginLeft:'auto'}} onClick={()=>setCancelDlg(null)}>Abbrechen</button>
+            </div>
+          </div>
+        </Dialog>
+      )}
     </div>
   );
 }
