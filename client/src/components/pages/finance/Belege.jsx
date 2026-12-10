@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Panel, Tabs, Tag } from '../../ui';
-import { BelegPopup, Markierung, OhneBestellung, Abgestellt, LexwareStatus, TYPEN, MARKIERUNG, zeit, euro, zahl } from './BelegPopup';
+import { BelegPopup, Markierung, OhneBestellung, Abgestellt, Korrigiert, LexwareStatus, TYPEN, MARKIERUNG, zeit, euro, zahl } from './BelegPopup';
 
 // #516 Belege der Fahrer-App im Büro: alle Lieferscheine und Barverkäufe (Tour und Lager) mit Positionen, Unterschrift,
 // Storno und Verlauf, dazu das Protokoll aller Vorgänge der Geräte. Recht fahrer.geraete wie Disposition und Einstellungen.
@@ -65,7 +65,7 @@ function BelegeListe({ geraete }) {
                 <td>{b.tour ? b.tour.name : '–'}{b.bestellung && <div className="ui-table-sub">Bestellung {b.bestellung.ref || `#${String(b.bestellung.id).slice(-8).toUpperCase()}`}</div>}</td>
                 <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{zahl(b.menge)} / {zahl(b.leergut)}</td>
                 <td style={{ textAlign: 'right', whiteSpace: 'nowrap', textDecoration: b.storniertAm ? 'line-through' : undefined }}>{b.belegart === 'BV' ? euro(b.bruttoCent) : '–'}</td>
-                <td>{b.storniertAm ? <Tag tone="err">storniert</Tag> : <Tag tone="ok">gültig</Tag>} <OhneBestellung b={b} /> <Abgestellt b={b} /> <Markierung b={b} /> <LexwareStatus b={b} /></td>
+                <td>{b.storniertAm ? <Tag tone="err">storniert</Tag> : <Tag tone="ok">gültig</Tag>} <OhneBestellung b={b} /> <Abgestellt b={b} /> <Markierung b={b} /> <Korrigiert b={b} /> <LexwareStatus b={b} /></td>
               </tr>
             ))}
             {daten && !belege.length && <tr><td colSpan={9} style={{ textAlign: 'center', color: 'var(--text3)', padding: 24 }}>Keine Belege in diesem Zeitraum.</td></tr>}

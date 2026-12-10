@@ -10,11 +10,15 @@
  *   GET /api/fahrer-belege/:nummer/pdf                             Beleg als PDF
  *   GET /api/fahrer-belege/:nummer/lexware                         Abgleich, geplante Lexware-Zeilen, Sperren, Status (#644)
  *   POST /api/fahrer-belege/:nummer/lexware                        Lieferschein-Entwurf in Lexware anlegen, danach Shop-Bestellung fertig
+ *   POST /api/fahrer-belege/:nummer/korrektur  { grund, positionen: [{ id, geliefert, leergut }] }  Büro-Korrektur (#669)
+ *   POST /api/fahrer-belege/:nummer/storno     { grund }                                         Storno im Büro (#669)
+ *   Beides nur für Lieferscheine, die nicht storniert und nicht in Lexware sind.
  */
 const express = require('express');
 const { FahrerFehler } = require('../../../services/fahrerKrypto');
 const { sicher } = require('./index');
 const { belegePdf, summen } = require('../../../services/fahrerBelegPdf');
+const korrektur = require('../../../services/fahrerBelegKorrektur');
 
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_TAGE = 93;
@@ -56,6 +60,8 @@ function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], liefers
     kunde: b.kunde_name || (b.kunde_nr ? n.get(String(b.kunde_nr)) || null : null), unterzeichner: b.unterzeichner || null,
     zahlart: b.zahlart || null, nettoCent: b.summe_netto_cent ?? null, bruttoCent: b.summe_brutto_cent ?? null,
     markierung: b.markierung || null, storniertAm: b.storniert_am || null, stornoGrund: b.storno_grund || null, stornoVerkaeufer: b.storno_verkaeufer || null,
+    stornoVon: b.storno_von || null, // #669: im Büro storniert (Portal-Login)
+    korrigiert: b.korrigiert_am ? { am: b.korrigiert_am, von: b.korrigiert_von || null, grund: b.korrektur_grund || null } : null,
     // #644/#519: an Lexware übergeben (Lieferschein-Entwurf), Fehler der letzten Übergabe, Shop-Bestellung fertig
     lexware: b.lexware_id || b.lexware_fehler ? {
       id: b.lexware_id || null, am: b.lexware_am || null, von: b.lexware_von || null,
@@ -132,9 +138,15 @@ function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], liefers
       unterschriftPng: b.unterschrift_png || null,
       summen: s,
       positionen: b.positionen.map((p) => ({
-        artikelNr: p.artikel_nr, bezeichnung: p.bezeichnung, soll: p.soll == null ? null : Number(p.soll), geliefert: Number(p.geliefert),
+        id: p.id, artikelNr: p.artikel_nr, bezeichnung: p.bezeichnung, soll: p.soll == null ? null : Number(p.soll), geliefert: Number(p.geliefert),
         leergut: Number(p.leergut), preisNettoCent: p.preis_netto_cent ?? null, mwstSatz: p.mwst_satz == null ? null : Number(p.mwst_satz),
+        // #669: Büro-Korrektur; geliefert/leergut oben bleiben der unterschriebene Stand
+        geliefertKorr: p.geliefert_korr == null ? null : Number(p.geliefert_korr), leergutKorr: p.leergut_korr == null ? null : Number(p.leergut_korr),
       })),
+      korrekturen: (b.korrekturen || []).map((k) => ({
+        id: k.id, art: k.art, am: k.am, von: k.von || null, grund: k.grund, aenderungen: leseJson(k.aenderungen) || [],
+      })),
+      aenderbar: { moeglich: !korrektur.sperrgrund(b, uhr()), grund: korrektur.sperrgrund(b, uhr()) },
       verlauf: b.ereignisse.map((v) => ({
         id: v.id, typ: v.typ, lfd: v.lfd, geraetZeit: v.geraet_zeit, eingegangenAm: v.eingegangen_am, status: v.status,
         fehlerCode: v.fehler_code || null, fehlerText: v.fehler_text || null, markierung: v.markierung || null, geraet: v.geraet_kennung,
@@ -180,7 +192,47 @@ function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], liefers
     }
   }));
 
+  // ── Büro-Korrektur und Storno (#669) ──
+  const wer = (req) => String(req.session?.user?.fullName || req.session?.user?.username || '').slice(0, 120) || null;
+
+  router.post('/:nummer/korrektur', sicher(async (req, res) => {
+    const nummer = String(req.params.nummer);
+    const b = await store.belegFuerKorrektur(nummer);
+    if (!b) throw new FahrerFehler(404, 'nicht_gefunden', 'Beleg nicht gefunden');
+    const jetzt = new Date(uhr());
+    korrektur.pruefeBearbeitbar(b, jetzt.getTime());
+    const grund = korrektur.grund(req.body?.grund);
+    const plan = korrektur.plane(b.positionen, req.body?.positionen);
+    const von = wer(req);
+    if (!(await store.korrekturSpeichern(nummer, { ...plan, am: jetzt, von, grund }))) {
+      throw new FahrerFehler(409, 'nicht_aenderbar', 'Der Beleg hat sich inzwischen geändert (storniert oder an Lexware übergeben)');
+    }
+    console.log(`[Beleg] ${nummer} im Büro korrigiert (${von || '?'}): ${plan.aenderungen.map(korrektur.aenderungText).join('; ')}`);
+    res.json({ ok: true, aenderungen: plan.aenderungen });
+  }));
+
+  router.post('/:nummer/storno', sicher(async (req, res) => {
+    const nummer = String(req.params.nummer);
+    const b = await store.belegFuerKorrektur(nummer);
+    if (!b) throw new FahrerFehler(404, 'nicht_gefunden', 'Beleg nicht gefunden');
+    const jetzt = new Date(uhr());
+    korrektur.pruefeBearbeitbar(b, jetzt.getTime());
+    const grund = korrektur.grund(req.body?.grund);
+    const von = wer(req);
+    if (!(await store.stornoSpeichern(nummer, { am: jetzt, von, grund }))) {
+      throw new FahrerFehler(409, 'nicht_aenderbar', 'Der Beleg hat sich inzwischen geändert (storniert oder an Lexware übergeben)');
+    }
+    console.log(`[Beleg] ${nummer} im Büro storniert (${von || '?'}): ${grund}`);
+    res.json({ ok: true });
+  }));
+
   return router;
+}
+
+function leseJson(t) {
+  if (t == null) return null;
+  if (typeof t === 'object') return t;
+  try { return JSON.parse(t); } catch { return null; }
 }
 
 module.exports = { erstelleBelegeRouter };

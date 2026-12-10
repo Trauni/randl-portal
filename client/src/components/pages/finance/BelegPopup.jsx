@@ -4,8 +4,8 @@ import { Tag } from '../../ui';
 // #516 Beleg der Fahrer-App als Popup, dazu eine kurze Belegliste für Kunden- und Bestellansicht.
 // Gemeinsam genutzt von Belege, Kunden und Bestellungen. Recht fahrer.geraete: ohne Recht bleibt die Liste leer.
 
-const api = async (url, method = 'GET') => {
-  const r = await fetch(url, { method });
+const api = async (url, method = 'GET', body) => {
+  const r = await fetch(url, { method, ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error(d.error || 'Fehler'); e.status = r.status; throw e; }
   return d;
@@ -41,6 +41,20 @@ export function Abgestellt({ b }) {
   return <Tag tone="warn">abgestellt{b.abstellort ? `: ${b.abstellort}` : ''}</Tag>;
 }
 
+/** #669: im Büro korrigiert */
+export function Korrigiert({ b }) {
+  return b.korrigiert ? <Tag tone="warn">korrigiert</Tag> : null;
+}
+
+const mengeDe = (x) => String(x).replace('.', ',');
+/** „Propan 11 kg: geliefert 3 → 2, Leergut 3 → 2“ (wie im Server, fahrerBelegKorrektur.aenderungText) */
+function aenderungText(a) {
+  const t = [];
+  if (a.vorher.geliefert !== a.nachher.geliefert) t.push(`geliefert ${mengeDe(a.vorher.geliefert)} → ${mengeDe(a.nachher.geliefert)}`);
+  if (a.vorher.leergut !== a.nachher.leergut) t.push(`Leergut ${mengeDe(a.vorher.leergut)} → ${mengeDe(a.nachher.leergut)}`);
+  return `${a.bezeichnung}: ${t.join(', ')}`;
+}
+
 /** #644/#519: an Lexware übergeben (Lieferschein-Entwurf) oder letzte Übergabe gescheitert. */
 export function LexwareStatus({ b }) {
   if (b.lexware?.id) return <Tag tone="ok">in Lexware</Tag>;
@@ -54,13 +68,13 @@ const auffaellig = { background: 'var(--warn-bg)', color: 'var(--warn-fg)', font
  * #644/#611: Abgleich bestellt ↔ geliefert ↔ Leergut, die geplanten Lexware-Zeilen und der Knopf
  * „Lieferschein in Lexware erstellen“ (Entwurf). Erst nach dem Abschluss der Tour (Büro-Check).
  */
-function LexwareLieferschein({ nummer, onGeaendert }) {
+function LexwareLieferschein({ nummer, stand, onGeaendert }) {
   const [v, setV] = useState(null);
   const [fehler, setFehler] = useState('');
   const [laeuft, setLaeuft] = useState(false);
   const [meldung, setMeldung] = useState(null);
   const laden = () => api(`/api/fahrer-belege/${encodeURIComponent(nummer)}/lexware`).then(setV).catch((e) => setFehler(e.message));
-  useEffect(() => { setV(null); setFehler(''); setMeldung(null); laden(); }, [nummer]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setV(null); setFehler(''); setMeldung(null); laden(); }, [nummer, stand]); // eslint-disable-line react-hooks/exhaustive-deps
   if (fehler) return <div className="alert alert-error">Lexware-Lieferschein: {fehler}</div>;
   if (!v) return <div style={{ color: 'var(--text3)' }}>Lexware-Abgleich lädt …</div>;
   if (!v.moeglich) return null;
@@ -135,21 +149,67 @@ function LexwareLieferschein({ nummer, onGeaendert }) {
   );
 }
 
+/** #669: Menge mit Büro-Korrektur: korrigierter Wert, der unterschriebene durchgestrichen daneben. */
+function Menge({ wert, korr }) {
+  if (korr == null) return zahl(wert);
+  return <><span style={{ textDecoration: 'line-through', color: 'var(--text3)', marginRight: 6 }}>{zahl(wert)}</span><b style={{ color: 'var(--warn-fg)' }}>{zahl(korr)}</b></>;
+}
+
 function BelegInhalt({ nummer, onZu, onGeaendert }) {
   const [b, setB] = useState(null);
   const [fehler, setFehler] = useState('');
+  const [bearbeiten, setBearbeiten] = useState(null); // #669: { werte: { [id]: { geliefert, leergut } }, grund }
+  const [aktionFehler, setAktionFehler] = useState('');
+  const [laeuft, setLaeuft] = useState(false);
   const neu = () => api(`/api/fahrer-belege/${encodeURIComponent(nummer)}`).then(setB).catch((e) => setFehler(e.message));
-  useEffect(() => { setB(null); neu(); }, [nummer]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setB(null); setBearbeiten(null); setAktionFehler(''); neu(); }, [nummer]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!b) return <div style={{ color: 'var(--text3)', padding: 8 }}>{fehler || 'Lade …'}</div>;
   const bv = b.belegart === 'BV';
+  const aenderbar = !bv && b.aenderbar?.moeglich;
+
+  const korrigierenStarten = () => {
+    setAktionFehler('');
+    setBearbeiten({
+      grund: '',
+      werte: Object.fromEntries(b.positionen.map((p) => [p.id, { geliefert: String(p.geliefertKorr ?? p.geliefert), leergut: String(p.leergutKorr ?? p.leergut) }])),
+    });
+  };
+  const setWert = (id, feld) => (e) => setBearbeiten((x) => ({ ...x, werte: { ...x.werte, [id]: { ...x.werte[id], [feld]: e.target.value } } }));
+  const nachAenderung = async () => { setBearbeiten(null); await neu(); onGeaendert?.(); };
+  const korrekturSpeichern = async () => {
+    setLaeuft(true); setAktionFehler('');
+    try {
+      const positionen = b.positionen.map((p) => ({
+        id: p.id, geliefert: Number(String(bearbeiten.werte[p.id].geliefert).replace(',', '.')), leergut: Number(String(bearbeiten.werte[p.id].leergut).replace(',', '.')),
+      }));
+      await api(`/api/fahrer-belege/${encodeURIComponent(b.nummer)}/korrektur`, 'POST', { grund: bearbeiten.grund, positionen });
+      await nachAenderung();
+    } catch (e) { setAktionFehler(e.message); }
+    setLaeuft(false);
+  };
+  const stornieren = async () => {
+    const grund = window.prompt(`Lieferschein ${b.nummer} stornieren? Er bleibt sichtbar, geht aber nicht mehr an Lexware.\n\nBegründung (Pflicht):`);
+    if (grund == null) return;
+    setLaeuft(true); setAktionFehler('');
+    try {
+      await api(`/api/fahrer-belege/${encodeURIComponent(b.nummer)}/storno`, 'POST', { grund });
+      await nachAenderung();
+    } catch (e) { setAktionFehler(e.message); }
+    setLaeuft(false);
+  };
+
   return (
     <>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ fontWeight: 600, fontSize: 17, color: 'var(--text1)', paddingRight: 40 }}>{bv ? 'Barverkauf' : 'Lieferschein'} {b.nummer}</div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 14, color: 'var(--text2)' }}>
           <span>{zeit(b.erstelltAm)} · Gerät {b.geraet}{b.verkaeufer ? ` · Verkäufer ${b.verkaeufer}` : b.fahrer ? ` · Fahrer ${b.fahrer}` : ''}{b.tour ? ` · Tour ${b.tour.name}` : ''}{b.bestellung ? ` · Bestellung ${b.bestellung.ref || `#${String(b.bestellung.id).slice(-8).toUpperCase()}`}` : ''}</span>
-          {b.storniertAm && <Tag tone="err">storniert</Tag>}<OhneBestellung b={b} /><Abgestellt b={b} /><Markierung b={b} /><LexwareStatus b={b} />
+          {b.storniertAm && <Tag tone="err">storniert</Tag>}<OhneBestellung b={b} /><Abgestellt b={b} /><Markierung b={b} /><Korrigiert b={b} /><LexwareStatus b={b} />
           <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+            {aenderbar && !bearbeiten && <>
+              <button className="btn btn-secondary btn-sm" disabled={laeuft} onClick={korrigierenStarten}>Korrigieren</button>
+              <button className="btn btn-secondary btn-sm" disabled={laeuft} style={{ color: 'var(--err-fg)' }} onClick={stornieren}>Stornieren</button>
+            </>}
             <a className="btn btn-secondary btn-sm" href={`/api/fahrer-belege/${encodeURIComponent(b.nummer)}/pdf`} target="_blank" rel="noreferrer">PDF</a>
             <button className="btn btn-secondary btn-sm" onClick={onZu}>Schließen</button>
           </span>
@@ -157,24 +217,43 @@ function BelegInhalt({ nummer, onZu, onGeaendert }) {
         <div style={{ fontSize: 15 }}>Kunde: <b>{b.kunde || (b.kundeNr ? `Kunde ${b.kundeNr}` : bv ? 'ohne Kunde' : '–')}</b>{b.kundeNr && b.kunde ? ` (${b.kundeNr})` : ''}
           {b.ohneBestellung && b.kundeAdresse && <div className="ui-table-sub">{b.kundeAdresse}</div>}</div>
         {b.storniertAm && (
-          <div className="alert alert-error">Storniert am {zeit(b.storniertAm)}{b.stornoVerkaeufer ? ` von ${b.stornoVerkaeufer}` : ''}: {b.stornoGrund || '–'}</div>
+          <div className="alert alert-error">Storniert am {zeit(b.storniertAm)}{b.stornoVon ? ` im Büro von ${b.stornoVon}` : b.stornoVerkaeufer ? ` von ${b.stornoVerkaeufer}` : ''}: {b.stornoGrund || '–'}</div>
         )}
+        {b.korrigiert && !bearbeiten && (
+          <div className="alert alert-info" role="status">Im Büro korrigiert am {zeit(b.korrigiert.am)}{b.korrigiert.von ? ` von ${b.korrigiert.von}` : ''}: {b.korrigiert.grund || '–'}. Durchgestrichen: was der Kunde unterschrieben hat.</div>
+        )}
+        {aktionFehler && <div className="alert alert-error" role="alert">{aktionFehler}</div>}
         <div style={{ overflowX: 'auto' }}>
           <table className="ui-table">
             <thead><tr><th>Artikel</th>{!bv && <th style={{ textAlign: 'right' }}>Bestellt</th>}<th style={{ textAlign: 'right' }}>{bv ? 'Menge' : 'Geliefert'}</th><th style={{ textAlign: 'right' }}>Leer</th>
               {bv && <><th style={{ textAlign: 'right' }}>Einzel netto</th><th style={{ textAlign: 'right' }}>Gesamt netto</th></>}</tr></thead>
             <tbody>
               {b.positionen.map((p, i) => (
-                <tr key={i}>
+                <tr key={p.id ?? i}>
                   <td>{p.bezeichnung}<div className="ui-table-sub">{p.artikelNr}</div></td>
                   {!bv && <td style={{ textAlign: 'right' }}>{zahl(p.soll)}</td>}
-                  <td style={{ textAlign: 'right' }}>{zahl(p.geliefert)}</td><td style={{ textAlign: 'right' }}>{zahl(p.leergut)}</td>
+                  {bearbeiten ? <>
+                    <td style={{ textAlign: 'right' }}><input className="form-input" inputMode="decimal" aria-label={`Geliefert ${p.bezeichnung}`} style={{ width: 80, textAlign: 'right', padding: '3px 6px' }} value={bearbeiten.werte[p.id].geliefert} onChange={setWert(p.id, 'geliefert')} /><div className="ui-table-sub">unterschr. {zahl(p.geliefert)}</div></td>
+                    <td style={{ textAlign: 'right' }}><input className="form-input" inputMode="decimal" aria-label={`Leergut ${p.bezeichnung}`} style={{ width: 80, textAlign: 'right', padding: '3px 6px' }} value={bearbeiten.werte[p.id].leergut} onChange={setWert(p.id, 'leergut')} /><div className="ui-table-sub">unterschr. {zahl(p.leergut)}</div></td>
+                  </> : <>
+                    <td style={{ textAlign: 'right' }}><Menge wert={p.geliefert} korr={p.geliefertKorr} /></td><td style={{ textAlign: 'right' }}><Menge wert={p.leergut} korr={p.leergutKorr} /></td>
+                  </>}
                   {bv && <><td style={{ textAlign: 'right' }}>{euro(p.preisNettoCent)}</td><td style={{ textAlign: 'right' }}>{p.preisNettoCent == null ? '–' : euro(Math.round(p.geliefert * p.preisNettoCent))}</td></>}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        {bearbeiten && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, color: 'var(--text2)', flex: '1 1 320px' }}>Begründung der Korrektur (Pflicht)
+              <input className="form-input" value={bearbeiten.grund} maxLength={500} placeholder="z. B. Fahrer hat 3 statt 2 eingetippt, laut Telefonat mit Kunde" onChange={(e) => setBearbeiten((x) => ({ ...x, grund: e.target.value }))} />
+            </label>
+            <button className="btn btn-primary" disabled={laeuft || bearbeiten.grund.trim().length < 3} onClick={korrekturSpeichern}>{laeuft ? 'Speichert …' : 'Korrektur speichern'}</button>
+            <button className="btn btn-secondary" disabled={laeuft} onClick={() => { setBearbeiten(null); setAktionFehler(''); }}>Abbrechen</button>
+            <div className="ui-table-sub" style={{ flexBasis: '100%' }}>Der unterschriebene Beleg bleibt erhalten. Bestand, Abgleich und Lexware-Lieferschein nehmen die korrigierten Mengen.</div>
+          </div>
+        )}
         {bv && b.summen && (
           <div style={{ alignSelf: 'flex-end', minWidth: 240, fontSize: 14, display: 'grid', gridTemplateColumns: '1fr auto', gap: '2px 16px' }}>
             <span>Summe netto</span><span style={{ textAlign: 'right' }}>{euro(b.summen.nettoCent)}</span>
@@ -188,7 +267,24 @@ function BelegInhalt({ nummer, onZu, onGeaendert }) {
             <span style={{ fontSize: 14, color: 'var(--text2)' }}>Unterschrift: {b.unterzeichner || '–'}</span>
           </div>
         )}
-        {!bv && !b.storniertAm && <LexwareLieferschein nummer={b.nummer} onGeaendert={() => { neu(); onGeaendert?.(); }} />}
+        {!bv && !b.storniertAm && !bearbeiten && <LexwareLieferschein nummer={b.nummer} stand={b.korrigiert?.am || ''} onGeaendert={() => { neu(); onGeaendert?.(); }} />}
+        {b.korrekturen?.length > 0 && (
+          <div>
+            <div style={{ fontWeight: 600, marginBottom: 6 }}>Änderungen im Büro</div>
+            <table className="ui-table">
+              <thead><tr><th>Zeit</th><th>Wer</th><th>Was</th><th>Begründung</th></tr></thead>
+              <tbody>
+                {b.korrekturen.map((k) => (
+                  <tr key={k.id}>
+                    <td>{zeit(k.am)}</td><td>{k.von || '–'}</td>
+                    <td>{k.art === 'storno' ? <Tag tone="err">storniert</Tag> : (k.aenderungen || []).map((a, i) => <div key={i}>{aenderungText(a)}</div>)}</td>
+                    <td>{k.grund}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
         <div>
           <div style={{ fontWeight: 600, marginBottom: 6 }}>Verlauf</div>
           <table className="ui-table">
@@ -265,7 +361,7 @@ export function BelegeZu({ kundenNr = [], bestellIds = [], tourIds = [], titel =
                   <span>{zahl(b.menge)} / {zahl(b.leergut)} leer</span>
                   {b.belegart === 'BV' && <span style={{ textDecoration: b.storniertAm ? 'line-through' : undefined }}>{euro(b.bruttoCent)}</span>}
                   {b.storniertAm && <Tag tone="err">storniert</Tag>}
-                  <Abgestellt b={b} /><LexwareStatus b={b} />
+                  <Abgestellt b={b} /><Korrigiert b={b} /><LexwareStatus b={b} />
                 </div>
               </div>
             ))}

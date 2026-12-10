@@ -186,9 +186,11 @@ function baueZeilen({ positionen, artikel, lexArtikel }) {
 
 /** Einleitung und Bemerkung des Lieferscheins (Vorgaben Klaus). */
 function texte({ beleg, bestellung }) {
+  const abholung = istAbholung(beleg);
   const einleitung = [
-    `Fahrer-Beleg ${beleg.ls_nummer}, geliefert am ${datumDe(beleg.erstellt_am)}`,
-    beleg.tour_name ? `Tour: ${beleg.tour_name}${beleg.fahrer_name ? `, Fahrer: ${beleg.fahrer_name}` : ''}` : (beleg.fahrer_name ? `Fahrer: ${beleg.fahrer_name}` : null),
+    abholung ? `Abholung am Lager, Beleg ${beleg.ls_nummer} vom ${datumDe(beleg.erstellt_am)}` : `Fahrer-Beleg ${beleg.ls_nummer}, geliefert am ${datumDe(beleg.erstellt_am)}`,
+    abholung ? (beleg.fahrer_name ? `Ausgegeben von: ${beleg.fahrer_name}` : null)
+      : beleg.tour_name ? `Tour: ${beleg.tour_name}${beleg.fahrer_name ? `, Fahrer: ${beleg.fahrer_name}` : ''}` : (beleg.fahrer_name ? `Fahrer: ${beleg.fahrer_name}` : null),
     bestellung ? `Shop-Bestellung ${shopNummer(bestellung.id)}${bestellung.kunden_bestellnr ? `, Ihre Bestellnummer: ${bestellung.kunden_bestellnr}` : ''}` : (beleg.manuell ? 'Ohne Bestellung (vom Fahrer angelegt)' : null),
   ].filter(Boolean).join('\n');
   const bemerkung = beleg.art === 'abgestellt'
@@ -218,12 +220,20 @@ function payload({ beleg, bestellung, kontaktId, lineItems }) {
  * Warum der Knopf für diesen Beleg (noch) nicht geht – Gründe, die nicht an Artikeln oder dem Kunden hängen.
  * null = Knopf gar nicht zeigen (kein Lieferschein vorgesehen), [] = frei.
  */
+/**
+ * Abholung am Lager (#669, Entscheidung Klaus 09.12.2026): Lieferschein vom Lager-Tablet ohne Tour. Er ist mit der
+ * Unterschrift fertig und braucht keinen Büro-Check; der Lexware-Knopf ist sofort frei.
+ */
+const istAbholung = (beleg) => beleg.belegart === 'LS' && !beleg.tour_id && beleg.geraet_rolle === 'lager';
+
 function belegSperren(beleg, jetzt = Date.now()) {
   if (beleg.belegart !== 'LS') return null;            // Lager-Barverkäufe sind nicht betroffen
   if (beleg.storniert_am) return null;                 // stornierter Beleg: kein Knopf
   const gruende = [];
-  if (!beleg.tour_id) gruende.push('Der Beleg gehört zu keiner Tour');
-  else if (beleg.tour_status !== 'storniert' && !beleg.buero_check_am) gruende.push('Die Tour ist noch nicht abgeschlossen (Büro-Check in der Disposition)');
+  if (!istAbholung(beleg)) {
+    if (!beleg.tour_id) gruende.push('Der Beleg gehört zu keiner Tour');
+    else if (beleg.tour_status !== 'storniert' && !beleg.buero_check_am) gruende.push('Die Tour ist noch nicht abgeschlossen (Büro-Check in der Disposition)');
+  }
   if (beleg.lexware_sperre && jetzt - new Date(beleg.lexware_sperre).getTime() < SPERRE_MS) gruende.push('Die Übergabe läuft gerade');
   return gruende;
 }
@@ -346,4 +356,5 @@ function erstelleLieferscheinDienst({ store, lexware, ladeLexArtikel, shop, uhr 
   return { vorbereiten, uebergeben };
 }
 
-module.exports = { abgleich, baueZeilen, texte, payload, belegSperren, lexwareDatum, shopNummer, erstelleLieferscheinDienst, SPERRE_MS };
+module.exports = {
+  istAbholung, abgleich, baueZeilen, texte, payload, belegSperren, lexwareDatum, shopNummer, erstelleLieferscheinDienst, SPERRE_MS };
