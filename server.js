@@ -39,6 +39,7 @@ const contentBilderRouter  = require('./src/routes/api/content/bilder');
 const contentGalerieRouter = require('./src/routes/api/content/galerie');
 const contentHinweisRouter = require('./src/routes/api/content/hinweis');
 const contentAktuellesRouter = require('./src/routes/api/content/aktuelles');
+const contentKonverterRouter = require('./src/routes/api/content/konverter');
 const shopImagesRouter     = require('./src/routes/api/content/shop-images');
 const shopCmsRouter        = require('./src/routes/api/content/shop-cms');
 const shopProductsRouter   = require('./src/routes/api/content/shop-products');
@@ -56,7 +57,7 @@ app.use(helmet({
       scriptSrc: ["'self'", "'unsafe-inline'"],
       styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
       fontSrc: ["'self'", "https://fonts.gstatic.com"],
-      imgSrc: ["'self'", "data:", "https:"],
+      imgSrc: ["'self'", "data:", "blob:", "https:"],   // blob: für Vorschauen vor dem Hochladen
       connectSrc: ["'self'"],
     }
   }
@@ -154,6 +155,7 @@ app.use('/api/content/bilder', requireArea('content'), contentBilderRouter);
 app.use('/api/content/galerie', requireArea('content'), contentGalerieRouter);
 app.use('/api/content/hinweis', requireArea('content'), contentHinweisRouter);
 app.use('/api/content/aktuelles', requireArea('content'), contentAktuellesRouter);
+app.use('/api/content/konverter', requireArea('content'), contentKonverterRouter);
 app.use('/api/shop-images',    requireArea('content'), shopImagesRouter);
 app.use('/api/shop-cms',       requireArea('content'), shopCmsRouter);
 app.use('/api/shop-products',  requireArea('content'), shopProductsRouter);

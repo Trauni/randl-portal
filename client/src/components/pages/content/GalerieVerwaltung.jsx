@@ -2,6 +2,7 @@
 // Backend: /api/content/galerie (src/services/galerie.js)
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Meldung, Laedt, Chips, Dialog, zeitDe } from './bausteine';
 
 const BASE = 'https://randl.group/zelt/galerie/';
 const API  = '/api/content/galerie';
@@ -10,19 +11,6 @@ const phys = b => (b.v ? b.file.replace(/\.webp$/, `.v${b.v}.webp`) : b.file);
 const thumbUrl = b => (b.ausgeblendet ? `${API}/papierkorb/${b.file}` : `${BASE}img/thumb/${phys(b)}`);
 const fullUrl  = b => `${BASE}img/full/${phys(b)}`;
 const faces = b => (b.boxen || []).length;
-
-const btn = (variant = 'neutral', extra = {}) => ({
-  display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 13px', fontSize: 12, fontWeight: 500,
-  borderRadius: 7, cursor: 'pointer', whiteSpace: 'nowrap',
-  ...(variant === 'danger'  ? { background: 'var(--r)', border: '1px solid var(--r)', color: '#fff' } :
-      variant === 'primary' ? { background: 'var(--r)', border: '1px solid var(--r)', color: '#fff' } :
-      variant === 'green'   ? { background: 'var(--green, #3a8a5a)', border: '1px solid transparent', color: '#fff' } :
-      variant === 'ghost'   ? { background: 'transparent', border: '1px solid var(--border)', color: 'var(--text2)' } :
-                              { background: 'var(--bg2)', border: '1px solid var(--border)', color: 'var(--text2)' }),
-  ...extra,
-});
-const input = { width: '100%', boxSizing: 'border-box', padding: '8px 10px', fontSize: 13, borderRadius: 7, border: '1px solid var(--border)', background: 'var(--bg1)', color: 'var(--text1)' };
-const label = { display: 'block', fontSize: 11, fontWeight: 600, letterSpacing: '.04em', textTransform: 'uppercase', color: 'var(--text3)', margin: '0 0 5px' };
 
 const IconTrash = ({ s = 14 }) => (
   <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
@@ -39,24 +27,6 @@ async function call(url, opts) {
   return d;
 }
 const postJson = (weg, body) => call(`${API}/${weg}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-
-function Modal({ title, onClose, children, width = 560 }) {
-  useEffect(() => {
-    const k = e => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
-  return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,.45)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '6vh 16px', overflowY: 'auto' }}>
-      <div onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: width, background: 'var(--bg1)', borderRadius: 12, border: '1px solid var(--border)', boxShadow: '0 20px 60px rgba(0,0,0,.25)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 18px', borderBottom: '1px solid var(--border)' }}>
-          <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: 'var(--text1)' }}>{title}</h3>
-          <button onClick={onClose} aria-label="Schließen" style={{ border: 'none', background: 'none', fontSize: 20, lineHeight: 1, cursor: 'pointer', color: 'var(--text3)' }}>×</button>
-        </div>
-        <div style={{ padding: 18 }}>{children}</div>
-      </div>
-    </div>
-  );
-}
 
 // ── Bilder hinzufügen ───────────────────────────────────────────────
 function UploadDialog({ alben, startAlbum, onClose, onDone }) {
@@ -84,13 +54,13 @@ function UploadDialog({ alben, startAlbum, onClose, onDone }) {
   };
 
   return (
-    <Modal title="Bilder hinzufügen" onClose={busy ? () => {} : onClose}>
+    <Dialog titel="Bilder hinzufügen" breite={600} onClose={busy ? () => {} : onClose}>
       <div onClick={() => ref.current.click()}
         onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
         onDrop={e => { e.preventDefault(); setDrag(false); add(e.dataTransfer.files); }}
-        style={{ border: `2px dashed ${drag ? 'var(--r)' : 'var(--border)'}`, borderRadius: 10, padding: '22px 12px', textAlign: 'center', cursor: 'pointer', background: drag ? 'rgba(184,49,31,.05)' : 'var(--bg2)', marginBottom: 14 }}>
-        <div style={{ fontSize: 13, color: 'var(--text2)' }}>Bilder hierher ziehen oder <span style={{ color: 'var(--r2)', fontWeight: 600 }}>auswählen</span></div>
-        <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 4 }}>JPG, PNG, WebP, HEIC · bis 20 Bilder · je max. 30 MB · GPS/EXIF werden entfernt</div>
+        className={`ui-drop${drag ? ' is-drag' : ''}`} style={{ marginBottom: 14 }}>
+        Bilder hierher ziehen oder auswählen
+        <small>JPG, PNG, WebP, HEIC · bis 20 Bilder · je höchstens 30 MB · GPS/EXIF werden entfernt</small>
         <input ref={ref} type="file" multiple accept="image/jpeg,image/png,image/webp,image/heic,.heic,.heif" style={{ display: 'none' }} onChange={e => { add(e.target.files); e.target.value = ''; }} />
       </div>
 
@@ -106,27 +76,27 @@ function UploadDialog({ alben, startAlbum, onClose, onDone }) {
         </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
+      <div className="ui-form ui-spalten" style={{ marginBottom: 16 }}>
         <div>
-          <label style={label}>Kategorie</label>
-          <select value={album} onChange={e => setAlbum(e.target.value)} style={input}>
+          <label className="form-label" htmlFor="gv-album">Kategorie</label>
+          <select id="gv-album" value={album} onChange={e => setAlbum(e.target.value)} className="form-select">
             {alben.map(a => <option key={a.id} value={a.id}>{a.titel}</option>)}
           </select>
         </div>
         <div>
-          <label style={label}>Beschriftung (optional)</label>
-          <input value={caption} onChange={e => setCaption(e.target.value)} maxLength={80} placeholder="z. B. Hochzeit Seeon 2026" style={input} />
+          <label className="form-label" htmlFor="gv-cap">Beschriftung (optional)</label>
+          <input id="gv-cap" value={caption} onChange={e => setCaption(e.target.value)} maxLength={80} placeholder="z. B. Hochzeit Seeon 2026" className="form-input" />
         </div>
       </div>
 
-      {err && <div style={{ fontSize: 12, color: 'var(--red2)', marginBottom: 12 }}>{err}</div>}
+      {err && <Meldung msg={{ ok: false, text: err }} style={{ marginBottom: 12 }} />}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-        <button style={btn('ghost')} onClick={onClose} disabled={busy}>Abbrechen</button>
-        <button style={btn('primary', { opacity: files.length && album && !busy ? 1 : .5 })} disabled={!files.length || !album || busy} onClick={submit}>
+        <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>Abbrechen</button>
+        <button type="button" className="btn btn-primary" disabled={!files.length || !album || busy} onClick={submit}>
           {busy ? `Lädt ${files.length} Bild(er) hoch…` : `${files.length || ''} Bild${files.length === 1 ? '' : 'er'} hochladen`}
         </button>
       </div>
-    </Modal>
+    </Dialog>
   );
 }
 
@@ -143,11 +113,11 @@ function KategorienDialog({ alben, papierkorb, onClose, onDone }) {
     try { onDone(await call(`${API}/alben`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ alben: liste.map(a => (a.id ? { id: a.id, titel: a.titel } : { titel: a.titel })) }) })); }
     catch (e) { setErr(e.message); setBusy(false); }
   };
-  const small = { width: 28, height: 30, padding: 0, justifyContent: 'center' };
+  const small = { width: 34, height: 36, padding: 0, justifyContent: 'center' };
 
   return (
-    <Modal title="Kategorien bearbeiten" onClose={busy ? () => {} : onClose} width={620}>
-      <p style={{ margin: '0 0 12px', fontSize: 12, color: 'var(--text3)' }}>
+    <Dialog titel="Kategorien bearbeiten" breite={660} onClose={busy ? () => {} : onClose}>
+      <p className="ui-hint" style={{ marginBottom: 12 }}>
         Name und Reihenfolge erscheinen so auf randl.group. Löschen geht nur bei leeren Kategorien, die nicht an einem Nextcloud-Ordner hängen.
       </p>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 12 }}>
@@ -156,27 +126,27 @@ function KategorienDialog({ alben, papierkorb, onClose, onDone }) {
           const sperre = a.anzahl ? `${a.anzahl} Bilder` : korb ? `${korb} im Papierkorb` : a.nextcloud?.length ? 'Nextcloud-Ordner' : null;
           return (
             <div key={a.id || `neu-${i}`} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <button style={btn('ghost', small)} disabled={i === 0} onClick={() => swap(i, i - 1)} aria-label="Nach oben">↑</button>
-              <button style={btn('ghost', small)} disabled={i === liste.length - 1} onClick={() => swap(i, i + 1)} aria-label="Nach unten">↓</button>
-              <input value={a.titel} onChange={e => set(i, { titel: e.target.value })} maxLength={60} style={{ ...input, flex: 1 }} />
+              <button type="button" className="btn btn-secondary" style={small} disabled={i === 0} onClick={() => swap(i, i - 1)} aria-label="Nach oben">↑</button>
+              <button type="button" className="btn btn-secondary" style={small} disabled={i === liste.length - 1} onClick={() => swap(i, i + 1)} aria-label="Nach unten">↓</button>
+              <input value={a.titel} onChange={e => set(i, { titel: e.target.value })} maxLength={60} className="form-input" style={{ flex: 1, fontSize: 15 }} aria-label="Name der Kategorie" />
               <span title={a.nextcloud?.length ? `Nextcloud: Photos/${a.nextcloud.join(', Photos/')}` : ''}
-                style={{ fontSize: 11, color: 'var(--text3)', width: 92, textAlign: 'right' }}>
+                style={{ fontSize: 13, color: 'var(--text2)', width: 110, textAlign: 'right' }}>
                 {a.id ? `${a.anzahl} Bilder${a.nextcloud?.length ? ' · NC' : ''}` : 'neu'}
               </span>
-              <button style={btn('ghost', { ...small, color: sperre ? 'var(--text3)' : 'var(--r2)', opacity: sperre ? .45 : 1 })}
+              <button type="button" className="btn btn-secondary" style={{ ...small, color: sperre ? 'var(--text3)' : 'var(--err-fg)' }}
                 disabled={!!sperre} title={sperre ? `Nicht löschbar: ${sperre}` : 'Kategorie löschen'}
                 onClick={() => setListe(l => l.filter((_, j) => j !== i))} aria-label="Löschen"><IconTrash /></button>
             </div>
           );
         })}
       </div>
-      <button style={btn('ghost')} onClick={() => setListe(l => [...l, { titel: '', anzahl: 0 }])}><IconPlus /> Neue Kategorie</button>
-      {err && <div style={{ fontSize: 12, color: 'var(--red2)', marginTop: 12 }}>{err}</div>}
+      <button type="button" className="btn btn-secondary" onClick={() => setListe(l => [...l, { titel: '', anzahl: 0 }])}><IconPlus /> Neue Kategorie</button>
+      {err && <Meldung msg={{ ok: false, text: err }} style={{ marginTop: 12 }} />}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
-        <button style={btn('ghost')} onClick={onClose} disabled={busy}>Abbrechen</button>
-        <button style={btn('primary', { opacity: busy ? .5 : 1 })} disabled={busy || liste.some(a => !a.titel.trim())} onClick={save}>{busy ? 'Speichert…' : 'Speichern'}</button>
+        <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>Abbrechen</button>
+        <button type="button" className="btn btn-primary" disabled={busy || liste.some(a => !a.titel.trim())} onClick={save}>{busy ? 'Speichert…' : 'Speichern'}</button>
       </div>
-    </Modal>
+    </Dialog>
   );
 }
 
@@ -253,8 +223,8 @@ export default function GalerieVerwaltung() {
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  if (error) return <div style={{ background: 'rgba(224,80,80,0.1)', border: '1px solid var(--red2)', borderRadius: 9, padding: 16, color: 'var(--red2)', fontSize: 13 }}>Fehler: {error}</div>;
-  if (!data) return <div style={{ color: 'var(--text3)', padding: 32, textAlign: 'center', fontSize: 13 }}>Lädt…</div>;
+  if (error) return <Meldung msg={{ ok: false, text: `Fehler: ${error}` }} />;
+  if (!data) return <Laedt />;
 
   const alleGewaehlt = liste.length > 0 && liste.every(b => auswahl.has(b.file));
   const grossBild = gross && liste.find(b => b.file === gross);
@@ -264,71 +234,59 @@ export default function GalerieVerwaltung() {
   return (
     <div>
       {/* Kopf */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
-        <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: 'var(--text1)' }}>Kundengalerie</h3>
-        <a href={BASE} target="_blank" rel="noreferrer" style={{ fontSize: 12, color: 'var(--text3)', background: 'var(--bg3)', padding: '2px 8px', borderRadius: 4, textDecoration: 'none' }}>randl.group/zelt/galerie/ ↗</a>
-        <span style={{ fontSize: 11, color: 'var(--text3)' }}>Stand {new Date(data.geaendert || data.erstellt).toLocaleString('de-DE')}</span>
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button style={btn()} onClick={() => setDialog('kategorien')}>Kategorien bearbeiten</button>
-          <button style={btn('primary')} onClick={() => setDialog('upload')}><IconPlus /> Bilder hinzufügen</button>
+      <div className="ui-aktionen" style={{ marginBottom: 12 }}>
+        <Chips label="Ansicht" value={ansicht} onChange={wechsel}
+          items={[{ id: 'online', label: 'Online', count: data.bilder.length }, { id: 'papierkorb', label: 'Papierkorb', count: data.ausgeblendet.length }]} />
+        <a href={BASE} target="_blank" rel="noreferrer" className="ui-link" style={{ fontSize: 14 }}>randl.group/zelt/galerie/ ↗</a>
+        <span className="ui-hint">Stand {zeitDe(data.geaendert || data.erstellt)}</span>
+        <div className="ui-aktionen" style={{ marginLeft: 'auto' }}>
+          <button type="button" className="btn btn-secondary" onClick={() => setDialog('kategorien')}>Kategorien bearbeiten</button>
+          <button type="button" className="btn btn-primary" onClick={() => setDialog('upload')}><IconPlus /> Bilder hinzufügen</button>
         </div>
       </div>
 
-      {/* Online / Papierkorb */}
-      <div style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--border)', marginBottom: 12 }}>
-        {[['online', `Online (${data.bilder.length})`], ['papierkorb', `Papierkorb (${data.ausgeblendet.length})`]].map(([id, text]) => (
-          <button key={id} onClick={() => wechsel(id)} style={{ padding: '7px 12px', fontSize: 13, border: 'none', background: 'transparent', cursor: 'pointer', marginBottom: -1,
-            borderBottom: ansicht === id ? '2px solid var(--r)' : '2px solid transparent', color: ansicht === id ? 'var(--text1)' : 'var(--text2)', fontWeight: ansicht === id ? 600 : 400 }}>{text}</button>
-        ))}
-      </div>
-
       {/* Kategorie-Filter */}
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
-        {[{ id: 'alle', titel: 'Alle' }, ...data.alben].map(a => {
-          const n = a.id === 'alle' ? quelle.length : quelle.filter(b => b.album === a.id).length;
-          if (a.id !== 'alle' && !n && !(online && !a.nextcloud?.length)) return null;   // leere eigene Kategorien trotzdem zeigen
-          const on = album === a.id;
-          return (
-            <button key={a.id} onClick={() => { setAlbum(a.id); setAuswahl(new Set()); }} style={{ padding: '4px 11px', fontSize: 12, borderRadius: 999, cursor: 'pointer',
-              border: `1px solid ${on ? 'var(--r)' : 'var(--border)'}`, background: on ? 'var(--r)' : 'var(--bg1)', color: on ? '#fff' : 'var(--text2)' }}>
-              {a.titel} <span style={{ opacity: .7 }}>{n}</span>
-            </button>
-          );
-        })}
+      <div style={{ marginBottom: 12 }}>
+        <Chips label="Kategorie" value={album} onChange={id => { setAlbum(id); setAuswahl(new Set()); }}
+          items={[{ id: 'alle', titel: 'Alle' }, ...data.alben].map(a => {
+            const n = a.id === 'alle' ? quelle.length : quelle.filter(b => b.album === a.id).length;
+            if (a.id !== 'alle' && !n && !(online && !a.nextcloud?.length)) return null;   // leere eigene Kategorien trotzdem zeigen
+            return { id: a.id, label: a.titel, count: n };
+          }).filter(Boolean)} />
       </div>
 
       {/* Aktionsleiste */}
       <div style={{ position: 'sticky', top: 0, zIndex: 5, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '9px 12px', marginBottom: 12,
-        background: 'var(--bg1)', border: '1px solid var(--border)', borderRadius: 9 }}>
-        <button style={btn()} disabled={!liste.length} onClick={() => setAuswahl(alleGewaehlt ? new Set() : new Set(liste.map(b => b.file)))}>
+        background: 'var(--bg1)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)' }}>
+        <button type="button" className="btn btn-secondary" disabled={!liste.length} onClick={() => setAuswahl(alleGewaehlt ? new Set() : new Set(liste.map(b => b.file)))}>
           {alleGewaehlt ? 'Auswahl aufheben' : 'Alle wählen'}
         </button>
-        <span style={{ fontSize: 12, color: 'var(--text2)' }}>{auswahl.size} ausgewählt</span>
+        <span className="ui-hint">{auswahl.size} ausgewählt</span>
         <button onClick={() => { setNurGesichter(!nurGesichter); setAuswahl(new Set()); }} disabled={!mitGesichtern && !nurGesichter}
-          style={btn(nurGesichter ? 'primary' : 'ghost', { padding: '5px 10px', opacity: mitGesichtern || nurGesichter ? 1 : .45 })}>
+          type="button" aria-pressed={nurGesichter} className={`btn ${nurGesichter ? 'btn-primary' : 'btn-secondary'}`}>
           <IconFace /> Mit Gesichtern ({mitGesichtern})
         </button>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap', opacity: auswahl.size && !busy ? 1 : .45, pointerEvents: auswahl.size && !busy ? 'auto' : 'none' }}>
           {online ? (
             <>
-              <select value="" onChange={e => e.target.value && verschieben([...auswahl], e.target.value)} style={{ ...input, width: 'auto', padding: '6px 8px', fontSize: 12 }}>
+              <select value="" onChange={e => e.target.value && verschieben([...auswahl], e.target.value)} className="form-select" style={{ width: 'auto', fontSize: 14 }} aria-label="Kategorie der Auswahl ändern">
                 <option value="">Kategorie ändern…</option>
                 {data.alben.map(a => <option key={a.id} value={a.id}>→ {a.titel}</option>)}
               </select>
-              <button style={btn()} onClick={() => verpixeln([...auswahl])}><IconFace /> Gesichter verpixeln</button>
-              <button style={btn('danger')} onClick={() => loeschen([...auswahl])}><IconTrash /> Löschen ({auswahl.size})</button>
+              <button type="button" className="btn btn-secondary" onClick={() => verpixeln([...auswahl])}><IconFace /> Gesichter verpixeln</button>
+              <button type="button" className="btn btn-danger" onClick={() => loeschen([...auswahl])}><IconTrash /> Löschen ({auswahl.size})</button>
             </>
           ) : (
             <>
-              <button style={btn('ghost', { color: 'var(--r2)' })} onClick={() => endgueltig([...auswahl])}><IconTrash /> Endgültig löschen</button>
-              <button style={btn('green')} onClick={() => wiederherstellen([...auswahl])}>Wiederherstellen ({auswahl.size})</button>
+              <button type="button" className="btn btn-secondary" style={{ color: 'var(--err-fg)' }} onClick={() => endgueltig([...auswahl])}><IconTrash /> Endgültig löschen</button>
+              <button type="button" className="btn btn-primary" onClick={() => wiederherstellen([...auswahl])}>Wiederherstellen ({auswahl.size})</button>
             </>
           )}
         </div>
-        {msg && <div style={{ flexBasis: '100%', fontSize: 12, color: msg.type === 'ok' ? 'var(--green, #3a8a5a)' : 'var(--red2)' }}>{msg.text}</div>}
+        {msg && <Meldung msg={msg} style={{ flexBasis: '100%' }} />}
       </div>
 
-      <p style={{ margin: '0 0 12px', fontSize: 12, color: 'var(--text3)' }}>
+      <p className="ui-hint" style={{ marginBottom: 12 }}>
         {online
           ? `Klick aufs Bild = auswählen · Papierkorb-Symbol = sofort löschen · ⤢ = groß ansehen (← → blättern, Entf = löschen). Gelöschte Bilder bleiben auch nach dem nächsten Galerie-Lauf draußen.${ungeprueft ? ` ${ungeprueft} Bild(er) noch nicht auf Gesichter geprüft – passiert beim nächsten Galerie-Lauf.` : ''}`
           : 'Gelöschte Bilder sind nicht mehr auf randl.group. Wiederherstellen bringt sie zurück, endgültig löschen entfernt die Dateien.'}
@@ -336,8 +294,8 @@ export default function GalerieVerwaltung() {
 
       {/* Raster */}
       {!liste.length ? (
-        <div style={{ color: 'var(--text3)', padding: 32, textAlign: 'center', fontSize: 13 }}>
-          {online ? <>Keine Bilder in dieser Kategorie. <button style={btn('ghost', { marginLeft: 8 })} onClick={() => setDialog('upload')}><IconPlus /> Bilder hinzufügen</button></> : 'Der Papierkorb ist leer.'}
+        <div style={{ color: 'var(--text2)', padding: 32, textAlign: 'center', fontSize: 15 }}>
+          {online ? <>Keine Bilder in dieser Kategorie. <button type="button" className="btn btn-secondary" style={{ marginLeft: 8 }} onClick={() => setDialog('upload')}><IconPlus /> Bilder hinzufügen</button></> : 'Der Papierkorb ist leer.'}
         </div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 10 }}>
@@ -351,21 +309,21 @@ export default function GalerieVerwaltung() {
                 <span style={{ position: 'absolute', top: 6, left: 6, width: 20, height: 20, borderRadius: 5, display: 'flex', alignItems: 'center', justifyContent: 'center',
                   background: sel ? 'var(--r)' : 'rgba(255,255,255,.85)', border: '1px solid rgba(0,0,0,.15)', color: '#fff', fontSize: 13, fontWeight: 700 }}>{sel ? '✓' : ''}</span>
                 {(faces(b) > 0 || b.verpixelt) && (
-                  <span title={b.verpixelt ? 'Gesichter verpixelt' : `${faces(b)} Gesicht(er) erkannt`} style={{ position: 'absolute', bottom: 24, left: 6, display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10, fontWeight: 600,
+                  <span title={b.verpixelt ? 'Gesichter verpixelt' : `${faces(b)} Gesicht(er) erkannt`} style={{ position: 'absolute', bottom: 28, left: 6, display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 12, fontWeight: 700,
                     background: b.verpixelt ? 'rgba(58,138,90,.92)' : 'rgba(0,0,0,.65)', color: '#fff', padding: '2px 6px', borderRadius: 4 }}>
                     <IconFace s={11} />{b.verpixelt ? 'verpixelt' : faces(b)}
                   </span>
                 )}
-                {b.hochgeladen && <span style={{ position: 'absolute', top: 7, left: 32, fontSize: 9, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', background: 'var(--green, #3a8a5a)', color: '#fff', padding: '2px 5px', borderRadius: 3 }}>Upload</span>}
+                {b.hochgeladen && <span style={{ position: 'absolute', top: 7, left: 32, fontSize: 11, fontWeight: 700, background: 'var(--green, #3a8a5a)', color: '#fff', padding: '2px 5px', borderRadius: 3 }}>Upload</span>}
                 {online && (
                   <div className="gv-tools" style={{ position: 'absolute', top: 6, right: 6, display: 'flex', gap: 4 }}>
                     <button onClick={e => { e.stopPropagation(); loeschen([b.file], false); }} aria-label="Löschen" title="Löschen (Papierkorb)"
-                      style={{ width: 26, height: 26, borderRadius: 6, border: 'none', cursor: 'pointer', background: 'rgba(184,49,31,.9)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><IconTrash s={13} /></button>
+                      style={{ width: 32, height: 32, borderRadius: 6, border: 'none', cursor: 'pointer', background: 'rgba(184,49,31,.9)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><IconTrash s={13} /></button>
                     <button onClick={e => { e.stopPropagation(); setGross(b.file); }} aria-label="Groß ansehen" title="Groß ansehen"
-                      style={{ width: 26, height: 26, borderRadius: 6, border: 'none', cursor: 'pointer', background: 'rgba(0,0,0,.55)', color: '#fff', fontSize: 13 }}>⤢</button>
+                      style={{ width: 32, height: 32, borderRadius: 6, border: 'none', cursor: 'pointer', background: 'rgba(0,0,0,.55)', color: '#fff', fontSize: 15 }}>⤢</button>
                   </div>
                 )}
-                <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: '14px 7px 5px', fontSize: 10, color: '#fff', background: 'linear-gradient(transparent, rgba(0,0,0,.6))', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: '16px 8px 6px', fontSize: 12, color: '#fff', background: 'linear-gradient(transparent, rgba(0,0,0,.6))', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {titel[b.album] || b.album}{b.caption ? ` · ${b.caption}` : ''}{b.ausgeblendet ? ` · gelöscht ${new Date(b.ausgeblendet).toLocaleDateString('de-DE')}` : ''}
                 </div>
               </div>
@@ -386,27 +344,27 @@ export default function GalerieVerwaltung() {
             ))}
           </div>
           <div onClick={e => e.stopPropagation()} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
-            <button style={btn()} disabled={grossIdx <= 0} onClick={() => setGross(liste[grossIdx - 1].file)}>‹ Zurück</button>
-            <span style={{ color: '#ccc', fontSize: 12 }}>{grossBild.caption ? `${grossBild.caption} · ` : ''}{grossIdx + 1}/{liste.length}</span>
-            <button style={btn()} disabled={grossIdx >= liste.length - 1} onClick={() => setGross(liste[grossIdx + 1].file)}>Weiter ›</button>
+            <button type="button" className="btn btn-secondary" disabled={grossIdx <= 0} onClick={() => setGross(liste[grossIdx - 1].file)}>‹ Zurück</button>
+            <span style={{ color: '#ddd', fontSize: 14 }}>{grossBild.caption ? `${grossBild.caption} · ` : ''}{grossIdx + 1}/{liste.length}</span>
+            <button type="button" className="btn btn-secondary" disabled={grossIdx >= liste.length - 1} onClick={() => setGross(liste[grossIdx + 1].file)}>Weiter ›</button>
             <select value={grossBild.album} disabled={busy} onChange={async e => {
               const ziel = e.target.value, next = liste[grossIdx + 1] || liste[grossIdx - 1];
               await verschieben([grossBild.file], ziel);
               setGross(album === 'alle' ? null : next ? next.file : null);
-            }} style={{ ...input, width: 'auto', padding: '6px 8px', fontSize: 12 }} title="Kategorie">
+            }} className="form-select" style={{ width: 'auto', fontSize: 14 }} title="Kategorie" aria-label="Kategorie">
               {data.alben.map(a => <option key={a.id} value={a.id}>{a.titel}</option>)}
             </select>
             {grossBild.verpixelt
-              ? <button style={btn()} disabled={busy} onClick={() => entpixeln([grossBild.file])}><IconFace /> Verpixelung aufheben</button>
+              ? <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => entpixeln([grossBild.file])}><IconFace /> Verpixelung aufheben</button>
               : faces(grossBild) > 0 && <>
-                  <button style={btn()} onClick={() => setRahmen(!rahmen)}>{rahmen ? 'Markierung aus' : `${faces(grossBild)} Gesicht(er) zeigen`}</button>
-                  <button style={btn('primary')} disabled={busy} onClick={() => verpixeln([grossBild.file])}><IconFace /> Gesichter verpixeln</button>
+                  <button type="button" className="btn btn-secondary" onClick={() => setRahmen(!rahmen)}>{rahmen ? 'Markierung aus' : `${faces(grossBild)} Gesicht(er) zeigen`}</button>
+                  <button type="button" className="btn btn-primary" disabled={busy} onClick={() => verpixeln([grossBild.file])}><IconFace /> Gesichter verpixeln</button>
                 </>}
-            <button style={btn('danger')} disabled={busy} onClick={() => {
+            <button type="button" className="btn btn-danger" disabled={busy} onClick={() => {
               const next = liste[grossIdx + 1] || liste[grossIdx - 1];
               loeschen([grossBild.file], false).then(() => setGross(next ? next.file : null));
             }}><IconTrash /> Löschen (Entf)</button>
-            <button style={btn()} onClick={() => setGross(null)}>Schließen</button>
+            <button type="button" className="btn btn-secondary" onClick={() => setGross(null)}>Schließen</button>
           </div>
         </div>
       )}

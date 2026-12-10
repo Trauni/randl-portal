@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Portal einspielen: Sicherung, git pull, neue Migrationen, Builds, Neustart, Health-Check.
+# Portal einspielen: Sicherung (Datenbank und Portal-Ordner), git pull, neue Migrationen, Builds, Neustart, Health-Check.
 # Aufruf auf dem Server als root:  scripts/deploy.sh [--dry-run]
 set -euo pipefail
 
@@ -62,6 +62,20 @@ else
   [ -s "$BACKUP_DATEI" ] || fail "Sicherung ist leer"
   find "$BACKUP_DIR" -maxdepth 1 -name 'portal-*.sql.gz' -mtime +"$BACKUP_TAGE" -delete
   echo "    ok ($(du -h "$BACKUP_DATEI" | cut -f1))"
+fi
+
+# Dazu der Portal-Ordner selbst, so wie er gerade läuft: Code, .env, fertige Builds (dist, dist-mobile) und alles, was nicht in git liegt.
+# Ohne node_modules und .git: beides kommt mit "git checkout <Stand>" und "npm ci" wieder.
+BACKUP_ORDNER="$BACKUP_DIR/portal-$STAMP-dateien.tar.gz"
+log "Sicherung des Portal-Ordners nach $BACKUP_ORDNER"
+if [ "$DRY_RUN" = 1 ]; then
+  echo "    [dry-run] tar des Ordners ohne node_modules und .git, ältere Sicherungen als ${BACKUP_TAGE} Tage löschen"
+else
+  ( umask 077
+    tar -czf "$BACKUP_ORDNER" --exclude=node_modules --exclude=./.git --exclude=./.worktrees -C "$PORTAL_DIR" . )
+  [ -s "$BACKUP_ORDNER" ] || fail "Sicherung des Portal-Ordners ist leer"
+  find "$BACKUP_DIR" -maxdepth 1 -name 'portal-*-dateien.tar.gz' -mtime +"$BACKUP_TAGE" -delete
+  echo "    ok ($(du -h "$BACKUP_ORDNER" | cut -f1)), Stand $(git rev-parse --short "$VORHER")"
 fi
 
 # --- Beim ersten Lauf: schon vorhandene Migrationen als eingespielt markieren ---
@@ -155,10 +169,10 @@ for _ in $(seq 1 20); do
     echo "    $ANTWORT"
     VERSION=$(node -pe "JSON.parse(process.argv[1]).version" "$ANTWORT" 2>/dev/null || echo "?")
     SOLL=$(node -p "require('./package.json').version")
-    [ "$VERSION" = "$SOLL" ] || fail "läuft mit Version $VERSION, erwartet $SOLL (pm2 logs $PM2_NAME prüfen)"
+    [ "$VERSION" = "$SOLL" ] || fail "läuft mit Version $VERSION, erwartet $SOLL (pm2 logs $PM2_NAME prüfen). Sicherung vorher: $BACKUP_ORDNER"
     log "Fertig: Portal läuft mit Version $VERSION"
     exit 0
   fi
   sleep 1
 done
-fail "Health-Check nicht erreichbar (pm2 logs $PM2_NAME prüfen)"
+fail "Health-Check nicht erreichbar (pm2 logs $PM2_NAME prüfen). Sicherung vorher: $BACKUP_ORDNER"

@@ -649,3 +649,66 @@ td.mono { font-family: 'DM Mono', monospace; font-size: 12.5px; }
 .ui-kz:first-child { border-left: 0; }
 .ui-kz b { font-size: 26px; font-variant-numeric: tabular-nums; line-height: 1.15; color: var(--text1); }
 .ui-kz span { font-size: 14px; color: var(--text2); }
+
+/* ── Inhalte-Zentrale (#676) ──────────────────────────────────────────────────
+   Übersicht, Website, Gasshop, Konverter. React-Teile: components/pages/content/bausteine.jsx */
+
+/* Große Kennzahl wie im Mockup Warenwirtschaft */
+.ui-kz--gross b { font-family: var(--font-display); font-weight: 400; font-size: 44px; line-height: 1; letter-spacing: .02em; }
+.ui-kz--gross b.is-warn { color: var(--r); }
+
+/* „Zu erledigen“: Punkt, Text, Verweis */
+.ui-todo { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 11px 16px; border-top: 1px solid var(--border); font-size: 15px; color: var(--text1); }
+.ui-todo:first-of-type { border-top: 0; }
+.ui-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--text3); }
+.ui-dot--err { background: var(--r); }
+.ui-dot--warn { background: #d68c00; }
+.ui-link { color: var(--r2, var(--r)); text-decoration: underline; text-underline-offset: 2px; background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+
+/* Filter-Chips (Bildgruppen, Kategorien) */
+.ui-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ui-chip { padding: 6px 13px; font: inherit; font-size: 14px; border-radius: 999px; cursor: pointer; border: 1px solid var(--border); background: var(--bg1); color: var(--text2); }
+.ui-chip:hover { color: var(--text1); }
+.ui-chip[aria-pressed="true"] { background: var(--r); border-color: var(--r); color: #fff; }
+.ui-chip span { opacity: .7; margin-left: 4px; }
+
+/* Ablagefläche für Dateien */
+.ui-drop { border: 2px dashed var(--border); border-radius: 10px; padding: 20px 14px; text-align: center; cursor: pointer; background: var(--bg2); color: var(--text2); font-size: 14px; width: 100%; font-family: inherit; }
+.ui-drop.is-drag, .ui-drop:hover { border-color: var(--r); }
+.ui-drop small { display: block; margin-top: 4px; font-size: 13px; color: var(--text3); }
+
+/* Hilfetext und Meldungen */
+.ui-hint { font-size: 13px; color: var(--text2); margin: 0; line-height: 1.45; }
+.ui-meldung { padding: 9px 12px; border-radius: 8px; font-size: 14px; font-weight: 500; }
+.ui-meldung--ok  { background: var(--ok-bg);  color: var(--ok-fg); }
+.ui-meldung--err { background: var(--err-bg); color: var(--err-fg); }
+
+/* Formulare der Inhalte-Seiten: größere Schrift als im alten Look */
+.ui-form { display: grid; gap: 14px; }
+.ui-form .form-label { font-family: var(--font-head); font-size: 16px; font-weight: 600; color: var(--text2); }
+.ui-form .form-input, .ui-form .form-select, .ui-form .form-textarea { font-size: 15px; padding: 9px 12px; border-radius: 8px; background: var(--bg1); }
+.ui-form .btn, .ui-aktionen .btn { font-size: 14px; }
+.ui-spalten { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+.ui-check { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--text1); cursor: pointer; }
+.ui-check input { width: 18px; height: 18px; accent-color: var(--r); }
+.ui-aktionen { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+
+/* Bildkacheln */
+.ui-kacheln { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--kachel, 220px), 1fr)); gap: 14px; }
+.ui-kachel { background: var(--bg1); border: 1px solid var(--border); border-radius: var(--radius-card); overflow: hidden; display: flex; flex-direction: column; }
+.ui-kachel-body { padding: 10px 12px; display: grid; gap: 6px; font-size: 13px; color: var(--text2); flex: 1; }
+
+/* Text-Editor (TipTap) */
+.ui-rte { border: 1px solid var(--border); border-radius: 8px; background: var(--bg1); }
+.ui-rte-leiste { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; border-bottom: 1px solid var(--border); }
+.ui-rte-leiste button { min-width: 34px; height: 32px; padding: 0 9px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--text2); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.ui-rte-leiste button:hover { background: var(--bg2); color: var(--text1); }
+.ui-rte-leiste button[aria-pressed="true"] { background: var(--r); color: #fff; }
+.ui-rte-leiste button:disabled { opacity: .4; cursor: default; }
+.ui-rte .tiptap { outline: none; padding: 12px 14px; min-height: 80px; font-size: 15px; color: var(--text1); line-height: 1.5; }
+.ui-rte .tiptap p { margin: 0 0 8px; }
+.ui-rte .tiptap p:last-child { margin-bottom: 0; }
+.ui-rte .tiptap a { color: var(--r2, var(--r)); text-decoration: underline; }
+.ui-rte .tiptap ul, .ui-rte .tiptap ol { padding-left: 1.4em; margin: 4px 0; }
+.ui-rte .tiptap h2, .ui-rte .tiptap h3 { font-family: var(--font-head); margin: 10px 0 6px; }
+.btn:disabled { opacity: .5; cursor: default; }
