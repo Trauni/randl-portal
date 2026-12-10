@@ -196,7 +196,8 @@ function Server({ sys, fehler }) {
   if (!sys) return <Panel id="server" title="Server"><Laedt /></Panel>;
   return (
     <Panel id="server" title={`Server ${sys.hostname || ''}`}>
-      <table className="ui-table">
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', alignItems: 'start' }}>
+        <div style={{ minWidth: 0 }}><table className="ui-table">
         <tbody>
           <Zeile name="Auslastung" text={`${sys.load.pct} % · Last ${sys.load['1m']} / ${sys.load['5m']} / ${sys.load['15m']} bei ${sys.cpuCount} Kernen`} />
           <Zeile name="Arbeitsspeicher" text={`${sys.ram.pct} % · ${sys.ram.usedGb} von ${sys.ram.totalGb} GB`} />
@@ -204,9 +205,9 @@ function Server({ sys, fehler }) {
           <Zeile name="Netz" text={`↓ ${sys.network.rx} · ↑ ${sys.network.tx}`} />
           <Zeile name="Läuft seit" text={sys.uptime} />
         </tbody>
-      </table>
+        </table></div>
       {sys.pm2?.length > 0 && (
-        <table className="ui-table">
+          <div style={{ minWidth: 0 }}><table className="ui-table">
           <thead><tr><th>Prozess (PM2)</th><th className="r">CPU</th><th className="r">RAM</th><th className="r">Status</th></tr></thead>
           <tbody>
             {sys.pm2.map(p => (
@@ -218,18 +219,19 @@ function Server({ sys, fehler }) {
               </tr>
             ))}
           </tbody>
-        </table>
+          </table></div>
       )}
       {sys.topProcs?.length > 0 && (
-        <table className="ui-table">
+          <div style={{ minWidth: 0 }}><table className="ui-table">
           <thead><tr><th>Größte Prozesse</th><th className="r">CPU</th><th className="r">RAM</th></tr></thead>
           <tbody>
             {sys.topProcs.slice(0, 5).map((p, i) => (
               <tr key={i}><td>{p.name}</td><td className="r">{p.cpu} %</td><td className="r">{p.mem} %</td></tr>
             ))}
           </tbody>
-        </table>
+          </table></div>
       )}
+      </div>
     </Panel>
   );
 }
@@ -294,42 +296,43 @@ export default function ITUebersicht() {
         </div>
       </Panel>
 
+      {/* Zwei Spalten, die unabhängig voneinander nach unten laufen: so bleibt neben einem langen Kasten kein großes Loch. */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' }}>
-        <Panel title={dringend ? `Zu erledigen · ${dringend} dringend` : 'Zu erledigen'} style={{ flex: '3 1 480px' }}>
-          {d.aufgaben.length === 0
-            ? <p className="ui-hint" style={{ padding: 16, fontSize: 15 }}>Nichts offen. Server, Dienste, Sicherungen, Shop und Microsoft 365 sind in Ordnung.</p>
-            : d.aufgaben.map((a, i) => (
-              <div key={i} className="ui-todo">
-                <span className={`ui-dot${a.ton === 'mute' ? '' : ` ui-dot--${a.ton}`}`} aria-hidden="true" />
-                <span>{a.ton === 'err' && <span className="sr-only">Dringend: </span>}{a.text}</span>
-                <Link className="ui-link" to={a.ziel}>{a.tun}</Link>
-              </div>
-            ))}
-        </Panel>
-
-        <Panel id="dienste" title="Dienste" style={{ flex: '2 1 340px' }}>
-          {!d.dienste ? <p className="ui-hint" style={{ padding: 16 }}>Nicht geprüft.</p> : (
-            <table className="ui-table">
-              <tbody>
-                {d.dienste.map(s => (
-                  <tr key={s.id}>
-                    <td><b>{s.name}</b><br /><span className="ui-table-sub">{s.host}{s.version ? ` · ${s.version}` : ''}</span></td>
-                    <td className="r"><Tag tone={s.ok ? 'ok' : 'err'}>{s.ok ? 'läuft' : (s.fehler || 'Fehler')}</Tag></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </Panel>
-      </div>
-
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' }}>
-        <div style={{ flex: '3 1 480px', minWidth: 0 }}><Shopware shop={d.shop} /></div>
+        <div style={{ flex: '3 1 480px', minWidth: 0, display: 'grid', gap: 16 }}>
+          <Panel title={dringend ? `Zu erledigen · ${dringend} dringend` : 'Zu erledigen'}>
+            {d.aufgaben.length === 0
+              ? <p className="ui-hint" style={{ padding: 16, fontSize: 15 }}>Nichts offen. Server, Dienste, Sicherungen, Shop und Microsoft 365 sind in Ordnung.</p>
+              : d.aufgaben.map((a, i) => (
+                <div key={i} className="ui-todo">
+                  <span className={`ui-dot${a.ton === 'mute' ? '' : ` ui-dot--${a.ton}`}`} aria-hidden="true" />
+                  <span>{a.ton === 'err' && <span className="sr-only">Dringend: </span>}{a.text}</span>
+                  <Link className="ui-link" to={a.ziel}>{a.tun}</Link>
+                </div>
+              ))}
+          </Panel>
+          <Shopware shop={d.shop} />
+        </div>
         <div style={{ flex: '2 1 340px', minWidth: 0, display: 'grid', gap: 16 }}>
+          <Panel id="dienste" title="Dienste">
+            {!d.dienste ? <p className="ui-hint" style={{ padding: 16 }}>Nicht geprüft.</p> : (
+              <table className="ui-table">
+                <tbody>
+                  {d.dienste.map(s => (
+                    <tr key={s.id}>
+                      <td><b>{s.name}</b><br /><span className="ui-table-sub">{s.host}{s.version ? ` · ${s.version}` : ''}</span></td>
+                      <td className="r"><Tag tone={s.ok ? 'ok' : 'err'}>{s.ok ? 'läuft' : (s.fehler || 'Fehler')}</Tag></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </Panel>
           <Microsoft m={d.m365} />
-          <Server sys={sys} fehler={sysFehler} />
         </div>
       </div>
+
+      {/* Der Server-Kasten ist reine Auskunft und steht deshalb unten über die ganze Breite, seine drei Tabellen nebeneinander. */}
+      <Server sys={sys} fehler={sysFehler} />
     </div>
   );
 }
