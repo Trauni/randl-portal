@@ -166,3 +166,115 @@ test('Server-Pakete: zählt Aktualisierungen und Sicherheitsupdates', () => {
   assert.deepStrictEqual(paketeAusListe(text), { gesamt: 2, sicherheit: 1 });
   assert.deepStrictEqual(paketeAusListe('Listing...\n'), { gesamt: 0, sicherheit: 0 });
 });
+
+// ── Microsoft 365 (#678) ─────────────────────────────────────────────────────
+const m365 = require('../src/services/m365Status');
+
+test('M365: Störungen nur für Dienste, die nicht normal laufen, mit Titel der offenen Meldung', () => {
+  const s = m365.stoerungen(
+    [{ service: 'Exchange Online', status: 'serviceDegradation' }, { service: 'Microsoft Teams', status: 'serviceOperational' }, { service: 'SharePoint Online', status: 'serviceInterruption' }, { service: 'Planner', status: 'serviceRestored' }],
+    [{ id: 'EX1', service: 'Exchange Online', title: 'Verzögerte Zustellung', isResolved: false, startDateTime: '2026-12-10T08:00:00Z' }, { id: 'EX0', service: 'Exchange Online', title: 'alt', isResolved: true, startDateTime: '2026-12-11T08:00:00Z' }]);
+  assert.deepStrictEqual(s.map(x => [x.dienst, x.ton, x.zustand, x.titel]), [['SharePoint Online', 'err', 'ausgefallen', ''], ['Exchange Online', 'warn', 'eingeschränkt', 'Verzögerte Zustellung']]);
+});
+
+test('M365: Lizenzen ohne kostenlose Massenpläne, auslaufende markiert', () => {
+  const l = m365.lizenzen([
+    { skuPartNumber: 'O365_BUSINESS_PREMIUM', consumedUnits: 14, capabilityStatus: 'Enabled', prepaidUnits: { enabled: 15, warning: 0, suspended: 0 } },
+    { skuPartNumber: 'FLOW_FREE', consumedUnits: 3, capabilityStatus: 'Enabled', prepaidUnits: { enabled: 10000, warning: 0, suspended: 0 } },
+    { skuPartNumber: 'EXCHANGESTANDARD', consumedUnits: 2, capabilityStatus: 'Warning', prepaidUnits: { enabled: 0, warning: 2, suspended: 0 } },
+    { skuPartNumber: 'UNBEKANNT_X', consumedUnits: 0, capabilityStatus: 'Enabled', prepaidUnits: { enabled: 0, warning: 0, suspended: 0 } },
+  ]);
+  assert.deepStrictEqual(l, [
+    { plan: 'Business Standard', vergeben: 14, gesamt: 15, frei: 1, laeuft_aus: false },
+    { plan: 'Exchange Online (Plan 1)', vergeben: 2, gesamt: 2, frei: 0, laeuft_aus: true },
+  ]);
+});
+
+test('M365: Postfach-Bericht (CSV mit BOM, Anführungszeichen, gelöschte und anonymisierte Zeilen)', () => {
+  const csv = '﻿Report Refresh Date,User Principal Name,Display Name,Is Deleted,Deleted Date,Created Date,Last Activity Date,Item Count,Storage Used (Byte),Issue Warning Quota (Byte),Prohibit Send Quota (Byte),Prohibit Send/Receive Quota (Byte),Report Period\r\n'
+    + '2026-12-08,a@example.org,"Muster, Anna",False,,2026-01-01,2026-12-08,100,49500000000,49000000000,50000000000,53000000000,7\r\n'
+    + '2026-12-08,b@example.org,Bernd Beispiel,False,,2026-01-01,2026-12-08,100,10000000000,49000000000,50000000000,53000000000,7\r\n'
+    + '2026-12-08,c@example.org,Weg,True,2026-11-01,2026-01-01,,1,50000000000,49000000000,50000000000,53000000000,7\r\n'
+    + '2026-12-08,0123456789ABCDEF0123456789ABCDEF,0123456789ABCDEF0123456789ABCDEF,False,,2026-01-01,2026-12-08,5,46000000000,49000000000,50000000000,53000000000,7\r\n';
+  const p = m365.postfaecher(csv);
+  assert.strictEqual(p.anzahl, 3);
+  assert.deepStrictEqual(p.voll.map(x => [x.name, x.pct]), [['Muster, Anna', 99], [null, 92]]);
+  assert.strictEqual(p.anonym, true);
+  assert.strictEqual(p.stand, '2026-12-08');
+  assert.deepStrictEqual(m365.postfaecher(''), { anzahl: 0, voll: [], anonym: false, stand: null });
+  assert.throws(() => m365.postfaecher('a,b\n1,2\n'), /unbekanntes Format/);
+});
+
+test('M365: Ankündigungen – neue der letzten 14 Tage und offene Fristen', () => {
+  const jetzt = Date.parse('2026-12-10T12:00:00Z');
+  const a = m365.ankuendigungen([
+    { id: 'MC1', title: 'Altes Outlook wird abgeschaltet', lastModifiedDateTime: '2026-12-05T00:00:00Z', actionRequiredByDateTime: '2026-12-20T00:00:00Z', services: ['Exchange Online'] },
+    { id: 'MC2', title: 'Neu', lastModifiedDateTime: '2026-12-09T00:00:00Z' },
+    { id: 'MC3', title: 'Frist vorbei', lastModifiedDateTime: '2026-10-01T00:00:00Z', actionRequiredByDateTime: '2026-11-01T00:00:00Z' },
+  ], jetzt);
+  assert.strictEqual(a.neu, 2);
+  assert.deepStrictEqual(a.handeln.map(x => x.kennung), ['MC1']);
+});
+
+const m365Env = () => { process.env.M365_TENANT_ID = 'mandant'; process.env.M365_CLIENT_ID = 'app'; process.env.M365_CLIENT_SECRET = 'geheim'; m365._zuruecksetzen(); };
+const text = (status, inhalt) => ({ ok: status >= 200 && status < 300, status, json: async () => JSON.parse(inhalt), text: async () => inhalt });
+
+test('M365: Abruf liest nur per GET; ein fehlendes Recht lässt nur diesen Teil ausfallen', async () => {
+  m365Env();
+  const aufrufe = [];
+  const holen = async (url, opt = {}) => {
+    aufrufe.push(`${opt.method || 'GET'} ${url}`);
+    if (url.includes('login.microsoftonline.com/mandant/')) return text(200, '{"access_token":"t","expires_in":3600}');
+    if (url.endsWith('/healthOverviews')) return text(200, JSON.stringify({ value: [{ service: 'Exchange Online', status: 'serviceOperational' }], '@odata.nextLink': 'https://graph.microsoft.com/v1.0/seite2' }));
+    if (url.endsWith('/seite2')) return text(200, '{"value":[{"service":"Microsoft Teams","status":"serviceDegradation"}]}');
+    if (url.includes('/issues')) return text(200, '{"value":[]}');
+    if (url.includes('/messages')) return text(403, '{}');
+    if (url.endsWith('/subscribedSkus')) return text(200, '{"value":[{"skuPartNumber":"SPB","consumedUnits":5,"capabilityStatus":"Enabled","prepaidUnits":{"enabled":5,"warning":0,"suspended":0}}]}');
+    if (url.includes('getMailboxUsageDetail')) return text(200, 'Display Name,Is Deleted,Storage Used (Byte),Prohibit Send Quota (Byte)\nAnna,False,95,100\n');
+    return text(404, '{}');
+  };
+  const m = await m365.status({ holen });
+  assert.strictEqual(m.erreichbar, true);
+  assert.strictEqual(m.dienste.daten.geprueft, 2);
+  assert.deepStrictEqual(m.dienste.daten.stoerungen.map(s => s.dienst), ['Microsoft Teams']);
+  assert.match(m.meldungen.fehler, /ServiceMessage\.Read\.All/);
+  assert.strictEqual(m.lizenzen.daten[0].plan, 'Business Premium');
+  assert.strictEqual(m.postfaecher.daten.voll[0].pct, 95);
+  assert.deepStrictEqual(aufrufe.filter(a => !a.startsWith('GET ')), ['POST https://login.microsoftonline.com/mandant/oauth2/v2.0/token']);
+  const vorher = aufrufe.length;
+  await m365.status({ holen });
+  assert.strictEqual(aufrufe.length, vorher, 'zweiter Abruf kommt aus dem Speicher');
+});
+
+test('M365: falscher Schlüssel und fehlende Zugangsdaten', async () => {
+  m365Env();
+  const m = await m365.status({ holen: async () => text(401, '{"error":"invalid_client"}') });
+  assert.deepStrictEqual([m.erreichbar, m.fehler], [false, 'Anmeldung abgelehnt: Schlüssel falsch oder abgelaufen']);
+  delete process.env.M365_CLIENT_SECRET;
+  m365._zuruecksetzen();
+  assert.deepStrictEqual(await m365.status({ holen: async () => { throw new Error('darf nicht aufgerufen werden'); } }), { eingerichtet: false });
+});
+
+test('Zu erledigen: Microsoft 365', () => {
+  const jetzt = Date.parse('2026-12-10T12:00:00Z');
+  const d = gesund();
+  d.m365 = { eingerichtet: false };
+  assert.deepStrictEqual(aufgaben(d, jetzt), []);
+  d.m365 = { eingerichtet: true, erreichbar: true,
+    dienste: { daten: { geprueft: 30, stoerungen: [{ dienst: 'Exchange Online', ton: 'warn', zustand: 'eingeschränkt', titel: 'Verzögerte Zustellung' }] } },
+    postfaecher: { daten: { anzahl: 15, voll: [{ name: 'Anna', pct: 99 }, { name: null, pct: 92 }] } },
+    lizenzen: { daten: [{ plan: 'Business Standard', vergeben: 14, gesamt: 15, frei: 1, laeuft_aus: false }, { plan: 'Visio (Plan 2)', vergeben: 1, gesamt: 1, frei: 0, laeuft_aus: true }] },
+    meldungen: { fehler: 'Recht fehlt' } };
+  const texte = aufgaben(d, jetzt).map(a => `${a.ton}: ${a.text}`);
+  assert.deepStrictEqual(texte, [
+    'err: Microsoft 365: 1 Postfach ist praktisch voll (Anna).',
+    'warn: Microsoft 365: Exchange Online eingeschränkt – Verzögerte Zustellung.',
+    'warn: Microsoft 365: 1 Postfach über 90 % voll.',
+    'warn: Microsoft 365: Lizenz Visio (Plan 2) läuft aus oder ist gesperrt.',
+  ]);
+  d.m365 = { eingerichtet: true, erreichbar: true, dienste: { daten: { stoerungen: [] } }, postfaecher: { fehler: 'x' }, lizenzen: { daten: [] },
+    meldungen: { daten: { neu: 1, handeln: [{ titel: 'Altes Outlook', bis: '2026-12-15T12:00:00Z' }, { titel: 'Später', bis: '2027-03-01T00:00:00Z' }] } } };
+  assert.deepStrictEqual(aufgaben(d, jetzt).map(a => `${a.ton}: ${a.text}`), ['warn: Microsoft 365: Handlung nötig in 5 Tagen – Altes Outlook.']);
+  d.m365 = { eingerichtet: true, erreichbar: false, fehler: 'Anmeldung abgelehnt' };
+  assert.match(aufgaben(d, jetzt)[0].text, /Microsoft 365: Stand nicht abrufbar \(Anmeldung abgelehnt\)/);
+});

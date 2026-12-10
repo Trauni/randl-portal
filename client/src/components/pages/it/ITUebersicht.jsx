@@ -1,10 +1,10 @@
-// IT → Übersicht (#677): Kennzahlen, „Zu erledigen“, Dienste, Shopware und Server.
+// IT → Übersicht (#677, #678): Kennzahlen, „Zu erledigen“, Dienste, Shopware, Microsoft 365 und Server.
 // Die Regeln für „Zu erledigen“ stehen auf dem Server (src/services/itUebersicht.js).
 import { useState, useEffect, useCallback } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Panel, Tag } from '../../ui';
 import { Meldung, Laedt } from '../content/bausteine';
-import { fmtZeit, laufzeit, holen } from './itHilfen';
+import { fmtZeit, fmtTag, holen } from './itHilfen';
 
 const BEREICH = { health: 'System', performance: 'Leistung', daten: 'Daten' };
 const STUFE = { err: ['err', 'kritisch'], warn: ['warn', 'Warnung'], info: ['mute', 'Hinweis'] };
@@ -99,6 +99,98 @@ function Shopware({ shop }) {
   );
 }
 
+function Microsoft({ m }) {
+  if (!m) return <Panel id="m365" title="Microsoft 365"><p className="ui-hint" style={{ padding: 16 }}>Nicht geladen.</p></Panel>;
+  if (!m.eingerichtet) {
+    return (
+      <Panel id="m365" title="Microsoft 365">
+        <p className="ui-hint" style={{ padding: '12px 16px' }}>
+          Noch nicht angebunden. Dafür braucht das Portal eine App-Registrierung in Entra mit den Leserechten
+          ServiceHealth.Read.All, ServiceMessage.Read.All, Organization.Read.All und Reports.Read.All.
+          Verzeichnis-ID, Anwendungs-ID und Schlüssel kommen als M365_TENANT_ID, M365_CLIENT_ID und M365_CLIENT_SECRET in die .env des Portals.
+        </p>
+      </Panel>
+    );
+  }
+  if (!m.erreichbar) return <Panel id="m365" title="Microsoft 365"><Meldung msg={{ ok: false, text: m.fehler }} style={{ margin: 16 }} /></Panel>;
+
+  const { dienste, lizenzen, postfaecher, meldungen } = m;
+  const st = dienste.daten?.stoerungen || [];
+  const voll = postfaecher.daten?.voll || [];
+  const handeln = meldungen.daten?.handeln || [];
+  return (
+    <Panel id="m365" title="Microsoft 365"
+      actions={<a className="btn btn-secondary btn-sm" href="https://admin.microsoft.com/#/servicehealth" target="_blank" rel="noreferrer">Admin Center ↗</a>}>
+      <table className="ui-table">
+        <tbody>
+          {dienste.fehler ? <Zeile name="Dienste" text={dienste.fehler} ton="mute" marke="–" />
+            : <Zeile name="Dienste" text={st.length ? st.map(s => `${s.dienst}: ${s.zustand}`).join(' · ') : `${dienste.daten.geprueft} Dienste laufen normal`}
+                ton={st.some(s => s.ton === 'err') ? 'err' : st.length ? 'warn' : 'ok'} marke={st.length ? `${st.length} ${st.length === 1 ? 'Störung' : 'Störungen'}` : 'keine Störung'} />}
+          {postfaecher.fehler ? <Zeile name="Postfächer" text={postfaecher.fehler} ton="mute" marke="–" />
+            : <Zeile name="Postfächer" text={voll.length ? `${voll.length} von ${postfaecher.daten.anzahl} über 90 % voll` : `${postfaecher.daten.anzahl} Postfächer, keines über 90 %`}
+                ton={voll.some(p => p.pct >= 98) ? 'err' : voll.length ? 'warn' : 'ok'} marke={voll.length ? 'prüfen' : 'ok'} />}
+          {meldungen.fehler ? <Zeile name="Ankündigungen" text={meldungen.fehler} ton="mute" marke="–" />
+            : <Zeile name="Ankündigungen" text={`${meldungen.daten.neu} neu in 14 Tagen${handeln.length ? `, ${handeln.length} mit Frist` : ''}`}
+                ton={handeln.length ? 'warn' : 'mute'} marke={handeln.length ? 'Frist' : 'lesen'} />}
+        </tbody>
+      </table>
+
+      {st.filter(s => s.titel).length > 0 && (
+        <table className="ui-table">
+          <thead><tr><th>Störung</th><th className="r">Seit</th></tr></thead>
+          <tbody>
+            {st.filter(s => s.titel).map(s => (
+              <tr key={s.dienst}><td><b>{s.dienst}</b><br /><span className="ui-table-sub">{s.titel}{s.kennung ? ` · ${s.kennung}` : ''}</span></td><td className="r">{fmtZeit(s.seit)}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      {lizenzen.fehler ? <p className="ui-hint" style={{ padding: '10px 16px' }}>Lizenzen: {lizenzen.fehler}</p> : lizenzen.daten.length > 0 && (
+        <table className="ui-table">
+          <thead><tr><th>Lizenz</th><th className="r">Vergeben</th><th className="r">Frei</th></tr></thead>
+          <tbody>
+            {lizenzen.daten.map(l => (
+              <tr key={l.plan}>
+                <td><b>{l.plan}</b></td>
+                <td className="r">{l.vergeben} von {l.gesamt}</td>
+                <td className="r"><Tag tone={l.laeuft_aus || l.frei < 0 ? 'warn' : l.frei === 0 ? 'mute' : 'ok'}>{l.laeuft_aus ? 'läuft aus' : l.frei < 0 ? 'überbelegt' : `${l.frei} frei`}</Tag></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      {voll.length > 0 && (
+        <table className="ui-table">
+          <thead><tr><th>Volles Postfach</th><th className="r">Belegt</th></tr></thead>
+          <tbody>
+            {voll.map((p, i) => (
+              <tr key={i}><td>{p.name || 'Name von Microsoft anonymisiert'}</td><td className="r"><Tag tone={p.pct >= 98 ? 'err' : 'warn'}>{p.pct} %</Tag></td></tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {postfaecher.daten?.anonym && voll.length > 0 && (
+        <p className="ui-hint" style={{ padding: '10px 16px' }}>
+          Microsoft zeigt in Berichten keine Namen. Abschalten: Microsoft 365 Admin Center → Einstellungen → Einstellungen der Organisation → Berichte.
+        </p>
+      )}
+
+      {handeln.length > 0 && (
+        <table className="ui-table">
+          <thead><tr><th>Ankündigung mit Frist</th><th className="r">Bis</th></tr></thead>
+          <tbody>
+            {handeln.slice(0, 5).map(a => (
+              <tr key={a.kennung}><td>{a.titel}<br /><span className="ui-table-sub">{a.kennung}{a.dienste.length ? ` · ${a.dienste.join(', ')}` : ''}</span></td><td className="r">{fmtTag(a.bis)}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Panel>
+  );
+}
+
 function Server({ sys, fehler }) {
   if (fehler) return <Panel id="server" title="Server"><Meldung msg={{ ok: false, text: fehler }} style={{ margin: 16 }} /></Panel>;
   if (!sys) return <Panel id="server" title="Server"><Laedt /></Panel>;
@@ -159,7 +251,7 @@ export default function ITUebersicht() {
   }, []);
   useEffect(() => { laden(false); }, [laden]);
 
-  // Sprung aus „Zu erledigen“ zu einem Kasten auf dieser Seite (#shopware, #dienste, #server)
+  // Sprung aus „Zu erledigen“ zu einem Kasten auf dieser Seite (#shopware, #m365, #dienste, #server)
   useEffect(() => {
     if (!hash || !d) return;
     document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -205,7 +297,7 @@ export default function ITUebersicht() {
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' }}>
         <Panel title={dringend ? `Zu erledigen · ${dringend} dringend` : 'Zu erledigen'} style={{ flex: '3 1 480px' }}>
           {d.aufgaben.length === 0
-            ? <p className="ui-hint" style={{ padding: 16, fontSize: 15 }}>Nichts offen. Server, Dienste, Sicherungen und Shop sind in Ordnung.</p>
+            ? <p className="ui-hint" style={{ padding: 16, fontSize: 15 }}>Nichts offen. Server, Dienste, Sicherungen, Shop und Microsoft 365 sind in Ordnung.</p>
             : d.aufgaben.map((a, i) => (
               <div key={i} className="ui-todo">
                 <span className={`ui-dot${a.ton === 'mute' ? '' : ` ui-dot--${a.ton}`}`} aria-hidden="true" />
@@ -233,7 +325,10 @@ export default function ITUebersicht() {
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' }}>
         <div style={{ flex: '3 1 480px', minWidth: 0 }}><Shopware shop={d.shop} /></div>
-        <div style={{ flex: '2 1 340px', minWidth: 0 }}><Server sys={sys} fehler={sysFehler} /></div>
+        <div style={{ flex: '2 1 340px', minWidth: 0, display: 'grid', gap: 16 }}>
+          <Microsoft m={d.m365} />
+          <Server sys={sys} fehler={sysFehler} />
+        </div>
       </div>
     </div>
   );

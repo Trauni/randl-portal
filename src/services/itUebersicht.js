@@ -6,6 +6,7 @@ const { execFile } = require('child_process');
 const wartung  = require('./itWartung');
 const shopware = require('./shopwareStatus');
 const dienste  = require('./itDienste');
+const m365     = require('./m365Status');
 
 const run = (cmd, args, timeout = 10000) => new Promise((resolve, reject) =>
   execFile(cmd, args, { timeout, maxBuffer: 8 * 1024 * 1024 }, (e, out) => e ? reject(e) : resolve(out.trim())));
@@ -14,7 +15,7 @@ const n = (zahl, ein, viele) => `${zahl} ${zahl === 1 ? ein : viele}`;
 const stunden = (h) => h >= 48 ? `${Math.round(h / 24)} Tage` : `${Math.round(h)} Stunden`;
 
 /**
- * Regeln für „Zu erledigen“. d: { container, pm2, wartung, shop: { lokal, pruefung }, dienste }, jeder Teil darf fehlen.
+ * Regeln für „Zu erledigen“. d: { container, pm2, wartung, shop: { lokal, pruefung }, dienste, m365 }, jeder Teil darf fehlen.
  * Ergebnis: [{ ton: 'err'|'warn'|'mute', text, tun, ziel }], Dringendes zuerst.
  */
 function aufgaben(d, jetzt = Date.now()) {
@@ -70,6 +71,29 @@ function aufgaben(d, jetzt = Date.now()) {
     if (l.scheduledOverdue > 0) neu('warn', `Shopware: ${n(l.scheduledOverdue, 'geplante Aufgabe ist', 'geplante Aufgaben sind')} überfällig.`, 'ansehen', '/it/uebersicht#shopware');
   }
 
+  const m = d.m365;
+  if (m?.eingerichtet) {
+    const ziel = '/it/uebersicht#m365';
+    if (!m.erreichbar) neu('err', `Microsoft 365: Stand nicht abrufbar (${m.fehler}).`, 'ansehen', ziel);
+    else {
+      for (const s of m.dienste?.daten?.stoerungen || []) {
+        neu(s.ton, `Microsoft 365: ${s.dienst} ${s.zustand}${s.titel ? ` – ${s.titel}` : ''}.`, 'ansehen', ziel);
+      }
+      const voll = m.postfaecher?.daten?.voll || [];
+      const randvoll = voll.filter(p => p.pct >= 98);
+      if (randvoll.length) neu('err', `Microsoft 365: ${n(randvoll.length, 'Postfach ist', 'Postfächer sind')} praktisch voll${randvoll[0].name ? ` (${randvoll.slice(0, 3).map(p => p.name).join(', ')})` : ''}.`, 'ansehen', ziel);
+      if (voll.length > randvoll.length) neu('warn', `Microsoft 365: ${n(voll.length - randvoll.length, 'Postfach', 'Postfächer')} über 90 % voll.`, 'ansehen', ziel);
+      for (const l of m.lizenzen?.daten || []) {
+        if (l.laeuft_aus) neu('warn', `Microsoft 365: Lizenz ${l.plan} läuft aus oder ist gesperrt.`, 'ansehen', ziel);
+        else if (l.frei < 0) neu('warn', `Microsoft 365: ${l.plan} ist überbelegt (${l.vergeben} von ${l.gesamt}).`, 'ansehen', ziel);
+      }
+      for (const a of m.meldungen?.daten?.handeln || []) {
+        const tage = Math.ceil((Date.parse(a.bis) - jetzt) / 86400000);
+        if (tage <= 30) neu(tage <= 7 ? 'warn' : 'mute', `Microsoft 365: Handlung nötig in ${n(tage, 'Tag', 'Tagen')} – ${a.titel}.`, 'ansehen', ziel);
+      }
+    }
+  }
+
   const rang = { err: 0, warn: 1, mute: 2 };
   return liste.sort((a, b) => rang[a.ton] - rang[b.ton]);
 }
@@ -99,15 +123,16 @@ function server() {
 const oder = (versprechen, ersatz) => versprechen.catch(() => ersatz);
 
 async function laden({ frisch = false } = {}) {
-  const [container, pm2, w, lokal, pruefung, d] = await Promise.all([
+  const [container, pm2, w, lokal, pruefung, d, m] = await Promise.all([
     oder(containerListe(), null),
     oder(pm2Liste(), null),
     oder(wartung.status(), null),
     oder(shopware.lokal(), null),
     oder(shopware.pruefung({ frisch }), null),
     oder(dienste.status({ frisch }), null),
+    oder(m365.status({ frisch }), null),
   ]);
-  const daten = { container, pm2, wartung: w, shop: { lokal, pruefung }, dienste: d };
+  const daten = { container, pm2, wartung: w, shop: { lokal, pruefung }, dienste: d, m365: m };
   return { timestamp: new Date().toISOString(), server: server(), ...daten, aufgaben: aufgaben(daten) };
 }
 
