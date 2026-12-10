@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
+import { Panel } from '../../ui';
+import { Meldung, Chips, Feld } from '../content/bausteine';
 
 /**
  * Gleitzeitkonto (#490) in der Zeiterfassung.
@@ -34,24 +36,7 @@ const zeitraumLabel = (z, gruppe) => {
   if (gruppe === 'woche') return 'KW ' + Number(z.split('-W')[1]);
   return MONATE_KURZ[Number(z.slice(5, 7)) - 1];
 };
-const farbe = (min) => (min < 0 ? 'var(--red2)' : min > 0 ? 'var(--green)' : 'var(--text2)');
-
-const S = {
-  box: { background: 'var(--bg1)', border: '1px solid var(--border)', borderRadius: '9px', padding: '16px', marginBottom: '18px' },
-  titel: { fontSize: '13px', fontWeight: 700, color: 'var(--text1)' },
-  klein: { fontSize: '11px', color: 'var(--text3)' },
-  feld: {
-    background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: '6px',
-    padding: '7px 9px', color: 'var(--text1)', fontSize: '12.5px',
-  },
-  knopf: (an) => ({
-    background: 'var(--bg2)', border: '1px solid ' + (an ? 'var(--text1)' : 'var(--border)'),
-    borderRadius: '6px', padding: '5px 10px', fontSize: '12px', color: 'var(--text1)',
-    fontWeight: an ? 600 : 400, cursor: 'pointer',
-  }),
-  th: { textAlign: 'right', padding: '6px 8px', fontWeight: 600, color: 'var(--text3)', fontSize: '11px' },
-  td: { textAlign: 'right', padding: '6px 8px', fontVariantNumeric: 'tabular-nums' },
-};
+const farbe = (min) => (min < 0 ? 'var(--err-fg)' : min > 0 ? 'var(--ok-fg)' : 'var(--text2)');
 
 export default function GleitzeitKonto({ eigen = false, employeeId, jahr, monat, aktualisiert }) {
   const [gruppe, setGruppe] = useState('woche');
@@ -75,7 +60,7 @@ export default function GleitzeitKonto({ eigen = false, employeeId, jahr, monat,
 
   useEffect(() => { laden(); }, [laden, aktualisiert]);
 
-  if (fehler) return <div style={{ ...S.box, color: 'var(--red2)', fontSize: '12.5px' }}>Gleitzeitkonto: {fehler}</div>;
+  if (fehler) return <Meldung msg={{ ok: false, text: `Gleitzeitkonto: ${fehler}` }} />;
   if (!daten || !daten.aktiv && !daten.gebuchtBis) return null;
 
   const summe = daten.verlauf.reduce((s, v) => s + v.saldo, 0);
@@ -106,57 +91,45 @@ export default function GleitzeitKonto({ eigen = false, employeeId, jahr, monat,
   };
 
   return (
-    <div style={S.box}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
-        <div>
-          <div style={S.titel}>Gleitzeitkonto</div>
-          <div style={{ fontSize: '26px', fontWeight: 700, color: farbe(daten.minuten), fontVariantNumeric: 'tabular-nums' }}>
-            {formatMinuten(daten.minuten)} h
-          </div>
-          <div style={S.klein}>
-            {daten.aktiv ? `gebucht bis ${fmtDatum(daten.gebuchtBis)} · heute zählt ab 20 Uhr` : 'Konto nicht mehr aktiv'}
-            {daten.startsaldo ? ` · Startsaldo ${formatMinuten(daten.startsaldo)} h` : ''}
-          </div>
-        </div>
-        <div style={{ display: 'flex', gap: '6px' }}>
-          <button type="button" style={S.knopf(gruppe === 'woche')} onClick={() => setGruppe('woche')}>Wochen im Monat</button>
-          <button type="button" style={S.knopf(gruppe === 'monat')} onClick={() => setGruppe('monat')}>Monate {jahr}</button>
-        </div>
+    <Panel title="Gleitzeitkonto"
+      actions={<Chips label="Zeitraum" value={gruppe} onChange={setGruppe}
+        items={[{ id: 'woche', label: 'Wochen im Monat' }, { id: 'monat', label: `Monate ${jahr}` }]} />}>
+      <div className="ui-kz ui-kz--gross" style={{ borderBottom: '1px solid var(--border)' }}>
+        <span>Kontostand</span>
+        <b style={{ color: farbe(daten.minuten) }}>{formatMinuten(daten.minuten)} h</b>
+        <span>
+          {daten.aktiv ? `gebucht bis ${fmtDatum(daten.gebuchtBis)} · heute zählt ab 20 Uhr` : 'Konto nicht mehr aktiv'}
+          {daten.startsaldo ? ` · Startsaldo ${formatMinuten(daten.startsaldo)} h` : ''}
+        </span>
       </div>
 
       {daten.verlauf.length === 0 ? (
-        <div style={{ ...S.klein, marginTop: '12px' }}>Im gewählten Zeitraum keine Buchungen.</div>
+        <p className="ui-hint" style={{ padding: 14 }}>Im gewählten Zeitraum keine Buchungen.</p>
       ) : (
-        <div style={{ overflowX: 'auto', marginTop: '12px' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', color: 'var(--text1)' }}>
+        <div style={{ overflowX: 'auto' }}>
+          <table className="ui-table" style={{ minWidth: 520 }}>
             <thead>
-              <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                <th style={{ ...S.th, textAlign: 'left' }}>{gruppe === 'woche' ? 'Woche' : 'Monat'}</th>
-                <th style={S.th}>Soll</th>
-                <th style={S.th}>Ist</th>
-                <th style={S.th}>Abbau</th>
-                <th style={S.th}>Korrektur</th>
-                <th style={S.th}>Saldo</th>
+              <tr>
+                <th>{gruppe === 'woche' ? 'Woche' : 'Monat'}</th>
+                <th className="r">Soll</th><th className="r">Ist</th><th className="r">Abbau</th><th className="r">Korrektur</th><th className="r">Saldo</th>
               </tr>
             </thead>
             <tbody>
               {daten.verlauf.map((v) => (
-                <tr key={v.zeitraum} style={{ borderBottom: '1px solid var(--border)' }}>
-                  <td style={{ ...S.td, textAlign: 'left' }}>{zeitraumLabel(v.zeitraum, gruppe)}</td>
-                  <td style={S.td}>{formatMinuten(v.soll, false)}</td>
-                  <td style={S.td}>{formatMinuten(v.ist, false)}</td>
-                  <td style={S.td}>{v.abbau ? formatMinuten(v.abbau) : '—'}</td>
-                  <td style={S.td}>{v.korrektur ? formatMinuten(v.korrektur) : '—'}</td>
-                  <td style={{ ...S.td, fontWeight: 600, color: farbe(v.saldo) }}>{formatMinuten(v.saldo)}</td>
+                <tr key={v.zeitraum}>
+                  <td>{zeitraumLabel(v.zeitraum, gruppe)}</td>
+                  <td className="r">{formatMinuten(v.soll, false)}</td>
+                  <td className="r">{formatMinuten(v.ist, false)}</td>
+                  <td className="r">{v.abbau ? formatMinuten(v.abbau) : '—'}</td>
+                  <td className="r">{v.korrektur ? formatMinuten(v.korrektur) : '—'}</td>
+                  <td className="r"><b style={{ color: farbe(v.saldo) }}>{formatMinuten(v.saldo)}</b></td>
                 </tr>
               ))}
-              <tr>
+              <tr style={{ background: 'var(--bg2)' }}>
                 {/* Saldo des Zeitraums, nicht der Kontostand (der steht oben) */}
-                <td style={{ ...S.td, textAlign: 'left', fontWeight: 600 }}>
-                  Saldo {gruppe === 'woche' ? MONATE_LANG[monat - 1] : jahr}
-                </td>
+                <td><b>Saldo {gruppe === 'woche' ? MONATE_LANG[monat - 1] : jahr}</b></td>
                 <td colSpan={4} />
-                <td style={{ ...S.td, fontWeight: 700, color: farbe(summe) }}>{formatMinuten(summe)}</td>
+                <td className="r"><b style={{ color: farbe(summe) }}>{formatMinuten(summe)}</b></td>
               </tr>
             </tbody>
           </table>
@@ -164,48 +137,46 @@ export default function GleitzeitKonto({ eigen = false, employeeId, jahr, monat,
       )}
 
       {!eigen && (
-        <div style={{ marginTop: '16px', borderTop: '1px solid var(--border)', paddingTop: '12px' }}>
-          <div style={{ ...S.titel, fontSize: '12.5px', marginBottom: '8px' }}>Korrekturbuchung</div>
+        <div className="ui-panel-body ui-form" style={{ borderTop: '1px solid var(--border)' }}>
+          <h3 className="ui-panel-title" style={{ fontSize: 17 }}>Korrekturbuchung</h3>
           {daten.aktiv && (
-            <form onSubmit={korrekturSenden} style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', ...S.klein }}>
-                Datum
-                <input type="date" required value={form.datum} onChange={(e) => setForm({ ...form, datum: e.target.value })} style={S.feld} />
-              </label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', ...S.klein }}>
-                Stunden (±)
-                <input required placeholder="+2:30 / -1,5" value={form.stunden} onChange={(e) => setForm({ ...form, stunden: e.target.value })}
-                  style={{ ...S.feld, width: '100px', borderColor: form.stunden && korrekturMinuten === null ? 'var(--red2)' : 'var(--border)' }} />
-              </label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: '1 1 200px', ...S.klein }}>
-                Grund
-                <input required maxLength={255} placeholder="z. B. Auszahlung Überstunden Oktober" value={form.notiz}
-                  onChange={(e) => setForm({ ...form, notiz: e.target.value })} style={S.feld} />
-              </label>
-              <button type="submit" disabled={busy} style={{ ...S.knopf(false), padding: '8px 12px', opacity: busy ? 0.6 : 1 }}>
-                {busy ? 'Bucht…' : 'Buchen'}
-              </button>
+            <form onSubmit={korrekturSenden} className="ui-aktionen" style={{ alignItems: 'flex-end' }}>
+              <Feld label="Datum" breite={170}>
+                <input className="form-input" type="date" required value={form.datum} onChange={(e) => setForm({ ...form, datum: e.target.value })} />
+              </Feld>
+              <Feld label="Stunden (±)" breite={140}>
+                <input className="form-input" required placeholder="+2:30 / -1,5" value={form.stunden} onChange={(e) => setForm({ ...form, stunden: e.target.value })}
+                  aria-invalid={form.stunden && korrekturMinuten === null ? 'true' : undefined}
+                  style={form.stunden && korrekturMinuten === null ? { borderColor: 'var(--err-fg)' } : undefined} />
+              </Feld>
+              <Feld label="Grund" flex="1 1 220px">
+                <input className="form-input" required maxLength={255} placeholder="z. B. Auszahlung Überstunden Oktober" value={form.notiz}
+                  onChange={(e) => setForm({ ...form, notiz: e.target.value })} />
+              </Feld>
+              <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Bucht…' : 'Buchen'}</button>
             </form>
           )}
-          {meldung && (
-            <div style={{ marginTop: '8px', fontSize: '12px', color: meldung.ok ? 'var(--text2)' : 'var(--red2)' }}>{meldung.text}</div>
-          )}
+          <Meldung msg={meldung} />
           {daten.korrekturen?.length > 0 ? (
-            <div style={{ marginTop: '10px' }}>
-              {daten.korrekturen.map((k) => (
-                <div key={k.id} style={{ display: 'flex', gap: '10px', alignItems: 'center', fontSize: '12px', padding: '4px 0', color: 'var(--text2)' }}>
-                  <span style={{ minWidth: '80px' }}>{fmtDatum(k.datum)}</span>
-                  <strong style={{ minWidth: '60px', color: farbe(k.minuten), fontVariantNumeric: 'tabular-nums' }}>{formatMinuten(k.minuten)}</strong>
-                  <span style={{ flex: 1 }}>{k.notiz}<span style={S.klein}> · {k.erfasst_von || 'unbekannt'}, {k.erfasst_am}</span></span>
-                  <button type="button" onClick={() => korrekturLoeschen(k)} style={{ ...S.knopf(false), padding: '2px 8px' }}>Löschen</button>
-                </div>
-              ))}
+            <div style={{ overflowX: 'auto' }}>
+              <table className="ui-table" style={{ minWidth: 520 }}>
+                <tbody>
+                  {daten.korrekturen.map((k) => (
+                    <tr key={k.id}>
+                      <td style={{ whiteSpace: 'nowrap' }}>{fmtDatum(k.datum)}</td>
+                      <td className="r"><b style={{ color: farbe(k.minuten) }}>{formatMinuten(k.minuten)}</b></td>
+                      <td>{k.notiz}<br /><span className="ui-table-sub">{k.erfasst_von || 'unbekannt'}, {k.erfasst_am}</span></td>
+                      <td className="r"><button type="button" className="btn btn-secondary btn-sm" onClick={() => korrekturLoeschen(k)}>Löschen</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           ) : (
-            <div style={{ ...S.klein, marginTop: '8px' }}>Keine Korrekturen im gewählten Zeitraum.</div>
+            <p className="ui-hint">Keine Korrekturen im gewählten Zeitraum.</p>
           )}
         </div>
       )}
-    </div>
+    </Panel>
   );
 }

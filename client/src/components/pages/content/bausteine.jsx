@@ -77,3 +77,13 @@ export function Dialog({ titel, onClose, children, breite = 620 }) {
 }
 
 export const zeitDe = iso => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '')
+
+/** Beschriftetes Eingabefeld für Formularzeilen. breite: feste Breite in px oder CSS-Wert (z. B. '1 1 220px' als flex). */
+export function Feld({ label, breite = 160, flex, children }) {
+  return (
+    <label style={{ display: 'grid', gap: 4, minWidth: 0, ...(flex ? { flex } : { width: breite }) }}>
+      <span className="form-label" style={{ margin: 0 }}>{label}</span>
+      {children}
+    </label>
+  )
+}

@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
+import { Panel, Tag } from '../../ui';
+import { Seitenkopf, Meldung, Laedt, Chips, Feld } from '../content/bausteine';
 import GleitzeitKonto from './GleitzeitKonto';
 
 /**
@@ -9,6 +11,7 @@ import GleitzeitKonto from './GleitzeitKonto';
  *   <Zeiterfassung eigen />        eigene Zeiten, ohne Auswahl      (Bereich zeit.eigen)
  *
  * Alle Dauern kommen in Sekunden aus der API.
+ * Aussehen: Bausteine des neuen Looks (#609), Abläufe unverändert.
  */
 
 const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni',
@@ -34,18 +37,6 @@ const datum = (iso) => {
   return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })
     + ' ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 };
-
-const feld = {
-  background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: '6px',
-  padding: '8px 10px', color: 'var(--text1)', fontSize: '13px', cursor: 'pointer',
-};
-
-const th = {
-  padding: '10px 14px', textAlign: 'left', fontSize: '11px', fontWeight: 600,
-  color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '0.07em',
-};
-
-const td = { padding: '11px 14px', fontSize: '13px', color: 'var(--text2)' };
 
 /**
  * Urlaubsabgleich mit Rentman.
@@ -108,79 +99,31 @@ function UrlaubsAbgleich() {
   if (zeilen === null) return null;
 
   return (
-    <div style={{ marginTop: '34px' }}>
-      <h2 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text1)', margin: '0 0 4px' }}>
-        Urlaubsabgleich mit Rentman
-      </h2>
-      <p style={{ fontSize: '12.5px', color: 'var(--text3)', margin: '0 0 14px' }}>
-        Urlaubstage werden mit dem Durchschnitt der 13 Wochen vor Urlaubsbeginn vergütet.
-        Der Wert wird am ersten Urlaubstag automatisch endgültig gesetzt. Hier stehen die Fälle,
-        bei denen das noch aussteht.
-      </p>
-
-      {meldung && (
-        <div style={{
-          background: 'var(--bg2)', borderRadius: '7px', padding: '11px 13px',
-          marginBottom: '14px', fontSize: '12.5px',
-          border: '1px solid ' + (meldung.ok ? 'var(--border)' : 'var(--red2)'),
-          color: meldung.ok ? 'var(--text2)' : 'var(--red2)',
-        }}>{meldung.text}</div>
-      )}
-
-      {zeilen.length === 0 ? (
-        <div style={{
-          background: 'var(--bg1)', border: '1px solid var(--border)', borderRadius: '9px',
-          padding: '18px', fontSize: '13px', color: 'var(--text3)',
-        }}>
-          Alles abgeglichen — kein Urlaub wartet auf eine Berechnung.
-        </div>
-      ) : (
-        <div style={{
-          background: 'var(--bg1)', border: '1px solid var(--border)',
-          borderRadius: '9px', overflow: 'hidden',
-        }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+    <Panel title="Urlaubsabgleich mit Rentman">
+      <div className="ui-panel-body" style={{ display: 'grid', gap: 12, borderBottom: zeilen.length ? '1px solid var(--border)' : 0 }}>
+        <p className="ui-hint">
+          Urlaubstage werden mit dem Durchschnitt der 13 Wochen vor Urlaubsbeginn vergütet.
+          Der Wert wird am ersten Urlaubstag automatisch endgültig gesetzt. Hier stehen die Fälle,
+          bei denen das noch aussteht.
+        </p>
+        <Meldung msg={meldung} />
+        {zeilen.length === 0 && <p style={{ margin: 0, fontSize: 15, color: 'var(--text2)' }}>Alles abgeglichen. Kein Urlaub wartet auf eine Berechnung.</p>}
+      </div>
+      {zeilen.length > 0 && (
+        <div style={{ overflowX: 'auto' }}>
+          <table className="ui-table" style={{ minWidth: 640 }}>
             <thead>
-              <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                <th style={th}>Mitarbeiter</th>
-                <th style={th}>Zeitraum</th>
-                <th style={{ ...th, textAlign: 'right' }}>angerechnet</th>
-                <th style={th}>Grund</th>
-                <th style={th} />
-              </tr>
+              <tr><th>Mitarbeiter</th><th>Zeitraum</th><th className="r">Angerechnet</th><th>Grund</th><th /></tr>
             </thead>
             <tbody>
-              {zeilen.map((z, i) => (
-                <tr key={z.id} style={{
-                  borderBottom: i < zeilen.length - 1 ? '1px solid var(--border)' : 'none',
-                }}>
-                  <td style={{ ...td, color: 'var(--text1)', fontWeight: 600 }}>{z.full_name}</td>
-                  <td style={td}>
-                    {z.von} – {z.bis}
-                    {z.vergangen && (
-                      <span style={{ fontSize: '11px', color: 'var(--text3)', marginLeft: '7px' }}>
-                        vergangen
-                      </span>
-                    )}
-                  </td>
-                  <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-                    {z.stunden_sekunden ? hhmm(z.stunden_sekunden) : '—'}
-                  </td>
-                  <td style={td}>
-                    <span style={{
-                      background: 'var(--bg3)', borderRadius: '5px', padding: '3px 8px', fontSize: '12px',
-                    }}>{z.grund}</span>
-                  </td>
-                  <td style={{ ...td, textAlign: 'right' }}>
-                    <button
-                      onClick={() => neuBerechnen(z)}
-                      disabled={laeuft === z.id}
-                      style={{
-                        background: 'var(--bg2)', border: '1px solid var(--border)',
-                        borderRadius: '6px', padding: '6px 11px', fontSize: '12.5px',
-                        color: 'var(--text1)', cursor: laeuft === z.id ? 'default' : 'pointer',
-                        opacity: laeuft === z.id ? 0.6 : 1,
-                      }}>
+              {zeilen.map((z) => (
+                <tr key={z.id}>
+                  <td><b>{z.full_name}</b></td>
+                  <td>{z.von} – {z.bis}{z.vergangen && <span className="ui-table-sub" style={{ marginLeft: 8 }}>vergangen</span>}</td>
+                  <td className="r">{z.stunden_sekunden ? hhmm(z.stunden_sekunden) : '—'}</td>
+                  <td><Tag>{z.grund}</Tag></td>
+                  <td className="r">
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => neuBerechnen(z)} disabled={laeuft === z.id}>
                       {laeuft === z.id ? 'rechnet…' : 'Neu berechnen'}
                     </button>
                   </td>
@@ -190,7 +133,7 @@ function UrlaubsAbgleich() {
           </table>
         </div>
       )}
-    </div>
+    </Panel>
   );
 }
 
@@ -367,365 +310,211 @@ export default function Zeiterfassung({ eigen = false }) {
   const jahre = [];
   for (let j = heute.getFullYear() + 1; j >= heute.getFullYear() - 4; j--) jahre.push(j);
 
+  const heuteIso = new Date().toISOString().slice(0, 10);
+  const eintraege = daten?.eintraege || [];
+  const minijob = daten?.mitarbeiter?.minijob?.maxStunden > 0 ? daten.mitarbeiter.minijob.maxStunden : null;
+  const minijobAnteil = minijob ? daten.summe / (minijob * 3600) : 0;
+  const zeitFelder = (form, setForm) => (
+    <>
+      <Feld label="Start" breite={130}>
+        <input className="form-input" type="time" required value={form.start} onChange={e => setForm({ ...form, start: e.target.value })} />
+      </Feld>
+      <Feld label="Ende" breite={130}>
+        <input className="form-input" type="time" required value={form.ende} onChange={e => setForm({ ...form, ende: e.target.value })} />
+      </Feld>
+      <Feld label="Pause (Minuten)" breite={140}>
+        <input className="form-input" type="number" min="0" step="5" value={form.pauseMinuten} onChange={e => setForm({ ...form, pauseMinuten: e.target.value })} />
+      </Feld>
+    </>
+  );
+  const tagFeld = (form, setForm) => (
+    <Feld label="Tag" breite={170}>
+      <input className="form-input" type="date" required max={heuteIso} value={form.tag} onChange={e => setForm({ ...form, tag: e.target.value })} />
+    </Feld>
+  );
+
   return (
-    <div style={{ padding: '22px 26px', maxWidth: '1100px' }}>
-      <h1 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text1)', margin: '0 0 4px' }}>
-        {eigen ? 'Meine Zeiterfassung' : 'Zeiterfassung (Auswertung)'}
-      </h1>
-      <p style={{ fontSize: '13px', color: 'var(--text3)', margin: '0 0 20px' }}>
-        {daten?.mitarbeiter?.zeiterfassung_quelle && daten.mitarbeiter.zeiterfassung_quelle !== 'portal'
+    <div style={{ display: 'grid', gap: 16 }}>
+      <Seitenkopf
+        titel={eigen ? 'Meine Zeiterfassung' : 'Zeiterfassung (Auswertung)'}
+        text={(daten?.mitarbeiter?.zeiterfassung_quelle && daten.mitarbeiter.zeiterfassung_quelle !== 'portal'
           ? 'Erfasst in Rentman, ins Portal übernommen.'
-          : 'Erfasst im Portal, Rentman wird nur noch als Kopie mitgeführt.'}
-        {' '}Pausen sind in der Zeit bereits abgezogen.
-      </p>
-
-      {/* Auswahl */}
-      <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '18px' }}>
-        {!eigen && (
-          <select value={empId} onChange={e => setEmpId(e.target.value)} style={{ ...feld, minWidth: '220px' }}>
-            <option value="">— Mitarbeiter wählen —</option>
-            {mitarbeiter.map(m => (
-              <option key={m.id} value={m.id}>{m.name}{m.active ? '' : ' (inaktiv)'}</option>
-            ))}
+          : 'Erfasst im Portal, Rentman wird nur noch als Kopie mitgeführt.') + ' Pausen sind in der Zeit bereits abgezogen.'}
+      >
+        <div className="ui-form ui-aktionen">
+          {!eigen && (
+            <select className="form-select" aria-label="Mitarbeiter" value={empId} onChange={e => setEmpId(e.target.value)} style={{ width: 240 }}>
+              <option value="">— Mitarbeiter wählen —</option>
+              {mitarbeiter.map(m => (
+                <option key={m.id} value={m.id}>{m.name}{m.active ? '' : ' (inaktiv)'}</option>
+              ))}
+            </select>
+          )}
+          <select className="form-select" aria-label="Monat" value={monat} onChange={e => setMonat(Number(e.target.value))} style={{ width: 150 }}>
+            {MONATE.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
           </select>
-        )}
-        <select value={monat} onChange={e => setMonat(Number(e.target.value))} style={{ ...feld, minWidth: '140px' }}>
-          {MONATE.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
-        </select>
-        <select value={jahr} onChange={e => setJahr(Number(e.target.value))} style={{ ...feld, minWidth: '100px' }}>
-          {jahre.map(j => <option key={j} value={j}>{j}</option>)}
-        </select>
-      </div>
-
-      {eigen && (
-        <div style={{ marginBottom: '18px' }}>
-          <button
-            onClick={() => setManuellOffen(v => !v)}
-            style={{
-              background: 'var(--bg2)', border: '1px solid var(--border)',
-              borderRadius: '6px', padding: '7px 12px', fontSize: '12.5px',
-              color: 'var(--text1)', cursor: 'pointer',
-            }}>
-            {manuellOffen ? 'Manuelle Erfassung schließen' : '+ Zeit manuell nachtragen'}
-          </button>
-
-          {manuellOffen && (
-            <form onSubmit={manuellSenden} style={{
-              display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'flex-end',
-              marginTop: '12px', background: 'var(--bg1)', border: '1px solid var(--border)',
-              borderRadius: '9px', padding: '16px',
-            }}>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', color: 'var(--text3)' }}>
-                Tag
-                <input type="date" required max={new Date().toISOString().slice(0, 10)}
-                  value={manuellForm.tag}
-                  onChange={e => setManuellForm({ ...manuellForm, tag: e.target.value })}
-                  style={{ ...feld, cursor: 'text' }} />
-              </label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', color: 'var(--text3)' }}>
-                Start
-                <input type="time" required
-                  value={manuellForm.start}
-                  onChange={e => setManuellForm({ ...manuellForm, start: e.target.value })}
-                  style={{ ...feld, cursor: 'text' }} />
-              </label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', color: 'var(--text3)' }}>
-                Ende
-                <input type="time" required
-                  value={manuellForm.ende}
-                  onChange={e => setManuellForm({ ...manuellForm, ende: e.target.value })}
-                  style={{ ...feld, cursor: 'text' }} />
-              </label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', color: 'var(--text3)' }}>
-                Pause (Minuten)
-                <input type="number" min="0" step="5"
-                  value={manuellForm.pauseMinuten}
-                  onChange={e => setManuellForm({ ...manuellForm, pauseMinuten: e.target.value })}
-                  style={{ ...feld, cursor: 'text', width: '90px' }} />
-              </label>
-              <button type="submit" disabled={manuellBusy} style={{
-                background: 'var(--bg2)', border: '1px solid var(--border)',
-                borderRadius: '6px', padding: '9px 14px', fontSize: '13px',
-                color: 'var(--text1)', cursor: manuellBusy ? 'default' : 'pointer',
-                opacity: manuellBusy ? 0.6 : 1,
-              }}>
-                {manuellBusy ? 'Speichert…' : 'Speichern'}
-              </button>
-            </form>
-          )}
-
-          {manuellMeldung && (
-            <div style={{
-              marginTop: '10px', background: 'var(--bg2)', borderRadius: '7px', padding: '10px 13px',
-              fontSize: '12.5px', border: '1px solid ' + (manuellMeldung.ok ? 'var(--border)' : 'var(--red2)'),
-              color: manuellMeldung.ok ? 'var(--text2)' : 'var(--red2)',
-            }}>{manuellMeldung.text}</div>
-          )}
+          <select className="form-select" aria-label="Jahr" value={jahr} onChange={e => setJahr(Number(e.target.value))} style={{ width: 110 }}>
+            {jahre.map(j => <option key={j} value={j}>{j}</option>)}
+          </select>
         </div>
+      </Seitenkopf>
+
+      {fehler && <Meldung msg={{ ok: false, text: fehler }} />}
+
+      {!eigen && !empId && !fehler && (
+        <Panel><p style={{ margin: 0, padding: 20, fontSize: 15, color: 'var(--text2)' }}>Bitte oben einen Mitarbeiter wählen.</p></Panel>
       )}
 
-      {!eigen && empId && (
-        <div style={{ marginBottom: '18px' }}>
-          <button
-            onClick={() => setFremdOffen(v => !v)}
-            style={{
-              background: 'var(--bg2)', border: '1px solid var(--border)',
-              borderRadius: '6px', padding: '7px 12px', fontSize: '12.5px',
-              color: 'var(--text1)', cursor: 'pointer',
-            }}>
-            {fremdOffen ? 'Fremderfassung schließen' : '+ Zeit für Mitarbeiter erfassen'}
-          </button>
+      {!laden && daten && (
+        <Panel>
+          <div className="ui-kz-leiste">
+            <div className="ui-kz ui-kz--gross"><span>Arbeitszeit</span><b>{hhmm(daten.summe)}</b>
+              <span>{MONATE[daten.monat - 1]} {daten.jahr}{minijob ? ` · Minijob bis ${String(minijob).replace('.', ',')} h` : ''}</span></div>
+            <div className="ui-kz ui-kz--gross"><span>Einträge</span><b>{eintraege.length}</b>
+              <span>{eintraege.filter(e => e.zaehlt === false).length ? `${eintraege.filter(e => e.zaehlt === false).length} zählen nicht mit` : 'alle zählen mit'}</span></div>
+            <div className="ui-kz ui-kz--gross"><span>Aktivitäten</span><b>{hhmm(daten.aktivitaetenSumme)}</b>
+              <span>in der Arbeitszeit enthalten</span></div>
+          </div>
+        </Panel>
+      )}
 
-          {fremdOffen && (
-            <form onSubmit={fremdSenden} style={{
-              display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'flex-end',
-              marginTop: '12px', background: 'var(--bg1)', border: '1px solid var(--border)',
-              borderRadius: '9px', padding: '16px',
-            }}>
-              <div style={{ display: 'flex', gap: '8px', width: '100%' }}>
-                <button type="button" onClick={() => setFremdTyp('arbeitszeit')} style={{
-                  background: 'var(--bg2)', border: '1px solid ' + (fremdTyp === 'arbeitszeit' ? 'var(--text1)' : 'var(--border)'),
-                  borderRadius: '6px', padding: '6px 12px', fontSize: '12.5px',
-                  color: 'var(--text1)', fontWeight: fremdTyp === 'arbeitszeit' ? 600 : 400, cursor: 'pointer',
-                }}>Arbeitszeit</button>
-                <button type="button" onClick={() => setFremdTyp('krankheit')} style={{
-                  background: 'var(--bg2)', border: '1px solid ' + (fremdTyp === 'krankheit' ? 'var(--text1)' : 'var(--border)'),
-                  borderRadius: '6px', padding: '6px 12px', fontSize: '12.5px',
-                  color: 'var(--text1)', fontWeight: fremdTyp === 'krankheit' ? 600 : 400, cursor: 'pointer',
-                }}>Krankentag</button>
-              </div>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', color: 'var(--text3)' }}>
-                Tag
-                <input type="date" required max={new Date().toISOString().slice(0, 10)}
-                  value={fremdForm.tag}
-                  onChange={e => setFremdForm({ ...fremdForm, tag: e.target.value })}
-                  style={{ ...feld, cursor: 'text' }} />
-              </label>
+      {eigen && manuellOffen && (
+        <Panel title="Zeit manuell nachtragen">
+          <form onSubmit={manuellSenden} className="ui-form ui-panel-body">
+            <div className="ui-aktionen" style={{ alignItems: 'flex-end' }}>
+              {tagFeld(manuellForm, setManuellForm)}
+              {zeitFelder(manuellForm, setManuellForm)}
+              <button type="submit" className="btn btn-primary" disabled={manuellBusy}>{manuellBusy ? 'Speichert…' : 'Speichern'}</button>
+            </div>
+          </form>
+        </Panel>
+      )}
+      {eigen && <Meldung msg={manuellMeldung} />}
+
+      {!eigen && empId && fremdOffen && (
+        <Panel title="Zeit für Mitarbeiter erfassen">
+          <form onSubmit={fremdSenden} className="ui-form ui-panel-body">
+            <Chips label="Art des Eintrags" value={fremdTyp} onChange={setFremdTyp}
+              items={[{ id: 'arbeitszeit', label: 'Arbeitszeit' }, { id: 'krankheit', label: 'Krankentag' }]} />
+            <div className="ui-aktionen" style={{ alignItems: 'flex-end' }}>
+              {tagFeld(fremdForm, setFremdForm)}
               {fremdTyp === 'krankheit' ? (
-                <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', color: 'var(--text3)' }}>
-                  Stunden
-                  <input type="number" required min="0.5" max="24" step="0.5"
-                    value={fremdForm.stunden}
-                    onChange={e => setFremdForm({ ...fremdForm, stunden: e.target.value })}
-                    style={{ ...feld, cursor: 'text', width: '90px' }} />
-                </label>
-              ) : (
-                <>
-                  <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', color: 'var(--text3)' }}>
-                    Start
-                    <input type="time" required
-                      value={fremdForm.start}
-                      onChange={e => setFremdForm({ ...fremdForm, start: e.target.value })}
-                      style={{ ...feld, cursor: 'text' }} />
-                  </label>
-                  <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', color: 'var(--text3)' }}>
-                    Ende
-                    <input type="time" required
-                      value={fremdForm.ende}
-                      onChange={e => setFremdForm({ ...fremdForm, ende: e.target.value })}
-                      style={{ ...feld, cursor: 'text' }} />
-                  </label>
-                  <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', color: 'var(--text3)' }}>
-                    Pause (Minuten)
-                    <input type="number" min="0" step="5"
-                      value={fremdForm.pauseMinuten}
-                      onChange={e => setFremdForm({ ...fremdForm, pauseMinuten: e.target.value })}
-                      style={{ ...feld, cursor: 'text', width: '90px' }} />
-                  </label>
-                </>
-              )}
-              <button type="submit" disabled={fremdBusy} style={{
-                background: 'var(--bg2)', border: '1px solid var(--border)',
-                borderRadius: '6px', padding: '9px 14px', fontSize: '13px',
-                color: 'var(--text1)', cursor: fremdBusy ? 'default' : 'pointer',
-                opacity: fremdBusy ? 0.6 : 1,
-              }}>
-                {fremdBusy ? 'Speichert…' : 'Speichern'}
-              </button>
-            </form>
-          )}
-
-          {fremdMeldung && (
-            <div style={{
-              marginTop: '10px', background: 'var(--bg2)', borderRadius: '7px', padding: '10px 13px',
-              fontSize: '12.5px', border: '1px solid ' + (fremdMeldung.ok ? 'var(--border)' : 'var(--red2)'),
-              color: fremdMeldung.ok ? 'var(--text2)' : 'var(--red2)',
-            }}>{fremdMeldung.text}</div>
-          )}
-        </div>
+                <Feld label="Stunden" breite={130}>
+                  <input className="form-input" type="number" required min="0.5" max="24" step="0.5"
+                    value={fremdForm.stunden} onChange={e => setFremdForm({ ...fremdForm, stunden: e.target.value })} />
+                </Feld>
+              ) : zeitFelder(fremdForm, setFremdForm)}
+              <button type="submit" className="btn btn-primary" disabled={fremdBusy}>{fremdBusy ? 'Speichert…' : 'Speichern'}</button>
+            </div>
+          </form>
+        </Panel>
       )}
-
-      {fehler && (
-        <div style={{
-          background: 'var(--bg2)', border: '1px solid var(--red2)', borderRadius: '7px',
-          padding: '12px 14px', marginBottom: '16px', fontSize: '13px', color: 'var(--red2)',
-        }}>{fehler}</div>
-      )}
+      {!eigen && empId && <Meldung msg={fremdMeldung} />}
 
       {/* Gleitzeitkonto (#490) — erscheint nur, wenn für den Mitarbeiter eines aktiv ist */}
       {(eigen || empId) && (
         <GleitzeitKonto eigen={eigen} employeeId={empId} jahr={jahr} monat={monat} aktualisiert={daten} />
       )}
 
-      {!eigen && !empId && !fehler && (
-        <div style={{ fontSize: '13px', color: 'var(--text3)', padding: '30px 0' }}>
-          Bitte oben einen Mitarbeiter wählen.
+      {laden && <Laedt text="Lade…" />}
+
+      {/* Ohne geladenen Monat (z. B. nach einem Fehler) bleibt das Nachtragen trotzdem erreichbar */}
+      {!laden && !daten && (eigen || empId) && (
+        <div>
+          {eigen
+            ? <button type="button" className="btn btn-secondary btn-sm" onClick={() => setManuellOffen(v => !v)}>{manuellOffen ? 'Nachtragen schließen' : '+ Zeit manuell nachtragen'}</button>
+            : <button type="button" className="btn btn-secondary btn-sm" onClick={() => setFremdOffen(v => !v)}>{fremdOffen ? 'Erfassen schließen' : '+ Zeit für Mitarbeiter erfassen'}</button>}
         </div>
       )}
 
-      {laden && (
-        <div style={{ fontSize: '13px', color: 'var(--text3)', padding: '30px 0' }}>Lade…</div>
-      )}
-
       {!laden && daten && (
-        <div style={{
-          background: 'var(--bg1)', border: '1px solid var(--border)',
-          borderRadius: '9px', overflow: 'hidden',
-        }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                <th style={th}>Von</th>
-                <th style={th}>Bis</th>
-                <th style={{ ...th, textAlign: 'right' }}>Arbeitszeit</th>
-                <th style={{ ...th, textAlign: 'right' }}>Pause</th>
-                <th style={{ ...th, textAlign: 'right' }}>Gesamtzeit</th>
-                <th style={{ ...th, textAlign: 'right' }}>davon Aktivitäten</th>
-                <th style={th}>Art</th>
-              </tr>
-            </thead>
-            <tbody>
-              {daten.eintraege.length === 0 && (
-                <tr><td style={{ ...td, padding: '24px 14px', color: 'var(--text3)' }} colSpan={7}>
-                  Keine Einträge in diesem Monat.
-                </td></tr>
-              )}
-              {daten.eintraege.map((e, i) => {
-                const bearbeitet = !eigen && bearbeitenId === e.zeitEintragId;
-                return (
-                <tr key={e.id} style={{
-                  borderBottom: i < daten.eintraege.length - 1 ? '1px solid var(--border)' : 'none',
-                  opacity: e.zaehlt === false ? 0.55 : 1,
-                  background: bearbeitet ? 'var(--bg2)' : 'transparent',
-                }}>
-                  <td style={td}>{datum(e.start)}</td>
-                  <td style={td}>{datum(e.end)}</td>
-                  <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: 'var(--text1)', fontWeight: 600 }}>
-                    {hhmm(e.dauer)}
-                  </td>
-                  <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-                    {e.pause ? hhmm(e.pause) : <span style={{ color: 'var(--text3)' }}>—</span>}
-                  </td>
-                  <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-                    {hhmm((e.dauer || 0) + (e.pause || 0))}
-                  </td>
-                  <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-                    {e.aktivitaeten > 0 ? (
-                      <span title={e.aktivitaetenDetails.map(a => `${a.beschreibung || 'Aktivität'}: ${hhmm(a.dauer)}`).join('\n')}>
-                        {hhmm(e.aktivitaeten)}
-                      </span>
-                    ) : <span style={{ color: 'var(--text3)' }}>—</span>}
-                  </td>
-                  <td style={td}>
-                    {bearbeitet ? (
-                      <form onSubmit={bearbeitenSenden} style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
-                        <input type="time" required value={bearbeitenForm.start}
-                          onChange={ev => setBearbeitenForm({ ...bearbeitenForm, start: ev.target.value })}
-                          style={{ ...feld, cursor: 'text', width: '80px', padding: '4px 6px', fontSize: '12px' }} />
-                        <span style={{ color: 'var(--text3)', fontSize: '11px' }}>-</span>
-                        <input type="time" required value={bearbeitenForm.ende}
-                          onChange={ev => setBearbeitenForm({ ...bearbeitenForm, ende: ev.target.value })}
-                          style={{ ...feld, cursor: 'text', width: '80px', padding: '4px 6px', fontSize: '12px' }} />
-                        <input type="number" min="0" step="5" value={bearbeitenForm.pauseMinuten}
-                          onChange={ev => setBearbeitenForm({ ...bearbeitenForm, pauseMinuten: ev.target.value })}
-                          style={{ ...feld, cursor: 'text', width: '46px', padding: '4px 6px', fontSize: '12px' }}
-                          title="Pause in Minuten" />
-                        <button type="submit" disabled={bearbeitenBusy} style={{
-                          background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: '6px',
-                          padding: '4px 8px', fontSize: '11px', color: 'var(--text1)',
-                          cursor: bearbeitenBusy ? 'default' : 'pointer',
-                        }}>
-                          {bearbeitenBusy ? '...' : 'OK'}
-                        </button>
-                        <button type="button" onClick={() => setBearbeitenId(null)} style={{
-                          background: 'none', border: 'none', color: 'var(--text3)',
-                          fontSize: '11px', cursor: 'pointer',
-                        }}>
-                          Abbrechen
-                        </button>
-                      </form>
-                    ) : (
-                      <>
-                        <span style={{
-                          background: 'var(--bg3)', borderRadius: '5px', padding: '3px 8px', fontSize: '12px',
-                        }}>{e.typ || (e.quelle === 'portal' ? 'Gearbeitet' : '—')}</span>
-                        {!e.zaehlt && e.zaehlt !== undefined && (
-                          <span style={{ fontSize: '11px', color: 'var(--text3)', marginLeft: '7px' }}>
-                            zählt nicht
+        <Panel title={`${MONATE[daten.monat - 1]} ${daten.jahr}`}
+          actions={eigen
+            ? <button type="button" className="btn btn-secondary btn-sm" onClick={() => setManuellOffen(v => !v)}>{manuellOffen ? 'Nachtragen schließen' : '+ Zeit manuell nachtragen'}</button>
+            : <button type="button" className="btn btn-secondary btn-sm" onClick={() => setFremdOffen(v => !v)}>{fremdOffen ? 'Erfassen schließen' : '+ Zeit für Mitarbeiter erfassen'}</button>}>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="ui-table" style={{ minWidth: 760 }}>
+              <thead>
+                <tr>
+                  <th>Von</th><th>Bis</th>
+                  <th className="r">Arbeitszeit</th><th className="r">Pause</th><th className="r">Gesamtzeit</th><th className="r">davon Aktivitäten</th>
+                  <th>Art</th>
+                </tr>
+              </thead>
+              <tbody>
+                {eintraege.length === 0 && (
+                  <tr><td colSpan={7} style={{ padding: '22px 12px', color: 'var(--text2)' }}>Keine Einträge in diesem Monat.</td></tr>
+                )}
+                {eintraege.map((e) => {
+                  const bearbeitet = !eigen && bearbeitenId === e.zeitEintragId;
+                  return (
+                    <tr key={e.id} style={{ opacity: e.zaehlt === false ? 0.6 : 1, background: bearbeitet ? 'var(--bg2)' : undefined }}>
+                      <td style={{ whiteSpace: 'nowrap' }}>{datum(e.start)}</td>
+                      <td style={{ whiteSpace: 'nowrap' }}>{datum(e.end)}</td>
+                      <td className="r"><b>{hhmm(e.dauer)}</b></td>
+                      <td className="r">{e.pause ? hhmm(e.pause) : '—'}</td>
+                      <td className="r">{hhmm((e.dauer || 0) + (e.pause || 0))}</td>
+                      <td className="r">
+                        {e.aktivitaeten > 0 ? (
+                          <span title={e.aktivitaetenDetails.map(a => `${a.beschreibung || 'Aktivität'}: ${hhmm(a.dauer)}`).join('\n')}>
+                            {hhmm(e.aktivitaeten)}
+                          </span>
+                        ) : '—'}
+                      </td>
+                      <td>
+                        {bearbeitet ? (
+                          <form onSubmit={bearbeitenSenden} className="ui-aktionen" style={{ gap: 6 }}>
+                            <input className="form-input" type="time" required aria-label="Start" value={bearbeitenForm.start}
+                              onChange={ev => setBearbeitenForm({ ...bearbeitenForm, start: ev.target.value })} style={{ width: 110 }} />
+                            <span aria-hidden="true">–</span>
+                            <input className="form-input" type="time" required aria-label="Ende" value={bearbeitenForm.ende}
+                              onChange={ev => setBearbeitenForm({ ...bearbeitenForm, ende: ev.target.value })} style={{ width: 110 }} />
+                            <input className="form-input" type="number" min="0" step="5" aria-label="Pause in Minuten" title="Pause in Minuten" value={bearbeitenForm.pauseMinuten}
+                              onChange={ev => setBearbeitenForm({ ...bearbeitenForm, pauseMinuten: ev.target.value })} style={{ width: 76 }} />
+                            <button type="submit" className="btn btn-primary btn-sm" disabled={bearbeitenBusy}>{bearbeitenBusy ? '…' : 'Speichern'}</button>
+                            <button type="button" className="ui-link" onClick={() => setBearbeitenId(null)}>Abbrechen</button>
+                          </form>
+                        ) : (
+                          <span className="ui-aktionen" style={{ gap: 8 }}>
+                            <Tag>{e.typ || (e.quelle === 'portal' ? 'Gearbeitet' : '—')}</Tag>
+                            {!e.zaehlt && e.zaehlt !== undefined && <span className="ui-table-sub">zählt nicht</span>}
+                            {!eigen && e.zeitEintragId && <button type="button" className="ui-link" onClick={() => bearbeitenOeffnen(e)}>Bearbeiten</button>}
                           </span>
                         )}
-                        {!eigen && e.zeitEintragId && (
-                          <button onClick={() => bearbeitenOeffnen(e)} style={{
-                            marginLeft: '8px', background: 'none', border: 'none',
-                            color: 'var(--text3)', fontSize: '11px', cursor: 'pointer',
-                            textDecoration: 'underline',
-                          }}>
-                            Bearbeiten
-                          </button>
-                        )}
-                      </>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr style={{ background: 'var(--bg2)' }}>
+                  <td colSpan={2}><b>Gesamt {MONATE[daten.monat - 1]} {daten.jahr}</b></td>
+                  <td className="r">
+                    <b>{hhmm(daten.summe)}</b>
+                    {minijob && (
+                      <span style={{ marginLeft: 8 }}>
+                        <Tag tone={minijobAnteil >= 1 ? 'err' : minijobAnteil >= 0.9 ? 'warn' : 'mute'}>von {String(minijob).replace('.', ',')} h (Minijob)</Tag>
+                      </span>
                     )}
                   </td>
+                  <td /><td />
+                  <td className="r"><b>{hhmm(daten.aktivitaetenSumme)}</b></td>
+                  <td />
                 </tr>
-                );
-              })}
-            </tbody>
-            <tfoot>
-              <tr style={{ borderTop: '2px solid var(--border)', background: 'var(--bg2)' }}>
-                <td style={{ ...td, fontWeight: 700, color: 'var(--text1)' }} colSpan={2}>
-                  Gesamt {MONATE[daten.monat - 1]} {daten.jahr}
-                </td>
-                <td style={{ ...td, textAlign: 'right', fontWeight: 700, color: 'var(--text1)', fontVariantNumeric: 'tabular-nums' }}>
-                  {hhmm(daten.summe)}
-                  {daten.mitarbeiter?.minijob?.maxStunden > 0 && (() => {
-                    const grenze = daten.mitarbeiter.minijob.maxStunden * 3600;
-                    const anteil = daten.summe / grenze;
-                    return (
-                      <span style={{ marginLeft: '8px', fontWeight: 600, color: anteil >= 1 ? 'var(--red2)' : anteil >= 0.9 ? 'var(--amber, #d89614)' : 'var(--text3)' }}>
-                        von {String(daten.mitarbeiter.minijob.maxStunden).replace('.', ',')} h (Minijob)
-                      </span>
-                    );
-                  })()}
-                </td>
-                <td style={td} />
-                <td style={td} />
-                <td style={{ ...td, textAlign: 'right', fontWeight: 700, color: 'var(--text1)', fontVariantNumeric: 'tabular-nums' }}>
-                  {hhmm(daten.aktivitaetenSumme)}
-                </td>
-                <td style={td} />
-              </tr>
-            </tfoot>
-          </table>
-        </div>
+              </tfoot>
+            </table>
+          </div>
+          <p className="ui-hint" style={{ padding: '12px 14px', borderTop: '1px solid var(--border)' }}>
+            {daten.gleitzeitKonto
+              ? 'In die Summe zählen: Gearbeitet und Korrektur. Urlaub, Krankheit, Kompensation und Feiertag werden angezeigt, aber nicht mitgerechnet (für das Gleitzeitkonto sind sie neutral).'
+              : 'In die Summe zählen: Gearbeitet, Urlaub, Korrektur und Krankheitstage. Kompensation und Feiertag werden angezeigt, aber nicht mitgerechnet.'}
+            {' '}
+            Die Aktivitätenzeit ist in der registrierten Zeit bereits enthalten.
+          </p>
+        </Panel>
       )}
 
-      {!laden && daten && (
-        <p style={{ fontSize: '11.5px', color: 'var(--text3)', marginTop: '12px' }}>
-          {daten.gleitzeitKonto
-            ? 'In die Summe zählen: Gearbeitet und Korrektur. Urlaub, Krankheit, Kompensation und Feiertag werden angezeigt, aber nicht mitgerechnet (für das Gleitzeitkonto sind sie neutral).'
-            : 'In die Summe zählen: Gearbeitet, Urlaub, Korrektur und Krankheitstage. Kompensation und Feiertag werden angezeigt, aber nicht mitgerechnet.'}
-          {' '}
-          Die Aktivitätenzeit ist in der registrierten Zeit bereits enthalten.
-        </p>
-      )}
-
-      {bearbeitenMeldung && (
-        <div style={{
-          marginTop: '12px', background: 'var(--bg2)', borderRadius: '7px', padding: '10px 13px',
-          fontSize: '12.5px', border: '1px solid ' + (bearbeitenMeldung.ok ? 'var(--border)' : 'var(--red2)'),
-          color: bearbeitenMeldung.ok ? 'var(--text2)' : 'var(--red2)',
-        }}>{bearbeitenMeldung.text}</div>
-      )}
+      <Meldung msg={bearbeitenMeldung} />
 
       {!eigen && <UrlaubsAbgleich />}
     </div>
