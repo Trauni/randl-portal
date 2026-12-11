@@ -6,7 +6,7 @@ import { wawi, useWawiStatus } from './wawiApi';
 // Warenwirtschaft (#682, PR 5): Pflegeliste. Leergewicht direkt in der Liste nachtragen (über den Artikelstamm,
 // Recht artikel.bearbeiten, mit Protokoll). Bilder kommen mit Schritt 8.
 
-const TABS = [{ id: 'leergewicht', label: 'Ohne Leergewicht' }, { id: 'lagerort', label: 'An keinem Lager' }];
+const TABS = [{ id: 'leergewicht', label: 'Ohne Leergewicht' }, { id: 'lagerort', label: 'An keinem Lager' }, { id: 'bild', label: 'Ohne Bild' }];
 
 function LeergewichtZeile({ a, darf, onGespeichert }) {
   const [wert, setWert] = useState('');
@@ -81,6 +81,12 @@ export default function Pflege() {
             (<Link to="/wawi/buchungen">Buchungen</Link>), oder im Artikel „Bestand führen: nein“ setzen.
           </div>
         )}
+        {liste === 'bild' && (
+          <div className="ui-panel-body ui-table-sub">
+            Aktive Artikel mit Bestandsführung ohne Foto. Im Artikel unter dem Reiter „Bilder“ hochladen.
+            {!darf && ' Hochladen dürfen Personen mit dem Recht „Artikel bearbeiten“.'}
+          </div>
+        )}
         <div style={{ overflowX: 'auto' }}>
           <table className="ui-table">
             <thead><tr><th>Artikel</th><th>Art</th>{liste === 'leergewicht' && <th>Leergewicht</th>}</tr></thead>
@@ -93,7 +99,7 @@ export default function Pflege() {
                     <td>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
                         <GasCylinder gasart={a.gasart} typ={a.typ} />
-                        <span><Link to={`/gashandel/artikel/${encodeURIComponent(a.artikel_nr)}`} style={{ fontWeight: 700 }}>{a.artikel_nr}</Link><div className="ui-table-sub">{a.bezeichnung}</div></span>
+                        <span><Link to={`/gashandel/artikel/${encodeURIComponent(a.artikel_nr)}${liste === 'bild' ? '?reiter=bilder' : ''}`} style={{ fontWeight: 700 }}>{a.artikel_nr}</Link><div className="ui-table-sub">{a.bezeichnung}</div></span>
                       </span>
                     </td>
                     <td className="ui-table-sub">Typ {a.typ}</td>

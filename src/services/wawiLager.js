@@ -12,6 +12,7 @@ const { getPool } = require('../db');
 const R = require('../utils/wawiRegeln');
 const I = require('../utils/wawiInventurRegeln');
 const RR = require('../utils/wawiReservierRegeln');
+const A = require('../utils/wawiArtikelRegeln');
 
 const ausGeschaltet = () => process.env.WAWI_AUS === '1';
 
@@ -88,7 +89,7 @@ async function aendereOrt(id, eingabe) {
   return ortNachId(alt.id);
 }
 
-const ARTIKEL_SPALTEN = 'id, artikel_nr, bezeichnung, typ, gasart, pfand_artikel_nr, kaufflasche_artikel_nr, bestand_fuehren, aktiv, ek_gruppe, kg_fuellung';
+const ARTIKEL_SPALTEN = 'id, artikel_nr, bezeichnung, typ, gasart, pfand_artikel_nr, kaufflasche_artikel_nr, bestand_fuehren, aktiv, ek_gruppe, kg_fuellung, fuellgewicht_kg, fuellmenge, fuellmenge_einheit';
 
 /** Alle Stamm-Artikel als Karte nach Nummer (für die Regeln). */
 async function artikelKarte(conn = getPool()) {
@@ -268,6 +269,20 @@ async function zaehlReservierungen(ortId) {
   return new Map(rows.map((r) => [Number(r.artikel_id), Number(r.menge)]));
 }
 
+/** Eigene Einkaufspreise (artikel_ek_preis) je Artikel-ID. */
+async function eigeneEkPreise(conn, artikelIds) {
+  if (!artikelIds.length) return new Map();
+  const [rows] = await conn.query(
+    "SELECT id, artikel_id, preis_cent, basis, DATE_FORMAT(gueltig_ab,'%Y-%m-%d') AS gueltig_ab FROM artikel_ek_preis WHERE artikel_id IN (?)", [artikelIds]);
+  const m = new Map();
+  for (const r of rows) {
+    const k = Number(r.artikel_id);
+    if (!m.has(k)) m.set(k, []);
+    m.get(k).push(r);
+  }
+  return m;
+}
+
 /** Einkaufspreise je Preisgruppe (nur lesen), für den Einstand. */
 async function ekPreise(conn) {
   const [rows] = await conn.query("SELECT ek_gruppe, DATE_FORMAT(gueltig_ab,'%Y-%m-%d') AS gueltig_ab, preis_netto, preisbasis FROM gas_ek_preis");
@@ -327,8 +342,11 @@ async function buche(eingabe, user = {}, { vorschau = false, jetzt = new Date(),
     // Einstand (PR 6): an den Abgangszeilen von Eigenverbrauch und Schwund, wenn ein Einkaufspreis bekannt ist
     const mitEinstand = e.art === 'eigenverbrauch' || e.art === 'schwund';
     const preise = mitEinstand ? await ekPreise(conn) : [];
+    // PR 8: eigener Einkaufspreis je Artikel geht vor der Preisgruppe
+    const eigene = mitEinstand ? await eigeneEkPreise(conn, [...new Set(zeilen.map((z) => z.artikelId))]) : new Map();
     const tag = wirksamTag(wirksam);
-    const einstand = (z) => (mitEinstand && z.menge < 0 && z.zustand !== 'leer' ? R.einstandCent(artikel[z.artikelNr], -z.menge, preise, tag) : null);
+    const einstand = (z) => (mitEinstand && z.menge < 0 && z.zustand !== 'leer'
+      ? A.einstand(artikel[z.artikelNr], -z.menge, { eigene: eigene.get(Number(z.artikelId)) || [], gruppen: preise }, tag) : null);
     const invGrund = new Map((inventur || []).filter((z) => z.grund).map((z) => [`${z.artikelNr}|${z.zustand}`, z.grund]));
     const grund = (z) => {
       if (e.art === 'schwund') return `${z.defekt ? 'Defekt' : 'Schwund'}: ${kopf.grund}`;

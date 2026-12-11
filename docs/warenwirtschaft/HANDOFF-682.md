@@ -134,8 +134,19 @@ Alles in Abschnitt 4 stimmt mit dem Code bei `29d0b06` überein, bis auf diese P
 | Inventur ohne Differenz (PR 7) | 6.6: Inventur als eigene Tabelle | jede Zählung steht in `lager_inventur`, auch ohne Differenz (wie jede Widmann-Zählung). Gebucht wird weiter nur die Differenz |
 | Widmann „reserviert“ (PR 7) | Reservierungen kommen aus Shop, Tour oder von Hand | „davon reserviert“ bei der Zählung an Außenlagern wird eine Reservierung von Hand (`quelle_ref` `zaehlung-<Ort>`, fällig in 7 Tagen); die nächste Zählung ersetzt sie, 0 hebt sie auf |
 | Umleitung der Widmann-Seite (PR 7) | „erst dann Umleitung“ | hinter dem Schalter `widmann_neu` (Standard aus); Funktionsliste in `docs/warenwirtschaft/widmann-funktionsliste.md` zum Abhaken im Betrieb |
+| Eigener Einkaufspreis (PR 8) | 6.6: `artikel_ek_preis` | in ganzen Cent, Basis Stück, kg, Liter oder Meter. Er geht im Einstand **vor** der Preisgruppe (`gas_ek_preis`). Ein Preis je kg oder Liter lässt sich nur umrechnen, wenn der Artikel eine Füllung in kg bzw. eine Füllmenge in Litern hat, sonst gilt die Gruppe |
+| Flaschenkonto (PR 8, #517) | Veränderung seit `buchen_ab` und Anfangsstand von Hand | eigene Tabelle `lager_flaschenkonto_start` (je Kunde und Pfandartikel, Stichtag, jüngste Zeile gilt). Mit Anfangsstand zählen nur Buchungen ab dem Stichtag, ohne alle. Sitzt in der Kundenansicht unter „Lieferscheine und Barverkäufe“ (keine Reiter in `Customers.jsx`); lesen mit `gashandel` oder `lager.buchen`, setzen mit `lager.buchen` |
+| Artikelbilder (PR 8) | 6.6 | getrennt von den Shop-Bildern, Ablage `ARTIKEL_BILD_DIR`; Bilder lesen alle mit `artikel.lesen`, auch bei ausgeschalteter Warenwirtschaft (gehören zum Stamm). Löschen ist weich (`_geloescht`) |
 | Rentman `FESTE_STATUS` | `[3, 4, 5, 6, 1001, 1002, 1003]`, enthält also „Retour“ (6) | bestätigt die eigene engere Liste für PR 11 (3, 4, 5) |
 | `gas_artikel.gruppe_id` | hat einen Fremdschlüssel **von** `gas_artikel` auf `artikel_gruppe` | unkritisch; Regel 5 verbietet nur Fremdschlüssel **auf** `gas_artikel` |
+
+
+Entscheidungen von Klaus nach PR 7 (11.12.2026):
+
+1. Widmann-Abweichungen (Reihenfolge, Verlauf für alle lesbar, leeres Feld = nicht gezählt) bleiben so; Klaus zählt Widmann jede Woche Dienstag/Mittwoch am Handy.
+2. Lieferrhythmus: vorerst keine Reservierung vor dem Senden. Für Tyczka (Propan, Motogas) gibt es noch keine Bestände.
+3. Wareneingang „Beim Füllen“: Randl füllt nicht selbst, Leere gehen zur Füllstelle, Volle kommen zurück (Tausch). Wird mit dem ersten Bestand (voraussichtlich März 2027) entschieden; bis dahin bleibt das Verhalten aus PR 1.
+4. Nachträglich gebuchte Tage wirken um 12:00: bestätigt.
 
 Bestätigt ohne Abweichung: alle genannten Dateien und Tabellen, `pg` nur in `customers.js` und `ser-customer-push.js`, Pool mit 10 Verbindungen, Lexware-Abstand 1000 ms, `/internal/artikel/shop-sichtbar`, Typen `F P S V Z D`, `KEIN_BESTAND = Z D V`, Belegspalten inklusive Korrektur #669 und Büro-Check #639, Tourstatus `entwurf freigegeben unterwegs beendet storniert`, die fünf Ladebasen (die fünfte heißt „Obing (neue Firma)“), Bestell-Poller jede Minute, `notify()` und `ARTEN`, `materialLaden()` mit 10 Minuten Cache und ohne Bestandsabfrage, Rechte und Reiter im Artikeldetail, `Customers.jsx` ohne Reiter, `Schnellaktionen.jsx` in `client-mobile`, 25 Dateien unter `src/` lesen `gas_artikel`.
 

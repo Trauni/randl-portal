@@ -7,11 +7,16 @@ import PreisTab from './artikel/PreisTab';
 import LexwareAnlegen from './artikel/LexwareAnlegen';
 import EinkaufTab from './artikel/EinkaufTab';
 import VerlaufTab from './artikel/VerlaufTab';
+import BilderTab from './artikel/BilderTab';
+import BestandTab from './artikel/BestandTab';
+import BewegungenListe from './artikel/BewegungenListe';
+import EigenerEkPreis from './artikel/EigenerEkPreis';
 import { FELD } from './artikel/artikelFelder';
-import { useWawiStatus } from '../wawi/wawiApi';
+import { useWawiStatus, wawi } from '../wawi/wawiApi';
 
 // #606 Artikel (Detail): alle Angaben eines Artikels in Reitern. Teil 3 von 4.
 // Stammdaten, Flaschen, ADR und Gewicht, Preis (mit Preisprotokoll), Einkauf (nur artikel.einkauf), Verlauf.
+// #682 PR 8: Bilder, Bestand (nur mit Warenwirtschaft), eigener Einkaufspreis im Reiter Einkauf, Lagerbewegungen im Verlauf.
 
 const TYPEN = { F: 'Füllung', P: 'Pfand / Leergut', S: 'Kaufflasche (Steuer/Nutzung)', V: 'Provision', Z: 'Zubehör', D: 'Dienstleistung / Versand' };
 
@@ -29,14 +34,20 @@ export default function ArtikelDetail() {
   const { hasArea } = useAuth();
   const canEdit = hasArea('artikel.bearbeiten');
   const zeigeEinkauf = hasArea('artikel.einkauf');
-  const wawiAktiv = !!useWawiStatus()?.aktiv;   // #682: „Bestand führen“ nur, wenn die Warenwirtschaft an ist
+  const wawiStatus = useWawiStatus();
+  const wawiAktiv = !!wawiStatus?.aktiv;   // #682: „Bestand führen“ nur, wenn die Warenwirtschaft an ist
 
   const [daten, setDaten] = useState(null);
   const [fehler, setFehler] = useState('');
   const [params] = useSearchParams();
-  const [tab, setTab] = useState(() => (['stamm', 'flaschen', 'adr', 'preis', 'einkauf', 'verlauf'].includes(params.get('reiter')) ? params.get('reiter') : 'stamm'));
+  const [tab, setTab] = useState(() => (['stamm', 'flaschen', 'adr', 'preis', 'einkauf', 'bilder', 'bestand', 'verlauf'].includes(params.get('reiter')) ? params.get('reiter') : 'stamm'));
   const [zeigeAnlegen, setZeigeAnlegen] = useState(false);
   const [stand, setStand] = useState(0);   // zählt hoch, wenn etwas gespeichert wurde (Verlauf neu laden)
+  const [bildStand, setBildStand] = useState(0);
+  const [vorschauId, setVorschauId] = useState(null);
+  useEffect(() => {
+    wawi(`/artikel/${encodeURIComponent(nr)}/bilder`).then((d) => setVorschauId(d.bilder.find((b) => b.vorschaubild)?.id ?? null)).catch(() => setVorschauId(null));
+  }, [nr, bildStand]);
 
   const laden = useCallback(async () => {
     try {
@@ -73,10 +84,13 @@ export default function ArtikelDetail() {
   const tabs = [
     { id: 'stamm', label: 'Stammdaten' }, { id: 'flaschen', label: 'Flaschen' }, { id: 'adr', label: 'ADR und Gewicht' },
     { id: 'preis', label: 'Preis' }, ...(zeigeEinkauf && stammRecht ? [{ id: 'einkauf', label: 'Einkauf' }] : []),
+    ...(imStamm ? [{ id: 'bilder', label: 'Bilder' }] : []),
+    ...(wawiAktiv && imStamm ? [{ id: 'bestand', label: 'Bestand' }] : []),
     ...(stammRecht ? [{ id: 'verlauf', label: 'Verlauf' }] : []),
   ];
   // Ein Reiter aus dem Link, den es für dieses Konto nicht gibt (z. B. Einkauf ohne Auswertungs-Recht), fällt auf Stammdaten zurück
-  if (!tabs.some((t) => t.id === tab)) setTab('stamm');
+  // „Bestand“ erst zurücksetzen, wenn der Status der Warenwirtschaft geladen ist
+  if (!tabs.some((t) => t.id === tab) && !(tab === 'bestand' && wawiStatus === null)) setTab('stamm');
   const formular = (felder, key) => (
     <FeldFormular key={`${key}-${stand}`} artikel={artikel} felder={felder} alle={daten.artikel} canEdit={canEdit && imStamm} onGespeichert={laden} />
   );
@@ -89,7 +103,11 @@ export default function ArtikelDetail() {
 
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: '12px 16px' }}>
         <div style={{ display: 'flex', alignItems: 'flex-end', gap: 14, marginRight: 'auto' }}>
-          <GasCylinder gasart={artikel.gasart} typ={artikel.typ} size="gross" />
+          {vorschauId
+            ? <button type="button" onClick={() => setTab('bilder')} title="Bilder" style={{ padding: 0, border: '1px solid var(--border)', borderRadius: 10, overflow: 'hidden', background: '#fff', cursor: 'pointer' }}>
+                <img src={`/api/wawi/bilder/${vorschauId}/vorschau`} alt="" style={{ width: 88, height: 88, objectFit: 'contain', display: 'block' }} />
+              </button>
+            : <GasCylinder gasart={artikel.gasart} typ={artikel.typ} size="gross" />}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
             <h1 className="page-title" style={{ fontSize: 52, lineHeight: 0.9 }}>{artikel.artikel_nr}</h1>
             <span style={{ fontSize: 16, color: 'var(--text2)' }}>{artikel.bezeichnung} {artikel.typ && <Tag>{TYPEN[artikel.typ]}</Tag>} {artikel.aktiv === false && <Tag tone="warn">inaktiv</Tag>}</span>
@@ -131,8 +149,10 @@ export default function ArtikelDetail() {
             )}
             {tab === 'adr' && (imStamm ? formular(FELDER_ADR, 'adr') : <p style={{ margin: '14px 0' }}>Nur für Artikel im Stamm.</p>)}
             {tab === 'preis' && <PreisTab artikel={artikel} canEdit={canEdit} onGeaendert={laden} />}
-            {tab === 'einkauf' && zeigeEinkauf && <EinkaufTab artikel={artikel} alle={daten.artikel} canEditArtikel={canEdit && imStamm} onGeaendert={laden} />}
-            {tab === 'verlauf' && stammRecht && <VerlaufTab nr={nr} aktualisiert={stand} />}
+            {tab === 'einkauf' && zeigeEinkauf && <><EinkaufTab artikel={artikel} alle={daten.artikel} canEditArtikel={canEdit && imStamm} onGeaendert={laden} /><EigenerEkPreis artikel={artikel} /></>}
+            {tab === 'bilder' && <BilderTab artikel={artikel} canEdit={canEdit} onGeaendert={() => setBildStand((s) => s + 1)} />}
+            {tab === 'bestand' && wawiAktiv && <BestandTab nr={nr} />}
+            {tab === 'verlauf' && stammRecht && <><VerlaufTab nr={nr} aktualisiert={stand} />{wawiAktiv && <BewegungenListe nr={nr} />}</>}
           </div>
         </Panel>
 

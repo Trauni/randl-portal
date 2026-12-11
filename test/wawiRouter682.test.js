@@ -99,7 +99,22 @@ before(async () => {
     vorschlag: async () => ({ ort: { id: 11 }, zeilen: [{ itemId: 1, name: 'Propan 11 kg', artikelNr: '7801100', wie: 'nummer' }], artikel: [] }),
     uebernehmen: async (z) => { widmannUebernommen.push(z); return { uebernommen: z.length, ortId: 11 }; },
   };
-  app.use('/api/wawi', erstelleWawiRouter({ store, abgleich, reservierung, warnung, widmann, darf: (req, r) => hasArea(req.session.user.role, req.session.user.accessTags, r) }));
+  const artikelDienst = {
+    ekPreise: async () => ({ preise: [{ id: 1, preis_cent: 152 }], aktuellId: 1, jeGebindeCent: 1672 }),
+    legeEkPreisAn: async (nr, e) => { require('../src/utils/wawiArtikelRegeln').pruefeEkPreis(e); return { id: 2 }; },
+    bestand: async (nr) => ({ artikel: { artikel_nr: nr }, zeilen: [], reserviertFuer: [] }),
+    flaschenkonto: async (nummern) => ({ kundeNr: nummern[0], nummern, zeilen: [] }),
+    pfandartikel: async () => [],
+    setzeAnfang: async () => ({ id: 3 }),
+  };
+  const bild = {
+    MAX_BYTES: 1024, MAX_DATEIEN: 2,
+    basisOrdner: () => { throw Object.assign(new Error('Bildablage nicht eingerichtet (ARTIKEL_BILD_DIR)'), { status: 503 }); },
+    vorschaubilder: async () => ({ 7801100: { id: 4, anzahl: 1 } }),
+    liste: async () => [], setzeVorschaubild: async () => ({ ok: true }), loesche: async () => ({ ok: true }),
+    oeffne: async () => { throw Object.assign(new Error('Bild nicht gefunden'), { status: 404 }); },
+  };
+  app.use('/api/wawi', erstelleWawiRouter({ store, abgleich, reservierung, warnung, widmann, artikel: artikelDienst, bild, darf: (req, r) => hasArea(req.session.user.role, req.session.user.accessTags, r) }));
   await new Promise((r) => { server = app.listen(0, '127.0.0.1', r); });
   basis = `http://127.0.0.1:${server.address().port}/api/wawi`;
 });
@@ -303,4 +318,37 @@ test('Widmann (PR 7): Übernahme nur GF; Schalter widmann_neu änderbar und im S
   s = await rufe('gashandel', 'GET', '/status');
   assert.deepEqual(s.daten.widmann, { neu: true, ortId: 11 });
   assert.equal(s.daten.standardLagerId, 10, 'PR 6: Standard-Lager kommt aus den Schaltern');
+});
+
+test('PR 8: Bilder lesen alle mit Artikelstamm, ändern nur mit artikel.bearbeiten; fehlende Ablage 503, fehlendes Bild 404', async () => {
+  assert.equal((await rufe('mitarbeiter', 'GET', '/bilder')).daten.bilder[7801100].id, 4);
+  assert.equal((await rufe('mitarbeiter', 'DELETE', '/bilder/4')).status, 403);
+  assert.equal((await rufe('mitarbeiter', 'POST', '/artikel/7801100/bilder')).status, 403);
+  assert.equal((await rufe('gashandel', 'DELETE', '/bilder/4')).status, 200);
+  const up = await rufe('gashandel', 'POST', '/artikel/7801100/bilder');
+  assert.equal(up.status, 503);
+  assert.match(up.daten.error, /ARTIKEL_BILD_DIR/);
+  assert.equal((await rufe('mitarbeiter', 'GET', '/bilder/99')).status, 404);
+  // Bilder gehören zum Stamm: auch bei ausgeschalteter Warenwirtschaft
+  gespeichert.aktiv = '0';
+  assert.equal((await rufe('mitarbeiter', 'GET', '/bilder')).status, 200);
+});
+
+test('PR 8: eigener Einkaufspreis nur mit artikel.einkauf, Eingabe geprüft', async () => {
+  assert.equal((await rufe('zelt', 'GET', '/artikel/7801100/ek-preise')).status, 403);
+  assert.equal((await rufe('mitarbeiter', 'POST', '/artikel/7801100/ek-preise', { preis: '1,52', gueltig_ab: '2026-12-11' })).status, 403);
+  assert.equal((await rufe('gashandel', 'GET', '/artikel/7801100/ek-preise')).daten.jeGebindeCent, 1672);
+  assert.equal((await rufe('gashandel', 'POST', '/artikel/7801100/ek-preise', { preis: '1,52', basis: 'kg', gueltig_ab: '2026-12-11' })).status, 201);
+  assert.equal((await rufe('gashandel', 'POST', '/artikel/7801100/ek-preise', { preis: 'x', gueltig_ab: '2026-12-11' })).status, 400);
+});
+
+test('PR 8: Flaschenkonto nur für Gashandel oder wer bucht, Anfangsstand mit lager.buchen, alles hinter „aktiv“', async () => {
+  assert.equal((await rufe('mitarbeiter', 'GET', '/flaschenkonto?kunde=10023')).status, 403);
+  const k = await rufe('gashandel', 'GET', '/flaschenkonto?kunde=10023&kunde=K-7');
+  assert.deepEqual(k.daten.nummern, ['10023', 'K-7']);
+  assert.equal((await rufe('zelt', 'POST', '/flaschenkonto/anfang', {})).status, 201);
+  assert.equal((await rufe('mitarbeiter', 'POST', '/flaschenkonto/anfang', {})).status, 403);
+  assert.equal((await rufe('mitarbeiter', 'GET', '/artikel/7801100/bestand')).status, 200);
+  gespeichert.aktiv = '0';
+  assert.equal((await rufe('gashandel', 'GET', '/flaschenkonto?kunde=10023')).status, 409);
 });
