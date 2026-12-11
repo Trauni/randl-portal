@@ -38,6 +38,15 @@ function absolut(rel) {
   return abs;
 }
 
+/** Echter Typ aus den ersten Bytes (die Endung lügt manchmal: die Shop-Bilder sind PNG und WebP mit Endung .jpg). */
+function typAusInhalt(b) {
+  if (JPEG(b)) return { ext: 'jpg', mime: 'image/jpeg' };
+  if (PNG(b)) return { ext: 'png', mime: 'image/png' };
+  if (WEBP(b)) return { ext: 'webp', mime: 'image/webp' };
+  if (HEIF(b)) return { ext: 'heic', mime: 'image/heic' };
+  return null;
+}
+
 function typAus(name) {
   const ext = (/\.([^./\\]+)$/.exec(String(name || '')) || [])[1]?.toLowerCase() || '';
   const t = TYPEN[ext];
@@ -57,7 +66,7 @@ async function baueVorschau(quelle, ziel) {
   try {
     const sharp = require('sharp');
     await fs.mkdir(path.dirname(ziel), { recursive: true });
-    await sharp(quelle).rotate().resize(VORSCHAU_PX, VORSCHAU_PX, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 80 }).toFile(ziel);
+    await sharp(quelle).rotate().resize(VORSCHAU_PX, VORSCHAU_PX, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 80 }).toFile(ziel);   // transparente PNG: weiß statt schwarz
     return true;
   } catch (err) {
     console.warn('[Artikelbild] Keine Vorschau für', path.basename(quelle) + ':', err.message);
@@ -113,12 +122,14 @@ async function speichere(nr, dateien, user = {}, { jetzt = new Date() } = {}) {
     const gespeichert = []; const abgelehnt = [];
     for (const d of liste_) {
       const anzeige = path.basename(String(d.originalname || 'Bild').replace(/\\/g, '/')).slice(0, 255);
-      const t = typAus(anzeige);
-      if (!t) { abgelehnt.push({ dateiname: anzeige, grund: 'nur JPEG, PNG, WebP oder HEIC' }); continue; }
+      if (!typAus(anzeige)) { abgelehnt.push({ dateiname: anzeige, grund: 'nur JPEG, PNG, WebP oder HEIC' }); continue; }
       if (!(d.size > 0)) { abgelehnt.push({ dateiname: anzeige, grund: 'Datei ist leer' }); continue; }
       if (d.size > MAX_BYTES) { abgelehnt.push({ dateiname: anzeige, grund: 'größer als 15 MB' }); continue; }
-      if (!t.pruefe(await ersteBytes(d.path))) { abgelehnt.push({ dateiname: anzeige, grund: 'Inhalt passt nicht zur Endung' }); continue; }
-      const name = await freierName(ordner, sichererName(anzeige, jetzt));
+      // Entscheidend ist der Inhalt: ein erlaubtes Bildformat wird mit seiner richtigen Endung gespeichert, alles andere abgelehnt
+      const t = typAusInhalt(await ersteBytes(d.path));
+      if (!t) { abgelehnt.push({ dateiname: anzeige, grund: 'Inhalt ist kein JPEG, PNG, WebP oder HEIC' }); continue; }
+      const richtig = typAus(anzeige).mime === t.mime || (t.ext === 'heic' && /\.hei[cf]$/i.test(anzeige)) ? anzeige : anzeige.replace(/\.[^.]+$/, '') + '.' + t.ext;
+      const name = await freierName(ordner, sichererName(richtig, jetzt));
       const ziel = path.join(ordner, name);
       await fs.rename(d.path, ziel);
       const rel = `${a.artikel_nr}/${name}`;
@@ -129,9 +140,9 @@ async function speichere(nr, dateien, user = {}, { jetzt = new Date() } = {}) {
         const [res] = await pool.query(
           `INSERT INTO artikel_bild (artikel_id, artikel_nr, dateiname, pfad, vorschau_pfad, mime_typ, groesse_bytes, reihenfolge, vorschaubild, hochgeladen_von)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [a.id, a.artikel_nr, anzeige, rel, vorschau, t.mime, d.size, reihenfolge, hatVorschaubild ? 0 : 1, von]);
+          [a.id, a.artikel_nr, richtig, rel, vorschau, t.mime, d.size, reihenfolge, hatVorschaubild ? 0 : 1, von]);
         hatVorschaubild = true;
-        gespeichert.push({ id: res.insertId, dateiname: anzeige });
+        gespeichert.push({ id: res.insertId, dateiname: richtig });
       } catch (err) {
         await fs.rm(ziel, { force: true });
         if (vorschau) await fs.rm(absolut(vorschau), { force: true });

@@ -41,11 +41,14 @@ before(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'artikelbild-')); pro
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 beforeEach(() => { zeilen = []; naechsteId = 1; });
 
-test('Hochladen: Endung und erste Bytes geprüft, erstes Bild wird Vorschaubild, Temp-Dateien weg', async () => {
-  const r = await bild.speichere('7801100', [datei('Flasche.jpg', JPEG), datei('kaputt.png', JPEG), datei('text.pdf', Buffer.from('%PDF-1.4')), datei('Zweite Ansicht.JPG', JPEG)], { fullName: 'Test' });
-  assert.deepEqual(r.gespeichert.map((g) => g.dateiname), ['Flasche.jpg', 'Zweite Ansicht.JPG']);
-  assert.deepEqual(r.abgelehnt.map((a) => a.grund), ['Inhalt passt nicht zur Endung', 'nur JPEG, PNG, WebP oder HEIC']);
-  assert.deepEqual(zeilen.map((z) => z.vorschaubild), [1, 0]);
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(56, 1)]);
+
+test('Hochladen: der Inhalt entscheidet, falsche Endung wird richtig, Nicht-Bilder abgelehnt, erstes Bild wird Vorschaubild', async () => {
+  const r = await bild.speichere('7801100', [datei('Flasche.jpg', JPEG), datei('RG-T001.jpg', PNG), datei('text.pdf', Buffer.from('%PDF-1.4')), datei('falsch.png', Buffer.from('kein Bild, nur Text')), datei('Zweite Ansicht.JPG', JPEG)], { fullName: 'Test' });
+  assert.deepEqual(r.gespeichert.map((g) => g.dateiname), ['Flasche.jpg', 'RG-T001.png', 'Zweite Ansicht.JPG']);
+  assert.deepEqual(r.abgelehnt.map((a) => a.grund), ['nur JPEG, PNG, WebP oder HEIC', 'Inhalt ist kein JPEG, PNG, WebP oder HEIC']);
+  assert.deepEqual(zeilen.map((z) => [z.mime_typ, z.pfad.slice(-4)]), [['image/jpeg', '.jpg'], ['image/png', '.png'], ['image/jpeg', '.jpg']]);
+  assert.deepEqual(zeilen.map((z) => z.vorschaubild), [1, 0, 0]);
   assert.ok(zeilen.every((z) => z.pfad.startsWith('7801100/') && fs.existsSync(path.join(dir, z.pfad))));
   assert.deepEqual(fs.readdirSync(path.join(dir, '.tmp')), []);
 });
