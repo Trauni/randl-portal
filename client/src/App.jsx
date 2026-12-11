@@ -27,6 +27,7 @@ import Disposition from './components/pages/finance/Disposition';
 import WawiBestaende from './components/pages/wawi/Bestaende';
 import WawiBuchungen from './components/pages/wawi/Buchungen';
 import WawiEinstellungen from './components/pages/wawi/WawiEinstellungen';
+import WawiReservierungen from './components/pages/wawi/Reservierungen';
 import { CmsEditorPage } from './components/pages/content/CmsEditor'
 import { InhalteWebsite, InhalteShop, AlterSeitenLink } from './components/pages/content/InhalteZentrale'
 import InhalteUebersicht from './components/pages/content/InhalteUebersicht'
@@ -111,6 +112,7 @@ function AppRoutes() {
         <Route path="wawi" element={<Navigate to="/wawi/bestand" replace />} />
         <Route path="wawi/bestand" element={hasArea('artikel.lesen') ? <WawiBestaende /> : <Navigate to="/dashboard" replace />} />
         <Route path="wawi/buchungen" element={hasArea('artikel.lesen') ? <WawiBuchungen /> : <Navigate to="/dashboard" replace />} />
+        <Route path="wawi/reservierungen" element={hasArea('artikel.lesen') ? <WawiReservierungen /> : <Navigate to="/dashboard" replace />} />
         <Route path="wawi/einstellungen" element={hasArea('lager.einstellungen') ? <WawiEinstellungen /> : <Navigate to="/dashboard" replace />} />
         <Route path="gashandel/einkaufspreise" element={<EinkaufspreiseWeiter />} />
         <Route path="gashandel/einstellungen" element={<Einstellungen />} />

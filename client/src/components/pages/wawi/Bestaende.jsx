@@ -31,7 +31,7 @@ export default function Bestaende() {
   const zeilen = useMemo(() => {
     const q = suche.trim().toLowerCase();
     return (daten?.zeilen || [])
-      .filter((z) => mitNull || z.voll || z.leer || z.stueck)
+      .filter((z) => mitNull || z.voll || z.leer || z.stueck || z.reserviert)
       .filter((z) => !q || z.artikel_nr.toLowerCase().includes(q) || (z.bezeichnung || '').toLowerCase().includes(q));
   }, [daten, suche, mitNull]);
 
@@ -85,9 +85,9 @@ export default function Bestaende() {
           </div>
           <div style={{ overflowX: 'auto' }}>
             <table className="ui-table">
-              <thead><tr><th>Artikel</th><th style={{ textAlign: 'right' }}>Voll</th><th style={{ textAlign: 'right' }}>Leergut</th><th style={{ textAlign: 'right' }}>Stück</th><th>Stand</th><th>Letzte Buchung</th></tr></thead>
+              <thead><tr><th>Artikel</th><th style={{ textAlign: 'right' }}>Voll</th><th style={{ textAlign: 'right' }}>Leergut</th><th style={{ textAlign: 'right' }}>Stück</th><th style={{ textAlign: 'right' }}>Reserviert</th><th style={{ textAlign: 'right' }} title="Voll (Pfandartikel: Leergut, sonst Stück) minus reserviert">Verfügbar</th><th>Stand</th><th>Letzte Buchung</th></tr></thead>
               <tbody>
-                {!daten && <tr><td colSpan={6} style={{ color: 'var(--text3)', padding: 20 }}>Lade …</td></tr>}
+                {!daten && <tr><td colSpan={8} style={{ color: 'var(--text3)', padding: 20 }}>Lade …</td></tr>}
                 {zeilen.map((z) => {
                   const negativ = z.voll < 0 || z.leer < 0 || z.stueck < 0;
                   return (
@@ -101,12 +101,14 @@ export default function Bestaende() {
                       <td style={{ textAlign: 'right' }}><Menge n={z.voll} /></td>
                       <td style={{ textAlign: 'right' }}><Menge n={z.leer} /></td>
                       <td style={{ textAlign: 'right' }}><Menge n={z.stueck} /></td>
-                      <td>{negativ ? <Tag tone="err">unter null</Tag> : <Tag tone="ok">in Ordnung</Tag>}</td>
+                      <td style={{ textAlign: 'right' }}>{z.reserviert ? <Link to={`/wawi/reservierungen?ort=${ortId}`}>{zahl(z.reserviert)}</Link> : <span style={{ color: 'var(--text3)' }}>–</span>}</td>
+                      <td style={{ textAlign: 'right', fontWeight: 600, color: z.verfuegbar < 0 ? 'var(--err-fg)' : undefined }}>{zahl(z.verfuegbar)}</td>
+                      <td>{negativ ? <Tag tone="err">unter null</Tag> : z.verfuegbar < 0 ? <Tag tone="warn">nicht gedeckt</Tag> : <Tag tone="ok">in Ordnung</Tag>}</td>
                       <td className="ui-table-sub">{datumZeit(z.letzte)}</td>
                     </tr>
                   );
                 })}
-                {daten && !zeilen.length && <tr><td colSpan={6} style={{ textAlign: 'center', color: 'var(--text3)', padding: 24 }}>{daten.zeilen.length ? 'Kein Artikel passt zur Suche.' : 'Hier liegt nichts.'}</td></tr>}
+                {daten && !zeilen.length && <tr><td colSpan={8} style={{ textAlign: 'center', color: 'var(--text3)', padding: 24 }}>{daten.zeilen.length ? 'Kein Artikel passt zur Suche.' : 'Hier liegt nichts.'}</td></tr>}
               </tbody>
             </table>
           </div>

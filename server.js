@@ -152,6 +152,7 @@ app.use('/api/finance/ek-preise', requireArea('artikel.einkauf'), financeEkPreis
 app.use('/api/wawi', requireArea('artikel.lesen'), require('./src/routes/api/wawi').erstelleWawiRouter({
   store: require('./src/services/wawiLager'),
   abgleich: require('./src/services/wawiAbgleich'),
+  reservierung: require('./src/services/wawiReservierung'),
   darf: (req, recht) => require('./src/utils/permissions').hasArea(req.session.user.role, req.session.user.accessTags, recht),
 }));
 app.use('/api/content/cms',    requireArea('content'), contentCmsRouter);
@@ -340,6 +341,7 @@ require('./src/services/metallBenachrichtigung').starteZeitplan();
 require('./src/services/bestellMitteilungen').starteZeitplan();
 fahrerSammelmail.starteZeitplan(sammelmail); // #516: verschickt nur, wenn unter Einstellungen → Lagerverkauf eingeschaltet
 require('./src/services/wawiAbgleich').starteZeitplan(); // #682: bucht Fahrer-Belege ins Lagerjournal, nur mit Schalter buchen_auto
+require('./src/services/wawiReservierung').starteZeitplan(); // #682: Reservierungen alle 5 Minuten, Shop/Touren nur mit Schalter reservieren_auto
 
 // ── F29 Schritt 3: Interner Listener fuer Service-zu-Service-Aufrufe ─────────
 // Komplett separate Express-Instanz, NUR die eine Route. Gebunden an die
