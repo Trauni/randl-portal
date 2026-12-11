@@ -16,6 +16,7 @@ export default function Bestaende() {
   const [fehler, setFehler] = useState('');
   const [suche, setSuche] = useState('');
   const [mitNull, setMitNull] = useState(false);
+  const [inventuren, setInventuren] = useState(null);
 
   useEffect(() => {
     wawi('/orte').then((d) => setOrte(d.orte.filter((o) => o.aktiv && ORT_MIT_BESTAND.includes(o.art)))).catch((e) => setFehler(e.message));
@@ -26,6 +27,7 @@ export default function Bestaende() {
     if (!ortId) return;
     setDaten(null);
     wawi(`/bestand?ort=${ortId}`).then(setDaten).catch((e) => setFehler(e.message));
+    wawi(`/inventuren?ort=${ortId}&limit=3`).then((d) => setInventuren(d.inventuren)).catch(() => setInventuren([]));
   }, [ortId]);
 
   const zeilen = useMemo(() => {
@@ -37,7 +39,7 @@ export default function Bestaende() {
 
   const ort = daten?.ort;
   const kannZaehlen = !!status?.rechte?.inventur;
-  const inventurLink = ort ? `/wawi/buchungen?art=inventur&ort=${ort.id}` : '/wawi/buchungen?art=inventur';
+  const inventurLink = ort ? `/wawi/inventur?ort=${ort.id}` : '/wawi/inventur';
 
   return (
     <div style={{ maxWidth: 1300, display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -120,6 +122,22 @@ export default function Bestaende() {
           <p className="ui-table-sub" style={{ margin: 0, padding: '12px 14px' }}>
             Leergut steht beim Pfandartikel der Füllung, wie in der Ladeliste. Ein Bestand unter null heißt: Es wurde mehr ausgebucht als gezählt und eingebucht. Die nächste Inventur gleicht das aus.
           </p>
+        </Panel>
+      )}
+      {ort && inventuren && (
+        <Panel title="Letzte Inventuren" actions={<Link className="btn btn-secondary btn-sm" to={inventurLink}>Verlauf</Link>}>
+          <table className="ui-table">
+            <tbody>
+              {inventuren.map((i) => (
+                <tr key={i.id}>
+                  <td style={{ whiteSpace: 'nowrap' }}>{datumZeit(i.wirksam_am)}</td>
+                  <td>{i.gezaehlt_von || i.von_name || '–'}</td>
+                  <td className="ui-table-sub">{i.positionen} gezählt, {i.differenzen} mit Differenz{i.nachliefern ? `, nachliefern ${zahl(i.nachliefern)}` : ''}</td>
+                </tr>
+              ))}
+              {!inventuren.length && <tr><td style={{ color: 'var(--text3)' }}>Noch keine Inventur mit Verlauf an diesem Ort.</td></tr>}
+            </tbody>
+          </table>
         </Panel>
       )}
     </div>

@@ -9,6 +9,10 @@
  *   POST  /buchungen                 buchen (lager.buchen; Inventur: lager.inventur; Eigenverbrauch: lager.entnahme)
  *   GET   /journal                   Filter: von, bis, artikel, ort, quelle (hand|auto), art, limit, offset
  *   GET   /journal.csv               dasselbe als CSV (Filter auch bereich; Einstand nur mit artikel.einkauf)
+ *   GET   /inventur/vorlage?ort=ID   Zählvorlage: Artikel mit Bestand oder Schwelle, Soll, Mindest, reserviert (lager.inventur, PR 7)
+ *   GET   /inventuren?ort=ID         gebuchte Inventuren mit Summe nachliefern; /inventuren/:id Zeilen; /inventuren/:id.md Liste zum Bestellen
+ *   GET   /widmann                   Widmann-Liste mit vorgeschlagenem Stamm-Artikel             (lager.einstellungen, PR 7)
+ *   POST  /widmann/uebernehmen       { zuordnung: [{ itemId, artikelNr }] } → Mindestbestände am Ort Widmann (lager.einstellungen)
  *   GET   /entnahme?bereich=         Bereiche und „oft entnommen“ für den Eigenverbrauch (lager.entnahme, PR 6)
  *   GET   /einstellungen             Schalter und Lagerorte                  (lager.einstellungen)
  *   PUT   /einstellungen/:schluessel { wert }                                (lager.einstellungen)
@@ -28,6 +32,7 @@
  */
 const express = require('express');
 const { WawiFehler, journalAlsCsv, SCHALTER, SCHALTER_AENDERBAR, ARTEN_HAND, BEREICHE } = require('../../../utils/wawiRegeln');
+const { inventurMarkdown } = require('../../../utils/wawiInventurRegeln');
 
 const benutzer = (req) => {
   const u = req.session?.user || {};
@@ -49,7 +54,7 @@ const sicher = (fn) => async (req, res) => {
  * warnung: Schnittstelle wie services/wawiWarnung.js (pruefeBald, fuerOrt, warnungenJeOrt, uebersicht, pflege, schwellen, setzeSchwelle)
  * darf(req, recht): Recht der angemeldeten Person
  */
-function erstelleWawiRouter({ store, abgleich, reservierung, warnung, darf }) {
+function erstelleWawiRouter({ store, abgleich, reservierung, warnung, widmann, darf }) {
   const router = express.Router();
 
   const recht = (r) => (req, res, next) => (darf(req, r) ? next() : res.status(403).json({ error: 'Keine Berechtigung' }));
@@ -68,7 +73,9 @@ function erstelleWawiRouter({ store, abgleich, reservierung, warnung, darf }) {
     res.json({
       aktiv: s.aktiv, aus: s.aus,
       rechte: { buchen: darf(req, 'lager.buchen'), inventur: darf(req, 'lager.inventur'), einstellungen: darf(req, 'lager.einstellungen'), artikelBearbeiten: darf(req, 'artikel.bearbeiten'), entnahme: darf(req, 'lager.entnahme'), einkauf: darf(req, 'artikel.einkauf') },
-      standardLagerId: s.standard_lager_id ? Number(s.standard_lager_id) : null,
+      standardLagerId: s.werte.standard_lager_id ? Number(s.werte.standard_lager_id) : null,
+      // PR 7: alte Widmann-Seite und -Kachel leiten auf die Inventur am Ort Widmann um, wenn der Schalter an ist
+      widmann: s.aktiv && s.werte.widmann_neu === '1' ? { neu: true, ortId: (await store.orte()).find((o) => o.schluessel === 'widmann')?.id ?? null } : { neu: false, ortId: null },
     });
   }));
 
@@ -99,14 +106,17 @@ function erstelleWawiRouter({ store, abgleich, reservierung, warnung, darf }) {
   // Eigenverbrauch: lager.entnahme (alle Mitarbeiter), Inventur: lager.inventur, sonst lager.buchen
   const rechtFuerArt = (art) => ARTEN_HAND[art]?.recht || 'lager.buchen';
 
+  // Inventur: Mindestbestand am Ort zum Zeitpunkt der Zählung mitschreiben (PR 7)
+  const optionen = async (e) => (e?.art === 'inventur' && /^\d+$/.test(String(e.lagerOrtId ?? '')) ? { mindest: await warnung.fuerOrt(Number(e.lagerOrtId)) } : {});
+
   router.post('/buchungen/vorschau', aktiv, sicher(async (req, res) => {
     if (!darf(req, rechtFuerArt(req.body?.art))) return res.status(403).json({ error: 'Keine Berechtigung' });
-    res.json(await store.buche(req.body || {}, benutzer(req), { vorschau: true }));
+    res.json(await store.buche(req.body || {}, benutzer(req), { vorschau: true, ...(await optionen(req.body)) }));
   }));
 
   router.post('/buchungen', aktiv, sicher(async (req, res) => {
     if (!darf(req, rechtFuerArt(req.body?.art))) return res.status(403).json({ error: 'Keine Berechtigung' });
-    const r = await store.buche(req.body || {}, benutzer(req));
+    const r = await store.buche(req.body || {}, benutzer(req), await optionen(req.body));
     warnung.pruefeBald();
     res.status(201).json(r);
   }));
@@ -125,6 +135,54 @@ function erstelleWawiRouter({ store, abgleich, reservierung, warnung, darf }) {
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="lagerjournal-${new Date().toISOString().slice(0, 10)}.csv"`);
     res.send('﻿' + journalAlsCsv(ohneEinstand(req, zeilen), { einstand: darf(req, 'artikel.einkauf') }));
+  }));
+
+  // ---------- Inventur (PR 7) ----------
+
+  // Zählvorlage eines Orts: Artikel mit Bestand oder Schwelle dort, mit Soll, Mindest und „reserviert“ der letzten Zählung
+  router.get('/inventur/vorlage', aktiv, recht('lager.inventur'), sicher(async (req, res) => {
+    const id = Number(req.query.ort);
+    if (!Number.isInteger(id)) throw new WawiFehler('Lagerort fehlt');
+    const ort = await store.ortNachId(id);
+    if (!ort) return res.status(404).json({ error: 'Lagerort nicht gefunden' });
+    const [bestand, schwellen, stamm, reserviert] = await Promise.all([store.bestand(id), warnung.fuerOrt(id), store.artikelMitBestand(), store.zaehlReservierungen(id)]);
+    const nachId = new Map(stamm.map((a) => [Number(a.id), a]));
+    const ids = new Set([...bestand.map((b) => Number(b.artikel_id)), ...[...schwellen.entries()].filter(([, s]) => s.mindest != null || s.melde != null).map(([k]) => k)]);
+    const soll = new Map(bestand.map((b) => [Number(b.artikel_id), b]));
+    const zeilen = [...ids].map((aid) => {
+      const a = nachId.get(aid);
+      if (!a) return null; // nicht mehr im Stamm oder ohne Bestandsführung: nicht zählbar
+      const b = soll.get(aid);
+      return {
+        artikel_id: aid, artikel_nr: a.artikel_nr, bezeichnung: a.bezeichnung, typ: a.typ, gasart: a.gasart, zustaende: a.zustaende,
+        soll: { voll: b?.voll || 0, leer: b?.leer || 0, stueck: b?.stueck || 0 },
+        mindest: schwellen.get(aid)?.mindest ?? null, reserviert: reserviert.get(aid) ?? null,
+      };
+    }).filter(Boolean).sort((x, y) => (y.mindest != null) - (x.mindest != null) || x.artikel_nr.localeCompare(y.artikel_nr));
+    res.json({ ort: { ...ort, aktiv: !!ort.aktiv }, zeilen });
+  }));
+
+  router.get('/inventuren', aktiv, sicher(async (req, res) => res.json({ inventuren: await store.inventuren({ ortId: req.query.ort, limit: req.query.limit }) })));
+
+  router.get('/inventuren/:id.md', aktiv, sicher(async (req, res) => {
+    const d = await store.inventurMitZeilen(req.params.id);
+    if (!d) return res.status(404).send('Nicht gefunden');
+    const tag = new Date(d.kopf.wirksam_am).toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="inventur-${String(d.kopf.ort_name).toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${tag}.md"`);
+    res.send(inventurMarkdown(d.kopf, d.zeilen));
+  }));
+
+  router.get('/inventuren/:id', aktiv, sicher(async (req, res) => {
+    const d = await store.inventurMitZeilen(req.params.id);
+    if (!d) return res.status(404).json({ error: 'Inventur nicht gefunden' });
+    res.json(d);
+  }));
+
+  // Widmann-Liste als Schwellen am Ort Widmann übernehmen (PR 7)
+  router.get('/widmann', recht('lager.einstellungen'), sicher(async (req, res) => res.json(await widmann.vorschlag())));
+  router.post('/widmann/uebernehmen', recht('lager.einstellungen'), sicher(async (req, res) => {
+    res.json(await widmann.uebernehmen(req.body?.zuordnung, benutzer(req)));
   }));
 
   // Eigenverbrauch am Handy (PR 6): Bereiche und „oft entnommen von <Bereich>“

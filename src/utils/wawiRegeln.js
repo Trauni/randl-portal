@@ -212,9 +212,10 @@ const SCHALTER = {
   standard_lager_id: { standard: '', art: 'id' },
   vorlauf_tage: { standard: '7', art: 'zahl' },
   nicht_gas_artikel: { standard: '0', art: 'janein' },
+  widmann_neu: { standard: '0', art: 'janein' }, // PR 7: alte Widmann-Seite und -Kachel leiten auf die Inventur um
 };
 // Auf der Seite änderbar; die übrigen kommen mit dem PR, der sie benutzt (buchen_auto, buchen_ab seit PR 2)
-const SCHALTER_AENDERBAR = new Set(['aktiv', 'standard_lager_id', 'buchen_auto', 'buchen_ab', 'reservieren_auto', 'warnen']);
+const SCHALTER_AENDERBAR = new Set(['aktiv', 'standard_lager_id', 'buchen_auto', 'buchen_ab', 'reservieren_auto', 'warnen', 'widmann_neu']);
 
 /** Zeitpunkt für „buchen_ab“ aus der Eingabe: leer, oder JJJJ-MM-TT HH:MM (auch mit T dazwischen). */
 function pruefeBuchenAb(wert) {
@@ -285,6 +286,13 @@ function pruefeOrt(e, { neu = true } = {}) {
     }
   }
   if ('aktiv' in e) w.aktiv = e.aktiv ? 1 : 0;
+  if ('inventur_tage' in e) {
+    // Rhythmus der Inventur (PR 7): leer = ohne, sonst 1 bis 366 Tage
+    const v = e.inventur_tage;
+    if (v === null || v === '' || v === undefined) w.inventur_tage = null;
+    else if (/^\d+$/.test(String(v)) && Number(v) >= 1 && Number(v) <= 366) w.inventur_tage = Number(v);
+    else throw new WawiFehler('Inventur alle … Tage: ganze Zahl von 1 bis 366 oder leer');
+  }
   if ('sortierung' in e) {
     const s = Number(e.sortierung);
     if (!Number.isInteger(s)) throw new WawiFehler('Sortierung: ganze Zahl');

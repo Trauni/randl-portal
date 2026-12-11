@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { Navigate, Link, useSearchParams } from 'react-router-dom';
 import { ProductSearch } from './Orders';
 
 function Modal({ title, children, onClose, wide }) {
@@ -120,7 +121,7 @@ function CheckDetailModal({ checkId, onClose }) {
   );
 }
 
-export default function WidmannBestand() {
+function WidmannBestandAlt() {
   const [tab, setTab] = useState('items');
   const [items, setItems] = useState([]);
   const [checks, setChecks] = useState([]);
@@ -231,5 +232,26 @@ export default function WidmannBestand() {
         </div>
       )}
     </div>
+  );
+}
+
+// #682 PR 7: Mit dem Schalter widmann_neu (Warenwirtschaft) führt die Seite zur Inventur am Ort Widmann.
+// Die alten Zählungen bleiben unter ?alt=1 lesbar. Ohne Schalter oder ohne Antwort bleibt alles wie bisher.
+export default function WidmannBestand() {
+  const [params] = useSearchParams();
+  const [ziel, setZiel] = useState(undefined);
+  useEffect(() => {
+    fetch('/api/wawi/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s) => setZiel(s?.widmann?.neu && s.widmann.ortId ? `/wawi/inventur?ort=${s.widmann.ortId}` : null))
+      .catch(() => setZiel(null));
+  }, []);
+  if (ziel === undefined) return <div style={{ color: 'var(--text3)', padding: 24 }}>Lade…</div>;
+  if (ziel && params.get('alt') !== '1') return <Navigate to={ziel} replace />;
+  return (
+    <>
+      {ziel && <div className="alert alert-info" style={{ marginBottom: '1rem' }}>Gezählt wird jetzt in der Warenwirtschaft: <Link to={ziel}>Inventur Widmann</Link>. Hier stehen die alten Zählungen.</div>}
+      <WidmannBestandAlt />
+    </>
   );
 }

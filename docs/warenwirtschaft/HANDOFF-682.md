@@ -131,6 +131,9 @@ Alles in Abschnitt 4 stimmt mit dem Code bei `29d0b06` überein, bis auf diese P
 | Einstand beim Eigenverbrauch (PR 6) | `artikel_ek_preis` kommt erst mit PR 8 | Einstand nur aus der Preisgruppe (`gas_ek_preis`: Propan je kg × `kg_fuellung`, Motogas je Füllung) zum Tag der Buchung, an den Abgangszeilen von Eigenverbrauch und Schwund; sonst leer. Sichtbar nur mit `artikel.einkauf` (Journal und CSV) |
 | Schwund „davon defekt“ (PR 6) | Mengenfeld ohne eigene Spalte im Journal | zwei Zeilen je Artikel, Grund „Schwund: …“ und „Defekt: …“; Projekt steht im Beleg-Feld |
 | Entnahme am Handy: Lagerort (PR 6) | Mockup ohne Lagerort | Standard-Lager vorgewählt, Auswahl nur bei mehreren gezählten Lagern und Außenlagern; Fahrzeuge nicht |
+| Inventur ohne Differenz (PR 7) | 6.6: Inventur als eigene Tabelle | jede Zählung steht in `lager_inventur`, auch ohne Differenz (wie jede Widmann-Zählung). Gebucht wird weiter nur die Differenz |
+| Widmann „reserviert“ (PR 7) | Reservierungen kommen aus Shop, Tour oder von Hand | „davon reserviert“ bei der Zählung an Außenlagern wird eine Reservierung von Hand (`quelle_ref` `zaehlung-<Ort>`, fällig in 7 Tagen); die nächste Zählung ersetzt sie, 0 hebt sie auf |
+| Umleitung der Widmann-Seite (PR 7) | „erst dann Umleitung“ | hinter dem Schalter `widmann_neu` (Standard aus); Funktionsliste in `docs/warenwirtschaft/widmann-funktionsliste.md` zum Abhaken im Betrieb |
 | Rentman `FESTE_STATUS` | `[3, 4, 5, 6, 1001, 1002, 1003]`, enthält also „Retour“ (6) | bestätigt die eigene engere Liste für PR 11 (3, 4, 5) |
 | `gas_artikel.gruppe_id` | hat einen Fremdschlüssel **von** `gas_artikel` auf `artikel_gruppe` | unkritisch; Regel 5 verbietet nur Fremdschlüssel **auf** `gas_artikel` |
 

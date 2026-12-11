@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ClipboardList, Save } from 'lucide-react'
+import Inventur from './Inventur.jsx'
 
 // F52 (09.09.2026): woechentliche (mittwochs) manuelle Bestandszaehlung fuer
 // den Kunden Widmann. Bewusst fest zugeschnitten, kein generisches Feature
@@ -25,7 +26,21 @@ function Ergebnis({ zeilen }) {
   )
 }
 
+// #682 PR 7: Mit dem Schalter widmann_neu zählt die Kachel über die Inventur am Ort Widmann. Ohne Schalter wie bisher.
 export default function WidmannBestand() {
+  const [neu, setNeu] = useState(undefined)
+  useEffect(() => {
+    fetch('/api/wawi/status', { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s) => setNeu(s?.widmann?.neu && s.widmann.ortId ? s.widmann.ortId : null))
+      .catch(() => setNeu(null))
+  }, [])
+  if (neu === undefined) return <section><p className="hint">Lädt…</p></section>
+  if (neu) return <Inventur startOrtId={neu} titel="Widmann zählen" />
+  return <WidmannBestandAlt />
+}
+
+function WidmannBestandAlt() {
   const [items, setItems] = useState([])
   const [counts, setCounts] = useState({})
   const [reserved, setReserved] = useState({})

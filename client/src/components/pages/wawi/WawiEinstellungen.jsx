@@ -18,6 +18,7 @@ const SCHALTER_TEXT = {
   reservieren_auto: ['Automatisch reservieren', 'Offene Shop-Bestellungen (am Standard-Lager) und Stopps geplanter Touren (am Lager der Ladebasis) reservieren sich alle 5 Minuten selbst. Aus: diese Reservierungen werden aufgehoben, von Hand bleibt.'],
   warnen: ['Warnen bei Minderbestand', 'Mitteilung (Inbox und Push), wenn ein Artikel den Melde- oder Mindestbestand erreicht, einmal je Unterschreitung. Empfänger nach Sparte des Artikels. Was beim Einschalten schon unterschritten ist, wird nicht nachgemeldet.'],
   vorlauf_tage: ['Vorlauf Lieferrhythmus', 'Tage vor dem Liefertermin, ab denen reserviert wird.', 'wartet auf Entscheidung zum Lieferrhythmus'],
+  widmann_neu: ['Widmann über die Inventur', 'Die alte Seite „Bestände“ (Widmann) und die Kachel „Widmann zählen“ am Handy führen zur Inventur am Ort Widmann. Die alten Zählungen bleiben unter /finance/widmann-bestand?alt=1 lesbar. Erst einschalten, wenn die Funktionsliste im PR 7 im Betrieb abgehakt ist.'],
   nicht_gas_artikel: ['Artikel anderer Bereiche', 'Lexware-Artikel von Zeltverleih und Maschinenbau in den Stamm übernehmen.', 'kommt mit Schritt 9'],
 };
 
@@ -97,8 +98,8 @@ function OrteTab({ daten, onGeaendert }) {
   };
   const anlegen = () => ausfuehren(async () => { await wawi('/orte', 'POST', neu); setNeu(leererOrt); });
   const speichern = () => ausfuehren(async () => {
-    const { id, name, fahrzeug, art, geraet_id } = bearbeite;
-    await wawi(`/orte/${id}`, 'PATCH', { name, fahrzeug, geraet_id, ...(art ? { art } : {}) });
+    const { id, name, fahrzeug, art, geraet_id, inventur_tage } = bearbeite;
+    await wawi(`/orte/${id}`, 'PATCH', { name, fahrzeug, geraet_id, ...(art ? { art } : {}), ...(inventur_tage !== undefined ? { inventur_tage } : {}) });
     setBearbeite(null);
   });
   const umschalten = (o) => ausfuehren(() => wawi(`/orte/${o.id}`, 'PATCH', { aktiv: !o.aktiv }));
@@ -143,7 +144,7 @@ function OrteTab({ daten, onGeaendert }) {
       <Panel>
         <div style={{ overflowX: 'auto' }}>
           <table className="ui-table">
-            <thead><tr><th>Name</th><th>Art</th><th>Fahrzeug</th><th>Lager-Tablet</th><th>Gezählt</th><th>Status</th><th /></tr></thead>
+            <thead><tr><th>Name</th><th>Art</th><th>Fahrzeug</th><th>Lager-Tablet</th><th>Gezählt</th><th title="Rhythmus der Inventur; danach steht der Ort unter „Inventur überfällig“">Inventur alle</th><th>Status</th><th /></tr></thead>
             <tbody>
               {daten.orte.map((o) => (bearbeite?.id === o.id ? (
                 <tr key={o.id}>
@@ -156,7 +157,11 @@ function OrteTab({ daten, onGeaendert }) {
                       {daten.geraete.filter((g) => g.rolle === 'lager' || String(g.id) === String(bearbeite.geraet_id)).map((g) => <option key={g.id} value={g.id}>{g.kennung}{g.bezeichnung ? ` · ${g.bezeichnung}` : ''}{g.gesperrt ? ' (gesperrt)' : ''}</option>)}
                     </select>
                   </td>
-                  <td colSpan={2} />
+                  <td />
+                  <td>{bearbeite.inventur_tage !== undefined
+                    ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><input className="form-input" style={{ width: 70 }} inputMode="numeric" aria-label="Inventur alle Tage" value={bearbeite.inventur_tage ?? ''} onChange={(e) => setBearbeite((x) => ({ ...x, inventur_tage: e.target.value }))} placeholder="–" /> Tage</span>
+                    : <span className="ui-table-sub">–</span>}</td>
+                  <td />
                   <td style={{ whiteSpace: 'nowrap' }}>
                     <button className="btn btn-primary btn-sm" onClick={speichern}>Speichern</button>{' '}
                     <button className="btn btn-secondary btn-sm" onClick={() => setBearbeite(null)}>Abbrechen</button>
@@ -169,9 +174,10 @@ function OrteTab({ daten, onGeaendert }) {
                   <td>{o.fahrzeug || (o.art === 'fahrzeug' ? <Tag tone="warn">fehlt</Tag> : <span className="ui-table-sub">–</span>)}</td>
                   <td className="ui-table-sub">{o.geraet_id ? (daten.geraete.find((g) => g.id === o.geraet_id)?.kennung || `Gerät ${o.geraet_id}`) : '–'}</td>
                   <td>{!ORT_MIT_BESTAND.includes(o.art) ? <span className="ui-table-sub">ohne Bestand</span> : o.gezaehlt_am ? datum(o.gezaehlt_am) : <Tag tone="warn">nicht gezählt</Tag>}</td>
+                  <td className="ui-table-sub">{o.inventur_tage ? `${o.inventur_tage} Tage` : '–'}</td>
                   <td>{o.aktiv ? <Tag tone="ok">aktiv</Tag> : <Tag>deaktiviert</Tag>}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    <button className="btn btn-secondary btn-sm" onClick={() => setBearbeite({ id: o.id, name: o.name, fahrzeug: o.fahrzeug || '', geraet_id: o.geraet_id ?? null, art: o.art === 'zaehler' ? null : o.art })}>Ändern</button>{' '}
+                    <button className="btn btn-secondary btn-sm" onClick={() => setBearbeite({ id: o.id, name: o.name, fahrzeug: o.fahrzeug || '', geraet_id: o.geraet_id ?? null, art: o.art === 'zaehler' ? null : o.art, inventur_tage: ORT_MIT_BESTAND.includes(o.art) ? (o.inventur_tage ?? '') : undefined })}>Ändern</button>{' '}
                     <button className="btn btn-secondary btn-sm" onClick={() => umschalten(o)}>{o.aktiv ? 'Deaktivieren' : 'Aktivieren'}</button>
                   </td>
                 </tr>
@@ -260,6 +266,66 @@ function SchwellenFelder({ mindest, melde, platzhalter, onSpeichern }) {
   );
 }
 
+// PR 7: Gas und Mindestbestand der alten Widmann-Liste als Einzelwerte am Ort Widmann übernehmen
+function WidmannUebernahme({ onUebernommen }) {
+  const [v, setV] = useState(null);
+  const [wahl, setWahl] = useState({});
+  const [fehler, setFehler] = useState('');
+  const [meldung, setMeldung] = useState('');
+  const [offen, setOffen] = useState(false);
+  useEffect(() => {
+    if (!offen) return;
+    wawi('/widmann').then((d) => { setV(d); setWahl(Object.fromEntries(d.zeilen.map((z) => [z.itemId, z.artikelNr || '']))); }).catch((e) => setFehler(e.message));
+  }, [offen]);
+  const uebernehmen = async () => {
+    setFehler(''); setMeldung('');
+    try {
+      const r = await wawi('/widmann/uebernehmen', 'POST', { zuordnung: Object.entries(wahl).map(([itemId, artikelNr]) => ({ itemId: Number(itemId), artikelNr })) });
+      setMeldung(`${r.uebernommen} Mindestbestände übernommen.`);
+      onUebernommen();
+    } catch (e) { setFehler(e.message); }
+  };
+  if (!offen) {
+    return <div><button type="button" className="btn btn-secondary btn-sm" onClick={() => setOffen(true)}>Aus der Widmann-Liste übernehmen …</button></div>;
+  }
+  return (
+    <Panel title="Aus der Widmann-Liste übernehmen">
+      <div className="ui-panel-body ui-table-sub">
+        Jedes Gas der alten Liste (Gashandel → Bestände) bekommt einen Stamm-Artikel. Vorgeschlagen über die Lexware-Nummer, sonst den gleichen Namen.
+        Übernommen wird der Mindestbestand als Einzelwert am Ort Widmann; ein Meldebestand bleibt, wenn er nicht darunter liegt. Die alte Liste bleibt unverändert.
+      </div>
+      {fehler && <div className="ui-panel-body"><div className="alert alert-error" role="alert">✗ {fehler}</div></div>}
+      {meldung && <div className="ui-panel-body" style={{ color: 'var(--ok-fg)' }}>✓ {meldung}</div>}
+      {!v && !fehler && <div className="ui-panel-body" style={{ color: 'var(--text3)' }}>Lade …</div>}
+      {v && (
+        <>
+          <table className="ui-table">
+            <thead><tr><th>Gas (Widmann-Liste)</th><th style={{ textAlign: 'right' }}>Mindest</th><th>Stamm-Artikel</th><th>Heute am Ort</th></tr></thead>
+            <tbody>
+              {v.zeilen.map((z) => (
+                <tr key={z.itemId}>
+                  <td>{z.name}{z.lexware && <div className="ui-table-sub">Lexware {z.lexware}</div>}</td>
+                  <td style={{ textAlign: 'right' }}>{z.mindestbestand}</td>
+                  <td>
+                    <select className="form-select" aria-label={`Artikel für ${z.name}`} value={wahl[z.itemId] ?? ''} onChange={(e) => setWahl((w) => ({ ...w, [z.itemId]: e.target.value }))}>
+                      <option value="">– nicht übernehmen –</option>
+                      {v.artikel.map((a) => <option key={a.artikel_nr} value={a.artikel_nr}>{a.artikel_nr} · {a.bezeichnung}</option>)}
+                    </select>
+                    {z.wie && <div className="ui-table-sub">vorgeschlagen über {z.wie === 'nummer' ? 'die Lexware-Nummer' : 'den Namen'}</div>}
+                  </td>
+                  <td className="ui-table-sub">{z.bisher ? `Mindest ${z.bisher.mindest ?? '–'}, Melde ${z.bisher.melde ?? '–'}` : '–'}</td>
+                </tr>
+              ))}
+              {!v.zeilen.length && <tr><td colSpan={4} style={{ color: 'var(--text3)' }}>Die Widmann-Liste ist leer.</td></tr>}
+            </tbody>
+          </table>
+          <div className="ui-panel-body"><button type="button" className="btn btn-primary" disabled={!Object.values(wahl).some(Boolean)} onClick={uebernehmen}>Übernehmen</button></div>
+        </>
+      )}
+    </Panel>
+  );
+}
+
 function SchwellenTab({ daten }) {
   const lager = daten.orte.filter((o) => o.aktiv && ORT_MIT_BESTAND.includes(o.art));
   const [ortId, setOrtId] = useState(lager[0]?.id ?? null);
@@ -290,6 +356,7 @@ function SchwellenTab({ daten }) {
       <div className="ui-chips" role="group" aria-label="Lagerort">
         {lager.map((o) => <button key={o.id} type="button" className="ui-chip" aria-pressed={o.id === ortId} onClick={() => setOrtId(o.id)}>{o.name}</button>)}
       </div>
+      {lager.find((o) => o.id === ortId)?.schluessel === 'widmann' && <WidmannUebernahme onUebernommen={laden} />}
       {s && !s.ort.gezaehlt_am && <div className="alert alert-info">{s.ort.name} ist noch nicht gezählt: Schwellen lassen sich setzen, gewarnt wird erst nach der Anfangsinventur.</div>}
       {s && (
         <Panel title="Vorgaben je Sparte und Gruppe">
