@@ -201,7 +201,7 @@ const SCHALTER = {
   nicht_gas_artikel: { standard: '0', art: 'janein' },
 };
 // Auf der Seite änderbar; die übrigen kommen mit dem PR, der sie benutzt (buchen_auto, buchen_ab seit PR 2)
-const SCHALTER_AENDERBAR = new Set(['aktiv', 'standard_lager_id', 'buchen_auto', 'buchen_ab', 'reservieren_auto']);
+const SCHALTER_AENDERBAR = new Set(['aktiv', 'standard_lager_id', 'buchen_auto', 'buchen_ab', 'reservieren_auto', 'warnen']);
 
 /** Zeitpunkt für „buchen_ab“ aus der Eingabe: leer, oder JJJJ-MM-TT HH:MM (auch mit T dazwischen). */
 function pruefeBuchenAb(wert) {

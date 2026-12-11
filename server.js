@@ -153,6 +153,7 @@ app.use('/api/wawi', requireArea('artikel.lesen'), require('./src/routes/api/waw
   store: require('./src/services/wawiLager'),
   abgleich: require('./src/services/wawiAbgleich'),
   reservierung: require('./src/services/wawiReservierung'),
+  warnung: require('./src/services/wawiWarnung'),
   darf: (req, recht) => require('./src/utils/permissions').hasArea(req.session.user.role, req.session.user.accessTags, recht),
 }));
 app.use('/api/content/cms',    requireArea('content'), contentCmsRouter);

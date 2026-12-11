@@ -1,11 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Panel, Tabs, Tag } from '../../ui';
 import { wawi, STATUS_EVENT, ORT_ART, datum, datumZeit, ORT_MIT_BESTAND } from './wawiApi';
 
 // #682 Warenwirtschaft, Einstellungen (Recht lager.einstellungen, nur Geschäftsführung).
 // Erreichbar auch, solange die Warenwirtschaft aus ist: hier wird sie eingeschaltet.
 
-const TABS = [{ id: 'schalter', label: 'Schalter' }, { id: 'orte', label: 'Lagerorte' }, { id: 'abgleich', label: 'Abgleich' }];
+const TABS = [{ id: 'schalter', label: 'Schalter' }, { id: 'orte', label: 'Lagerorte' }, { id: 'schwellen', label: 'Schwellen' }, { id: 'abgleich', label: 'Abgleich' }];
 const lab = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 14, color: 'var(--text2)' };
 
 // Was jeder Schalter tut; „kommt mit“ = noch ohne Wirkung, wird mit dem genannten Schritt änderbar
@@ -15,7 +16,7 @@ const SCHALTER_TEXT = {
   buchen_auto: ['Automatisch buchen', 'Lieferscheine, Barverkäufe und Touren der Fahrer-App buchen sich jede Minute selbst ins Journal.'],
   buchen_ab: ['Buchen ab', 'Belege ab diesem Zeitpunkt (Uhrzeit am Gerät) werden gebucht, ältere nie. Leer = nichts buchen. Am besten der Zeitpunkt der Anfangsinventur.'],
   reservieren_auto: ['Automatisch reservieren', 'Offene Shop-Bestellungen (am Standard-Lager) und Stopps geplanter Touren (am Lager der Ladebasis) reservieren sich alle 5 Minuten selbst. Aus: diese Reservierungen werden aufgehoben, von Hand bleibt.'],
-  warnen: ['Warnen bei Minderbestand', 'Mitteilung, wenn ein Artikel unter den Mindestbestand fällt.', 'kommt mit Schritt 5'],
+  warnen: ['Warnen bei Minderbestand', 'Mitteilung (Inbox und Push), wenn ein Artikel den Melde- oder Mindestbestand erreicht, einmal je Unterschreitung. Empfänger nach Sparte des Artikels. Was beim Einschalten schon unterschritten ist, wird nicht nachgemeldet.'],
   vorlauf_tage: ['Vorlauf Lieferrhythmus', 'Tage vor dem Liefertermin, ab denen reserviert wird.', 'wartet auf Entscheidung zum Lieferrhythmus'],
   nicht_gas_artikel: ['Artikel anderer Bereiche', 'Lexware-Artikel von Zeltverleih und Maschinenbau in den Stamm übernehmen.', 'kommt mit Schritt 9'],
 };
@@ -236,8 +237,103 @@ function AbgleichTab() {
   );
 }
 
+// Eine Zeile Mindest/Melde mit eigenem Speichern; leer = keine (Artikel: dann gilt die Gruppe)
+function SchwellenFelder({ mindest, melde, platzhalter, onSpeichern }) {
+  const start = { mindest: mindest ?? '', melde: melde ?? '' };
+  const [w, setW] = useState(start);
+  const [fehler, setFehler] = useState('');
+  useEffect(() => setW({ mindest: mindest ?? '', melde: melde ?? '' }), [mindest, melde]);
+  const geaendert = String(w.mindest) !== String(start.mindest) || String(w.melde) !== String(start.melde);
+  const speichern = async () => {
+    setFehler('');
+    try { await onSpeichern(w); } catch (e) { setFehler(e.message); }
+  };
+  return (
+    <>
+      <td><input className="form-input" style={{ width: 80 }} inputMode="decimal" aria-label="Mindest" placeholder={platzhalter?.mindest ?? ''} value={w.mindest} onChange={(e) => setW((x) => ({ ...x, mindest: e.target.value }))} /></td>
+      <td><input className="form-input" style={{ width: 80 }} inputMode="decimal" aria-label="Melde" placeholder={platzhalter?.melde ?? ''} value={w.melde} onChange={(e) => setW((x) => ({ ...x, melde: e.target.value }))} /></td>
+      <td>
+        <button type="button" className="btn btn-secondary btn-sm" disabled={!geaendert} onClick={speichern}>Speichern</button>
+        {fehler && <div style={{ color: 'var(--err-fg)', fontSize: 13 }}>{fehler}</div>}
+      </td>
+    </>
+  );
+}
+
+function SchwellenTab({ daten }) {
+  const lager = daten.orte.filter((o) => o.aktiv && ORT_MIT_BESTAND.includes(o.art));
+  const [ortId, setOrtId] = useState(lager[0]?.id ?? null);
+  const [s, setS] = useState(null);
+  const [fehler, setFehler] = useState('');
+  const [suche, setSuche] = useState('');
+  const laden = useCallback(() => {
+    if (!ortId) return;
+    wawi(`/schwellen?ort=${ortId}`).then(setS).catch((e) => setFehler(e.message));
+  }, [ortId]);
+  useEffect(() => { laden(); }, [laden]);
+  const speichern = (basis) => async (w) => { await wawi('/schwellen', 'PUT', { ...basis, lager_ort_id: ortId, ...w }); laden(); };
+
+  if (!lager.length) return <div style={{ color: 'var(--text3)' }}>Kein Lager angelegt.</div>;
+  // Gruppenbaum: Sparte, darunter ihre Gruppen
+  const sparten = s ? s.gruppen.filter((g) => g.parent_id == null) : [];
+  const kinder = (id) => s.gruppen.filter((g) => g.parent_id === id);
+  const q = suche.trim().toLowerCase();
+  const artikel = s ? s.artikel.filter((a) => !q || a.artikel_nr.toLowerCase().includes(q) || String(a.bezeichnung || '').toLowerCase().includes(q)) : [];
+  const herkunft = (a, f) => (a.wirksam?.herkunft?.[f] === 'gruppe' ? a.wirksam[f] : null);
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <p style={{ margin: 0, fontSize: 15, color: 'var(--text2)', maxWidth: 820 }}>
+        Mindest- und Meldebestand je Lagerort, gegen „verfügbar“ (Bestand minus reserviert). Am Meldebestand wird gewarnt, unter dem Mindestbestand noch einmal.
+        Die Vorgabe einer Sparte oder Gruppe gilt für alle Artikel darunter; ein Wert am Artikel geht vor. Leer heißt: keine Schwelle.
+      </p>
+      {fehler && <div className="alert alert-error" role="alert">✗ {fehler}</div>}
+      <div className="ui-chips" role="group" aria-label="Lagerort">
+        {lager.map((o) => <button key={o.id} type="button" className="ui-chip" aria-pressed={o.id === ortId} onClick={() => setOrtId(o.id)}>{o.name}</button>)}
+      </div>
+      {s && !s.ort.gezaehlt_am && <div className="alert alert-info">{s.ort.name} ist noch nicht gezählt: Schwellen lassen sich setzen, gewarnt wird erst nach der Anfangsinventur.</div>}
+      {s && (
+        <Panel title="Vorgaben je Sparte und Gruppe">
+          <table className="ui-table">
+            <thead><tr><th>Sparte / Gruppe</th><th>Mindest</th><th>Melde</th><th /></tr></thead>
+            <tbody>
+              {sparten.flatMap((sp) => [sp, ...kinder(sp.id)]).map((g) => (
+                <tr key={g.id}>
+                  <td style={{ paddingLeft: g.parent_id == null ? undefined : 28, fontWeight: g.parent_id == null ? 700 : 400 }}>{g.name}</td>
+                  <SchwellenFelder mindest={g.mindest} melde={g.melde} onSpeichern={speichern({ gruppe_id: g.id })} />
+                </tr>
+              ))}
+              {!s.gruppen.length && <tr><td colSpan={4} style={{ color: 'var(--text3)' }}>Keine Artikelgruppen angelegt.</td></tr>}
+            </tbody>
+          </table>
+        </Panel>
+      )}
+      {s && (
+        <Panel title="Einzelwerte am Artikel">
+          <div className="ui-panel-body"><input className="form-input" style={{ maxWidth: 300 }} placeholder="Artikel suchen" value={suche} onChange={(e) => setSuche(e.target.value)} /></div>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="ui-table">
+              <thead><tr><th>Artikel</th><th>Mindest</th><th>Melde</th><th /></tr></thead>
+              <tbody>
+                {artikel.slice(0, 200).map((a) => (
+                  <tr key={a.id}>
+                    <td><span style={{ fontWeight: 700 }}>{a.artikel_nr}</span><div className="ui-table-sub">{a.bezeichnung}</div></td>
+                    <SchwellenFelder mindest={a.mindest} melde={a.melde} platzhalter={{ mindest: herkunft(a, 'mindest'), melde: herkunft(a, 'melde') }} onSpeichern={speichern({ artikel_id: a.id })} />
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="ui-panel-body ui-table-sub">Grau im Feld: Vorgabe aus der Gruppe. {artikel.length > 200 ? `Erste 200 von ${artikel.length}, bitte suchen.` : ''}</div>
+        </Panel>
+      )}
+    </div>
+  );
+}
+
 export default function WawiEinstellungen() {
-  const [tab, setTab] = useState('schalter');
+  const [params, setParams] = useSearchParams();
+  const tab = TABS.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'schalter';
+  const setTab = (id) => setParams({ tab: id });
   const [daten, setDaten] = useState(null);
   const [fehler, setFehler] = useState('');
   const laden = useCallback(() => { wawi('/einstellungen').then(setDaten).catch((e) => setFehler(e.message)); }, []);
@@ -247,7 +343,7 @@ export default function WawiEinstellungen() {
     <div style={{ maxWidth: 1100, display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div>
         <h1 className="page-title">Einstellungen Warenwirtschaft</h1>
-        <p className="page-subtitle" style={{ fontSize: 15, color: 'var(--text2)' }}>Schalter und Lagerorte. Alles Neue ist zuerst aus und wird hier Schritt für Schritt eingeschaltet.</p>
+        <p className="page-subtitle" style={{ fontSize: 15, color: 'var(--text2)' }}>Schalter, Lagerorte und Schwellen. Alles Neue ist zuerst aus und wird hier Schritt für Schritt eingeschaltet.</p>
       </div>
       {fehler && <div className="alert alert-error" role="alert">✗ {fehler}</div>}
       {!daten && !fehler && <div style={{ color: 'var(--text3)' }}>Lade …</div>}
@@ -257,6 +353,7 @@ export default function WawiEinstellungen() {
           <div style={{ padding: 18 }}>
             {tab === 'schalter' && <SchalterTab daten={daten} onGeaendert={laden} />}
             {tab === 'orte' && <OrteTab daten={daten} onGeaendert={laden} />}
+            {tab === 'schwellen' && <SchwellenTab daten={daten} />}
             {tab === 'abgleich' && <AbgleichTab />}
           </div>
         </Panel>

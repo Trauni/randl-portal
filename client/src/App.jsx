@@ -28,6 +28,8 @@ import WawiBestaende from './components/pages/wawi/Bestaende';
 import WawiBuchungen from './components/pages/wawi/Buchungen';
 import WawiEinstellungen from './components/pages/wawi/WawiEinstellungen';
 import WawiReservierungen from './components/pages/wawi/Reservierungen';
+import WawiUebersicht from './components/pages/wawi/Uebersicht';
+import WawiPflege from './components/pages/wawi/Pflege';
 import { CmsEditorPage } from './components/pages/content/CmsEditor'
 import { InhalteWebsite, InhalteShop, AlterSeitenLink } from './components/pages/content/InhalteZentrale'
 import InhalteUebersicht from './components/pages/content/InhalteUebersicht'
@@ -109,7 +111,8 @@ function AppRoutes() {
         <Route path="gashandel/artikel/liste" element={<ArtikelListe />} />
         <Route path="gashandel/artikel/:nr" element={<ArtikelDetail />} />
         {/* #682 Warenwirtschaft: Seiten prüfen den Schalter selbst (API antwortet 409, solange sie aus ist) */}
-        <Route path="wawi" element={<Navigate to="/wawi/bestand" replace />} />
+        <Route path="wawi" element={hasArea('artikel.lesen') ? <WawiUebersicht /> : <Navigate to="/dashboard" replace />} />
+        <Route path="wawi/pflege" element={hasArea('artikel.lesen') ? <WawiPflege /> : <Navigate to="/dashboard" replace />} />
         <Route path="wawi/bestand" element={hasArea('artikel.lesen') ? <WawiBestaende /> : <Navigate to="/dashboard" replace />} />
         <Route path="wawi/buchungen" element={hasArea('artikel.lesen') ? <WawiBuchungen /> : <Navigate to="/dashboard" replace />} />
         <Route path="wawi/reservierungen" element={hasArea('artikel.lesen') ? <WawiReservierungen /> : <Navigate to="/dashboard" replace />} />

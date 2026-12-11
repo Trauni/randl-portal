@@ -18,6 +18,10 @@
  *   POST  /reservierungen            von Hand reservieren                    (lager.buchen)
  *   POST  /reservierungen/:id/aufheben  Reservierung von Hand aufheben       (lager.buchen)
  *   POST  /reservierungen/jetzt      Reservierungen aktualisieren (Shop höchstens alle 5 Minuten) (lager.buchen)
+ *   GET   /uebersicht                Kennzahlen, Zu erledigen, Fahrzeuge, letzte Buchungen (PR 5)
+ *   GET   /pflege?liste=leergewicht|lagerort   Pflegeliste
+ *   GET   /schwellen?ort=ID          Gruppenvorgaben und Einzelwerte eines Orts (lager.einstellungen)
+ *   PUT   /schwellen                 { artikel_id | gruppe_id, lager_ort_id, mindest, melde } (lager.einstellungen)
  *
  * Ist der Schalter „aktiv“ aus (oder WAWI_AUS=1), antworten alle Seiten außer Status und Einstellungen mit 409.
  */
@@ -41,9 +45,10 @@ const sicher = (fn) => async (req, res) => {
  * store: Schnittstelle wie services/wawiLager.js
  * abgleich: Schnittstelle wie services/wawiAbgleich.js (status, offene, einLauf)
  * reservierung: Schnittstelle wie services/wawiReservierung.js (liste, reserviertAmOrt, legeAn, hebeAuf, einLauf, status)
+ * warnung: Schnittstelle wie services/wawiWarnung.js (pruefeBald, fuerOrt, warnungenJeOrt, uebersicht, pflege, schwellen, setzeSchwelle)
  * darf(req, recht): Recht der angemeldeten Person
  */
-function erstelleWawiRouter({ store, abgleich, reservierung, darf }) {
+function erstelleWawiRouter({ store, abgleich, reservierung, warnung, darf }) {
   const router = express.Router();
 
   const recht = (r) => (req, res, next) => (darf(req, r) ? next() : res.status(403).json({ error: 'Keine Berechtigung' }));
@@ -59,12 +64,12 @@ function erstelleWawiRouter({ store, abgleich, reservierung, darf }) {
 
   router.get('/status', sicher(async (req, res) => {
     const s = await store.schalter();
-    res.json({ aktiv: s.aktiv, aus: s.aus, rechte: { buchen: darf(req, 'lager.buchen'), inventur: darf(req, 'lager.inventur'), einstellungen: darf(req, 'lager.einstellungen') } });
+    res.json({ aktiv: s.aktiv, aus: s.aus, rechte: { buchen: darf(req, 'lager.buchen'), inventur: darf(req, 'lager.inventur'), einstellungen: darf(req, 'lager.einstellungen'), artikelBearbeiten: darf(req, 'artikel.bearbeiten') } });
   }));
 
   router.get('/orte', aktiv, sicher(async (req, res) => {
-    const [orte, uebersicht] = await Promise.all([store.orte(), store.ortUebersicht()]);
-    res.json({ orte: orte.map((o) => ({ ...o, aktiv: !!o.aktiv, ...(uebersicht[o.id] || { artikel: 0, negativ: 0 }) })) });
+    const [orte, uebersicht, warnungen] = await Promise.all([store.orte(), store.ortUebersicht(), warnung.warnungenJeOrt()]);
+    res.json({ orte: orte.map((o) => ({ ...o, aktiv: !!o.aktiv, ...(uebersicht[o.id] || { artikel: 0, negativ: 0 }), warnungen: warnungen[o.id] || 0 })) });
   }));
 
   router.get('/artikel', aktiv, sicher(async (req, res) => res.json({ artikel: await store.artikelMitBestand() })));
@@ -74,13 +79,14 @@ function erstelleWawiRouter({ store, abgleich, reservierung, darf }) {
     if (!Number.isInteger(id)) throw new WawiFehler('Lagerort fehlt');
     const ort = await store.ortNachId(id);
     if (!ort) return res.status(404).json({ error: 'Lagerort nicht gefunden' });
-    const [zeilen, reserviert] = await Promise.all([store.bestand(id), reservierung.reserviertAmOrt(id)]);
+    const [zeilen, reserviert, schwellen] = await Promise.all([store.bestand(id), reservierung.reserviertAmOrt(id), warnung.fuerOrt(id)]);
     res.json({
       ort: { ...ort, aktiv: !!ort.aktiv },
       zeilen: zeilen.map((z) => {
         const r = reserviert.get(Number(z.artikel_id)) || 0;
         const basis = z.typ === 'F' ? z.voll : z.typ === 'P' ? z.leer : z.stueck;
-        return { ...z, reserviert: r, verfuegbar: Math.round((basis - r) * 100) / 100 };
+        const s = schwellen.get(Number(z.artikel_id));
+        return { ...z, reserviert: r, verfuegbar: Math.round((basis - r) * 100) / 100, mindest: s?.mindest ?? null, melde: s?.melde ?? null, stufe: s?.stufe ?? null };
       }),
     });
   }));
@@ -94,7 +100,9 @@ function erstelleWawiRouter({ store, abgleich, reservierung, darf }) {
 
   router.post('/buchungen', aktiv, sicher(async (req, res) => {
     if (!darf(req, rechtFuerArt(req.body?.art))) return res.status(403).json({ error: 'Keine Berechtigung' });
-    res.status(201).json(await store.buche(req.body || {}, benutzer(req)));
+    const r = await store.buche(req.body || {}, benutzer(req));
+    warnung.pruefeBald();
+    res.status(201).json(r);
   }));
 
   const filter = (q) => ({ von: q.von, bis: q.bis, artikel: q.artikel, ortId: q.ort, quelle: q.quelle, art: q.art, limit: q.limit, offset: q.offset });
@@ -139,11 +147,32 @@ function erstelleWawiRouter({ store, abgleich, reservierung, darf }) {
   }));
 
   router.post('/reservierungen', aktiv, recht('lager.buchen'), sicher(async (req, res) => {
-    res.status(201).json(await reservierung.legeAn(req.body || {}, benutzer(req)));
+    const r = await reservierung.legeAn(req.body || {}, benutzer(req));
+    warnung.pruefeBald();
+    res.status(201).json(r);
   }));
 
   router.post('/reservierungen/:id/aufheben', aktiv, recht('lager.buchen'), sicher(async (req, res) => {
-    res.json(await reservierung.hebeAuf(req.params.id, benutzer(req)));
+    const r = await reservierung.hebeAuf(req.params.id, benutzer(req));
+    warnung.pruefeBald();
+    res.json(r);
+  }));
+
+  router.get('/uebersicht', aktiv, sicher(async (req, res) => {
+    res.json(await warnung.uebersicht({ reservierung, darfEinstellungen: darf(req, 'lager.einstellungen') }));
+  }));
+
+  router.get('/pflege', aktiv, sicher(async (req, res) => {
+    res.json({ liste: String(req.query.liste || ''), artikel: await warnung.pflege(String(req.query.liste || '')) });
+  }));
+
+  router.get('/schwellen', aktiv, recht('lager.einstellungen'), sicher(async (req, res) => {
+    if (!/^\d+$/.test(String(req.query.ort || ''))) throw new WawiFehler('Lagerort fehlt');
+    res.json(await warnung.schwellen(Number(req.query.ort)));
+  }));
+
+  router.put('/schwellen', aktiv, recht('lager.einstellungen'), sicher(async (req, res) => {
+    res.json(await warnung.setzeSchwelle(req.body || {}, benutzer(req)));
   }));
 
   router.put('/einstellungen/:schluessel', recht('lager.einstellungen'), sicher(async (req, res) => {
