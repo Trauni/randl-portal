@@ -12,6 +12,8 @@
  *   GET   /einstellungen             Schalter und Lagerorte                  (lager.einstellungen)
  *   PUT   /einstellungen/:schluessel { wert }                                (lager.einstellungen)
  *   POST  /orte, PATCH /orte/:id     Lagerorte anlegen und ändern            (lager.einstellungen)
+ *   GET   /abgleich                  Stand des Abgleichlaufs, nicht gebuchte Belege (lager.einstellungen)
+ *   POST  /abgleich/jetzt            einen Lauf sofort starten               (lager.einstellungen)
  *
  * Ist der Schalter „aktiv“ aus (oder WAWI_AUS=1), antworten alle Seiten außer Status und Einstellungen mit 409.
  */
@@ -33,9 +35,10 @@ const sicher = (fn) => async (req, res) => {
 
 /**
  * store: Schnittstelle wie services/wawiLager.js
+ * abgleich: Schnittstelle wie services/wawiAbgleich.js (status, offeneBelege, einLauf)
  * darf(req, recht): Recht der angemeldeten Person
  */
-function erstelleWawiRouter({ store, darf }) {
+function erstelleWawiRouter({ store, abgleich, darf }) {
   const router = express.Router();
 
   const recht = (r) => (req, res, next) => (darf(req, r) ? next() : res.status(403).json({ error: 'Keine Berechtigung' }));
@@ -93,13 +96,22 @@ function erstelleWawiRouter({ store, darf }) {
   }));
 
   router.get('/einstellungen', recht('lager.einstellungen'), sicher(async (req, res) => {
-    const [s, gespeichert, orte] = await Promise.all([store.schalter(), store.schalterGespeichert(), store.orte()]);
+    const [s, gespeichert, orte, geraete] = await Promise.all([store.schalter(), store.schalterGespeichert(), store.orte(), store.geraete()]);
     const info = Object.fromEntries(gespeichert.map((g) => [g.schluessel, g]));
     res.json({
       aus: s.aus,
       schalter: Object.keys(SCHALTER).map((k) => ({ schluessel: k, wert: s.werte[k], aenderbar: SCHALTER_AENDERBAR.has(k), geaendert_von: info[k]?.geaendert_von || null, geaendert_am: info[k]?.geaendert_am || null })),
       orte: orte.map((o) => ({ ...o, aktiv: !!o.aktiv })),
+      geraete,
     });
+  }));
+
+  router.get('/abgleich', recht('lager.einstellungen'), sicher(async (req, res) => {
+    res.json({ ...abgleich.status(), ...(await abgleich.offeneBelege()) });
+  }));
+
+  router.post('/abgleich/jetzt', recht('lager.einstellungen'), sicher(async (req, res) => {
+    res.json(await abgleich.einLauf());
   }));
 
   router.put('/einstellungen/:schluessel', recht('lager.einstellungen'), sicher(async (req, res) => {

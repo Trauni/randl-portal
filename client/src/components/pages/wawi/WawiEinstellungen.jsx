@@ -5,20 +5,34 @@ import { wawi, STATUS_EVENT, ORT_ART, datum, datumZeit, ORT_MIT_BESTAND } from '
 // #682 Warenwirtschaft, Einstellungen (Recht lager.einstellungen, nur Geschäftsführung).
 // Erreichbar auch, solange die Warenwirtschaft aus ist: hier wird sie eingeschaltet.
 
-const TABS = [{ id: 'schalter', label: 'Schalter' }, { id: 'orte', label: 'Lagerorte' }];
+const TABS = [{ id: 'schalter', label: 'Schalter' }, { id: 'orte', label: 'Lagerorte' }, { id: 'abgleich', label: 'Abgleich' }];
 const lab = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 14, color: 'var(--text2)' };
 
 // Was jeder Schalter tut; „kommt mit“ = noch ohne Wirkung, wird mit dem genannten Schritt änderbar
 const SCHALTER_TEXT = {
   aktiv: ['Warenwirtschaft sichtbar', 'Menü „Warenwirtschaft“ statt „Artikel“, Bestände und Buchungen.'],
   standard_lager_id: ['Standard-Lager', 'Lager für Reservierungen und den Lagerverkauf am Tablet.'],
-  buchen_auto: ['Automatisch buchen', 'Lieferscheine und Touren der Fahrer-App buchen sich selbst.', 'kommt mit Schritt 2'],
-  buchen_ab: ['Buchen ab', 'Ab diesem Zeitpunkt werden Belege gebucht, ältere nie.', 'kommt mit Schritt 2'],
+  buchen_auto: ['Automatisch buchen', 'Lieferscheine und Barverkäufe der Fahrer-App buchen sich jede Minute selbst ins Journal (Touren folgen mit Schritt 3).'],
+  buchen_ab: ['Buchen ab', 'Belege ab diesem Zeitpunkt (Uhrzeit am Gerät) werden gebucht, ältere nie. Leer = nichts buchen. Am besten der Zeitpunkt der Anfangsinventur.'],
   reservieren_auto: ['Automatisch reservieren', 'Reservierungen aus Bestellungen und Touren.', 'kommt mit Schritt 4'],
   warnen: ['Warnen bei Minderbestand', 'Mitteilung, wenn ein Artikel unter den Mindestbestand fällt.', 'kommt mit Schritt 5'],
   vorlauf_tage: ['Vorlauf Lieferrhythmus', 'Tage vor dem Liefertermin, ab denen reserviert wird.', 'kommt mit Schritt 4'],
   nicht_gas_artikel: ['Artikel anderer Bereiche', 'Lexware-Artikel von Zeltverleih und Maschinenbau in den Stamm übernehmen.', 'kommt mit Schritt 9'],
 };
+
+// Zeitpunkt mit eigenem Speichern-Knopf (sonst würde jeder Tastendruck speichern)
+function ZeitFeld({ wert, onSpeichern }) {
+  const start = wert ? wert.slice(0, 16).replace(' ', 'T') : '';
+  const [eingabe, setEingabe] = useState(start);
+  useEffect(() => setEingabe(start), [start]);
+  return (
+    <span style={{ display: 'inline-flex', gap: 8, flexWrap: 'wrap' }}>
+      <input type="datetime-local" className="form-input" style={{ width: 'auto' }} aria-label="Buchen ab" value={eingabe} onChange={(e) => setEingabe(e.target.value)} />
+      <button type="button" className="btn btn-secondary btn-sm" disabled={eingabe === start} onClick={() => onSpeichern(eingabe)}>Speichern</button>
+      {start && <button type="button" className="btn btn-secondary btn-sm" onClick={() => onSpeichern('')}>Leeren</button>}
+    </span>
+  );
+}
 
 function SchalterTab({ daten, onGeaendert }) {
   const [fehler, setFehler] = useState('');
@@ -39,7 +53,9 @@ function SchalterTab({ daten, onGeaendert }) {
         const [titel, text, spaeter] = SCHALTER_TEXT[s.schluessel] || [s.schluessel, ''];
         let feld;
         if (!s.aenderbar) feld = <span className="ui-table-sub">{s.wert === '' ? '–' : s.wert === '0' ? 'aus' : s.wert}</span>;
-        else if (s.schluessel === 'standard_lager_id') {
+        else if (s.schluessel === 'buchen_ab') {
+          feld = <ZeitFeld wert={s.wert} onSpeichern={(w) => setze(s.schluessel, w)} />;
+        } else if (s.schluessel === 'standard_lager_id') {
           feld = (
             <select className="form-select" aria-label={titel} value={s.wert} onChange={(e) => setze(s.schluessel, e.target.value)}>
               <option value="">– keins –</option>
@@ -78,8 +94,8 @@ function OrteTab({ daten, onGeaendert }) {
   };
   const anlegen = () => ausfuehren(async () => { await wawi('/orte', 'POST', neu); setNeu(leererOrt); });
   const speichern = () => ausfuehren(async () => {
-    const { id, name, fahrzeug, art } = bearbeite;
-    await wawi(`/orte/${id}`, 'PATCH', { name, fahrzeug, ...(art ? { art } : {}) });
+    const { id, name, fahrzeug, art, geraet_id } = bearbeite;
+    await wawi(`/orte/${id}`, 'PATCH', { name, fahrzeug, geraet_id, ...(art ? { art } : {}) });
     setBearbeite(null);
   });
   const umschalten = (o) => ausfuehren(() => wawi(`/orte/${o.id}`, 'PATCH', { aktiv: !o.aktiv }));
@@ -93,7 +109,7 @@ function OrteTab({ daten, onGeaendert }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <p style={{ margin: 0, fontSize: 15, color: 'var(--text2)', maxWidth: 820 }}>
         Lager, Außenlager und Fahrzeuge haben einen eigenen Bestand und brauchen eine Anfangsinventur. Lieferanten (Ladebasen bei Tyczka und Drachengas) haben keinen Bestand: Wer dort lädt, lagert vom Lieferanten um.
-        Einem Fahrzeug den Text geben, der in der Tour als Fahrzeug steht (zum Beispiel „RO-DR 101“), damit Touren später darauf buchen. Nicht mehr genutzte Orte deaktivieren, nicht löschen.
+        Einem Fahrzeug den Text geben, der in der Tour als Fahrzeug steht (zum Beispiel „RO-DR 101“, Leerzeichen und Bindestriche zählen nicht): Lieferscheine dieser Tour buchen auf das Fahrzeug. Dem Lager, an dem das Lager-Tablet steht, das Tablet zuordnen: Barverkäufe buchen dort, ohne Zuordnung auf das Standard-Lager. Nicht mehr genutzte Orte deaktivieren, nicht löschen.
       </p>
       {fehler && <div className="alert alert-error" role="alert">✗ {fehler}</div>}
 
@@ -109,13 +125,19 @@ function OrteTab({ daten, onGeaendert }) {
       <Panel>
         <div style={{ overflowX: 'auto' }}>
           <table className="ui-table">
-            <thead><tr><th>Name</th><th>Art</th><th>Fahrzeug</th><th>Gezählt</th><th>Status</th><th /></tr></thead>
+            <thead><tr><th>Name</th><th>Art</th><th>Fahrzeug</th><th>Lager-Tablet</th><th>Gezählt</th><th>Status</th><th /></tr></thead>
             <tbody>
               {daten.orte.map((o) => (bearbeite?.id === o.id ? (
                 <tr key={o.id}>
                   <td><input className="form-input" aria-label="Name" value={bearbeite.name} onChange={(e) => setBearbeite((x) => ({ ...x, name: e.target.value }))} /></td>
                   <td>{o.art === 'zaehler' ? ORT_ART.zaehler : artWahl(bearbeite.art, (art) => setBearbeite((x) => ({ ...x, art })))}</td>
                   <td><input className="form-input" aria-label="Fahrzeug" value={bearbeite.fahrzeug} onChange={(e) => setBearbeite((x) => ({ ...x, fahrzeug: e.target.value }))} /></td>
+                  <td>
+                    <select className="form-select" aria-label="Lager-Tablet" value={bearbeite.geraet_id ?? ''} onChange={(e) => setBearbeite((x) => ({ ...x, geraet_id: e.target.value || null }))}>
+                      <option value="">– keins –</option>
+                      {daten.geraete.filter((g) => g.rolle === 'lager' || String(g.id) === String(bearbeite.geraet_id)).map((g) => <option key={g.id} value={g.id}>{g.kennung}{g.bezeichnung ? ` · ${g.bezeichnung}` : ''}{g.gesperrt ? ' (gesperrt)' : ''}</option>)}
+                    </select>
+                  </td>
                   <td colSpan={2} />
                   <td style={{ whiteSpace: 'nowrap' }}>
                     <button className="btn btn-primary btn-sm" onClick={speichern}>Speichern</button>{' '}
@@ -127,14 +149,64 @@ function OrteTab({ daten, onGeaendert }) {
                   <td style={{ fontWeight: 600 }}>{o.name}{o.ladebasis_id && <div className="ui-table-sub">aus Ladebasis</div>}</td>
                   <td>{ORT_ART[o.art] || o.art}</td>
                   <td>{o.fahrzeug || (o.art === 'fahrzeug' ? <Tag tone="warn">fehlt</Tag> : <span className="ui-table-sub">–</span>)}</td>
+                  <td className="ui-table-sub">{o.geraet_id ? (daten.geraete.find((g) => g.id === o.geraet_id)?.kennung || `Gerät ${o.geraet_id}`) : '–'}</td>
                   <td>{!ORT_MIT_BESTAND.includes(o.art) ? <span className="ui-table-sub">ohne Bestand</span> : o.gezaehlt_am ? datum(o.gezaehlt_am) : <Tag tone="warn">nicht gezählt</Tag>}</td>
                   <td>{o.aktiv ? <Tag tone="ok">aktiv</Tag> : <Tag>deaktiviert</Tag>}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    <button className="btn btn-secondary btn-sm" onClick={() => setBearbeite({ id: o.id, name: o.name, fahrzeug: o.fahrzeug || '', art: o.art === 'zaehler' ? null : o.art })}>Ändern</button>{' '}
+                    <button className="btn btn-secondary btn-sm" onClick={() => setBearbeite({ id: o.id, name: o.name, fahrzeug: o.fahrzeug || '', geraet_id: o.geraet_id ?? null, art: o.art === 'zaehler' ? null : o.art })}>Ändern</button>{' '}
                     <button className="btn btn-secondary btn-sm" onClick={() => umschalten(o)}>{o.aktiv ? 'Deaktivieren' : 'Aktivieren'}</button>
                   </td>
                 </tr>
               )))}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
+const STAND = { teilweise: ['warn', 'teilweise'], uebersprungen: ['warn', 'übersprungen'], fehler: ['err', 'Fehler'] };
+
+function AbgleichTab() {
+  const [daten, setDaten] = useState(null);
+  const [fehler, setFehler] = useState('');
+  const [busy, setBusy] = useState(false);
+  const laden = useCallback(() => { wawi('/abgleich').then(setDaten).catch((e) => setFehler(e.message)); }, []);
+  useEffect(() => { laden(); }, [laden]);
+  const jetzt = async () => {
+    setBusy(true); setFehler('');
+    try { await wawi('/abgleich/jetzt', 'POST'); laden(); } catch (e) { setFehler(e.message); } finally { setBusy(false); }
+  };
+  if (!daten) return <div style={{ color: 'var(--text3)' }}>{fehler || 'Lade …'}</div>;
+  const l = daten.letzterLauf;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <p style={{ margin: 0, fontSize: 15, color: 'var(--text2)', maxWidth: 820 }}>
+        Der Abgleich bucht jede Minute die Lieferscheine und Barverkäufe der Fahrer-App ins Journal, höchstens 50 auf einmal. Gebucht wird immer nur der Unterschied zwischen Beleg und Journal:
+        Korrekturen aus dem Büro und Stornos gleichen sich so von selbst aus. Fehlt eine Zuordnung (Fahrzeug, Lager-Tablet, Anfangsinventur), bleibt der Beleg liegen und wird alle 10 Minuten erneut versucht.
+      </p>
+      {fehler && <div className="alert alert-error" role="alert">✗ {fehler}</div>}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
+        <span>Letzter Lauf: {!l ? 'noch keiner seit dem Neustart' : l.aus ? `${datumZeit(l.am)}, ausgeschaltet` : l.fehlgeschlagen ? <span style={{ color: 'var(--err-fg)' }}>{datumZeit(l.am)}, fehlgeschlagen: {l.fehlgeschlagen}</span>
+          : `${datumZeit(l.am)}: ${l.geprueft} geprüft, ${l.gebucht} gebucht (${l.zeilen} Zeilen), ${l.uebersprungen} übersprungen, ${l.fehler} Fehler`}</span>
+        <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={jetzt}>{busy ? 'Läuft …' : 'Jetzt abgleichen'}</button>
+      </div>
+      <div className="ui-table-sub">Belege bisher: {daten.zahlen.gebucht} gebucht, {daten.zahlen.teilweise} teilweise, {daten.zahlen.uebersprungen} übersprungen, {daten.zahlen.fehler} mit Fehler.</div>
+      <Panel title="Nicht oder nur teilweise gebucht">
+        <div style={{ overflowX: 'auto' }}>
+          <table className="ui-table">
+            <thead><tr><th>Beleg</th><th>Stand</th><th>Grund</th><th>Geprüft</th></tr></thead>
+            <tbody>
+              {daten.belege.map((b) => (
+                <tr key={b.ls_nummer}>
+                  <td style={{ fontWeight: 600 }}>{b.ls_nummer}</td>
+                  <td><Tag tone={STAND[b.stand]?.[0]}>{STAND[b.stand]?.[1] || b.stand}</Tag></td>
+                  <td>{b.grund}</td>
+                  <td className="ui-table-sub">{datumZeit(b.geprueft_am)}</td>
+                </tr>
+              ))}
+              {!daten.belege.length && <tr><td colSpan={4} style={{ textAlign: 'center', color: 'var(--text3)', padding: 20 }}>Alles gebucht.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -164,6 +236,7 @@ export default function WawiEinstellungen() {
           <div style={{ padding: 18 }}>
             {tab === 'schalter' && <SchalterTab daten={daten} onGeaendert={laden} />}
             {tab === 'orte' && <OrteTab daten={daten} onGeaendert={laden} />}
+            {tab === 'abgleich' && <AbgleichTab />}
           </div>
         </Panel>
       )}

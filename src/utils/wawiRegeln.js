@@ -200,8 +200,21 @@ const SCHALTER = {
   vorlauf_tage: { standard: '7', art: 'zahl' },
   nicht_gas_artikel: { standard: '0', art: 'janein' },
 };
-// In PR 1 auf der Seite änderbar; die übrigen kommen mit dem PR, der sie benutzt
-const SCHALTER_AENDERBAR = new Set(['aktiv', 'standard_lager_id']);
+// Auf der Seite änderbar; die übrigen kommen mit dem PR, der sie benutzt (buchen_auto, buchen_ab seit PR 2)
+const SCHALTER_AENDERBAR = new Set(['aktiv', 'standard_lager_id', 'buchen_auto', 'buchen_ab']);
+
+/** Zeitpunkt für „buchen_ab“ aus der Eingabe: leer, oder JJJJ-MM-TT HH:MM (auch mit T dazwischen). */
+function pruefeBuchenAb(wert) {
+  const t = String(wert ?? '').trim();
+  if (!t) return '';
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::\d{2})?$/.exec(t);
+  if (!m) return null;
+  const [, j, mo, d, h, mi] = m.map(Number);
+  const dt = new Date(j, mo - 1, d, h, mi);
+  if (dt.getMonth() !== mo - 1 || dt.getDate() !== d || h > 23 || mi > 59) return null;
+  return `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}:00`;
+}
+
 
 function pruefeSchalter(schluessel, wert) {
   const def = SCHALTER[schluessel];
@@ -210,6 +223,11 @@ function pruefeSchalter(schluessel, wert) {
   if (def.art === 'janein') {
     if (t !== '0' && t !== '1') throw new WawiFehler(`${schluessel}: 0 oder 1 erwartet`);
     return t;
+  }
+  if (def.art === 'zeit') {
+    const z = pruefeBuchenAb(t);
+    if (z === null) throw new WawiFehler(`${schluessel}: Zeitpunkt als JJJJ-MM-TT HH:MM`);
+    return z;
   }
   if (def.art === 'id') {
     if (t === '') return '';
@@ -289,6 +307,6 @@ function journalAlsCsv(zeilen) {
 module.exports = {
   fuehrtBestand, leergutArtikelNr, zustaendeVon, hatBestand, brauchtZaehlung,
   zeilenAusBuchung, inventurZeilen, sollKarte, bestandDanach, menge,
-  SCHALTER, SCHALTER_AENDERBAR, pruefeSchalter, wirksameSchalter, pruefeOrt, ortSchluessel,
+  SCHALTER, SCHALTER_AENDERBAR, pruefeSchalter, pruefeBuchenAb, wirksameSchalter, pruefeOrt, ortSchluessel,
   journalAlsCsv, ARTEN_HAND, ORT_ARTEN, WawiFehler, TYPEN_MIT_BESTAND,
 };

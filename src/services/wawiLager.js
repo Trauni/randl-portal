@@ -48,8 +48,16 @@ async function ortNachId(id) {
   return rows[0] || null;
 }
 
+/** Ein Lager-Tablet gehört höchstens zu einem Lagerort. */
+async function pruefeGeraetFrei(geraetId, ausserOrtId = null) {
+  if (geraetId == null) return;
+  const [rows] = await getPool().query('SELECT name FROM lager_ort WHERE geraet_id = ? AND id <> ?', [geraetId, ausserOrtId ?? 0]);
+  if (rows.length) throw new R.WawiFehler(`Das Gerät ist schon ${rows[0].name} zugeordnet`);
+}
+
 async function legeOrtAn(eingabe) {
   const w = R.pruefeOrt(eingabe, { neu: true });
+  await pruefeGeraetFrei(w.geraet_id ?? null);
   const basis = R.ortSchluessel(w.name);
   const [vorhanden] = await getPool().query('SELECT schluessel FROM lager_ort WHERE schluessel LIKE ?', [`${basis}%`]);
   const belegt = new Set(vorhanden.map((r) => r.schluessel));
@@ -68,6 +76,7 @@ async function aendereOrt(id, eingabe) {
   const w = R.pruefeOrt(eingabe, { neu: false });
   // Zähler bleiben, wie sie sind (Name und Aktiv änderbar, die Art nicht)
   if (alt.art === 'zaehler' && 'art' in w) delete w.art;
+  if ('geraet_id' in w) await pruefeGeraetFrei(w.geraet_id, alt.id);
   if ('art' in w && w.art !== alt.art) {
     const [[{ n }]] = await getPool().query('SELECT COUNT(*) AS n FROM lager_bewegung WHERE lager_ort_id = ?', [alt.id]);
     if (Number(n)) throw new R.WawiFehler('Die Art lässt sich nicht mehr ändern, es gibt schon Buchungen an diesem Ort');
@@ -83,6 +92,12 @@ const ARTIKEL_SPALTEN = 'id, artikel_nr, bezeichnung, typ, gasart, pfand_artikel
 async function artikelKarte(conn = getPool()) {
   const [rows] = await conn.query(`SELECT ${ARTIKEL_SPALTEN} FROM gas_artikel`);
   return Object.fromEntries(rows.map((a) => [a.artikel_nr, a]));
+}
+
+/** Geräte der Fahrer-App, nur lesen: für die Zuordnung Lager-Tablet → Lagerort (BV-Belege, #682 PR 2). */
+async function geraete() {
+  const [rows] = await getPool().query('SELECT id, kennung, rolle, bezeichnung, gesperrt_am FROM fahrer_geraet ORDER BY rolle, kennung');
+  return rows.map((g) => ({ id: g.id, kennung: g.kennung, rolle: g.rolle, bezeichnung: g.bezeichnung, gesperrt: !!g.gesperrt_am }));
 }
 
 /** Artikel, die Bestand führen, für die Auswahl beim Buchen. */
@@ -249,5 +264,5 @@ async function journal(filter = {}, { maxLimit = 500 } = {}) {
 
 module.exports = {
   schalter, schalterGespeichert, setzeSchalter, orte, ortNachId, legeOrtAn, aendereOrt,
-  artikelMitBestand, bestand, ortUebersicht, buche, journal, wirksamAm, ausGeschaltet,
+  artikelMitBestand, artikelKarte, bestand, ortUebersicht, buche, journal, wirksamAm, ausGeschaltet, geraete,
 };

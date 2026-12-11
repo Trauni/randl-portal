@@ -151,6 +151,7 @@ app.use('/api/finance/ek-preise', requireArea('artikel.einkauf'), financeEkPreis
 // #682 Warenwirtschaft: Bestand, Buchungen, Lagerorte. Alles hinter dem Schalter „aktiv“ (wawi_einstellung), Not-Aus WAWI_AUS=1.
 app.use('/api/wawi', requireArea('artikel.lesen'), require('./src/routes/api/wawi').erstelleWawiRouter({
   store: require('./src/services/wawiLager'),
+  abgleich: require('./src/services/wawiAbgleich'),
   darf: (req, recht) => require('./src/utils/permissions').hasArea(req.session.user.role, req.session.user.accessTags, recht),
 }));
 app.use('/api/content/cms',    requireArea('content'), contentCmsRouter);
@@ -338,6 +339,7 @@ require('./src/services/urlaub').starteZeitplan();
 require('./src/services/metallBenachrichtigung').starteZeitplan();
 require('./src/services/bestellMitteilungen').starteZeitplan();
 fahrerSammelmail.starteZeitplan(sammelmail); // #516: verschickt nur, wenn unter Einstellungen → Lagerverkauf eingeschaltet
+require('./src/services/wawiAbgleich').starteZeitplan(); // #682: bucht Fahrer-Belege ins Lagerjournal, nur mit Schalter buchen_auto
 
 // ── F29 Schritt 3: Interner Listener fuer Service-zu-Service-Aufrufe ─────────
 // Komplett separate Express-Instanz, NUR die eine Route. Gebunden an die
