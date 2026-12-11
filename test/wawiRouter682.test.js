@@ -6,7 +6,7 @@ const R = require('../src/utils/wawiRegeln');
 const { hasArea } = require('../src/utils/permissions');
 const { erstelleWawiRouter } = require('../src/routes/api/wawi');
 
-let gespeichert; let orte; let journal; let aus;
+let gespeichert; let orte; let journal; let aus; let abgleichLaeufe = 0;
 const artikel = {
   7801100: { id: 1, artikel_nr: '7801100', bezeichnung: 'Propan 11 kg', typ: 'F', pfand_artikel_nr: '7801200', bestand_fuehren: null },
   7801200: { id: 2, artikel_nr: '7801200', bezeichnung: 'Pfand 11 kg', typ: 'P', bestand_fuehren: null },
@@ -37,6 +37,7 @@ const store = {
   },
   async journal() { return { zeilen: journal.map((z, i) => ({ id: i + 1, art: 'x', artikel_nr: z.artikelNr, zustand: z.zustand, menge: z.menge, von_name: z.von })), mehr: false }; },
   async legeOrtAn(e) { const w = R.pruefeOrt(e); const id = 100 + Object.keys(orte).length; orte[id] = { id, aktiv: 1, ...w }; return orte[id]; },
+  async geraete() { return [{ id: 9, kennung: 'L1', rolle: 'lager', bezeichnung: 'Lager-Tablet', gesperrt: false }]; },
   async aendereOrt(id, e) { if (!orte[id]) return null; Object.assign(orte[id], R.pruefeOrt(e, { neu: false })); return orte[id]; },
 };
 
@@ -61,7 +62,12 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use((req, res, next) => { req.session = { user: PERSONEN[req.get('x-test-rolle')] }; next(); });
-  app.use('/api/wawi', erstelleWawiRouter({ store, darf: (req, r) => hasArea(req.session.user.role, req.session.user.accessTags, r) }));
+  const abgleich = {
+    status: () => ({ laeuft: false, letzterLauf: null }),
+    offeneBelege: async () => ({ belege: [{ ls_nummer: 'LS-T1-1', stand: 'uebersprungen', grund: 'Tour ohne Fahrzeug' }], zahlen: { gebucht: 3, uebersprungen: 1 } }),
+    einLauf: async () => { abgleichLaeufe++; return { geprueft: 0 }; },
+  };
+  app.use('/api/wawi', erstelleWawiRouter({ store, abgleich, darf: (req, r) => hasArea(req.session.user.role, req.session.user.accessTags, r) }));
   await new Promise((r) => { server = app.listen(0, '127.0.0.1', r); });
   basis = `http://127.0.0.1:${server.address().port}/api/wawi`;
 });
@@ -112,7 +118,7 @@ test('Einstellungen nur mit lager.einstellungen', async () => {
   assert.equal((await rufe('gashandel', 'GET', '/einstellungen')).status, 403);
   assert.equal((await rufe('gashandel', 'PUT', '/einstellungen/aktiv', { wert: '0' })).status, 403);
   assert.equal((await rufe('gashandel', 'POST', '/orte', { name: 'X', art: 'lager' })).status, 403);
-  assert.equal((await rufe('gf', 'PUT', '/einstellungen/buchen_auto', { wert: '1' })).status, 400);
+  assert.equal((await rufe('gf', 'PUT', '/einstellungen/warnen', { wert: '1' })).status, 400);
   const neu = await rufe('gf', 'POST', '/orte', { name: 'Fahrzeug 1', art: 'fahrzeug', fahrzeug: 'RO-XX 1' });
   assert.equal(neu.status, 201);
   assert.equal(neu.daten.aktiv, true);
@@ -150,4 +156,18 @@ test('Journal als CSV', async () => {
   assert.equal(r.status, 200);
   assert.match(r.daten, /^﻿?Wann;Wirksam;Art/);
   assert.match(r.daten, /7801100;;voll;3;/);
+});
+
+test('Abgleich: Stand und Lauf nur mit lager.einstellungen, Einstellungen liefern die Geräte', async () => {
+  assert.equal((await rufe('gashandel', 'GET', '/abgleich')).status, 403);
+  assert.equal((await rufe('gashandel', 'POST', '/abgleich/jetzt')).status, 403);
+  const a = await rufe('gf', 'GET', '/abgleich');
+  assert.equal(a.status, 200);
+  assert.equal(a.daten.belege[0].grund, 'Tour ohne Fahrzeug');
+  const vorher = abgleichLaeufe;
+  assert.equal((await rufe('gf', 'POST', '/abgleich/jetzt')).status, 200);
+  assert.equal(abgleichLaeufe, vorher + 1);
+  assert.equal((await rufe('gf', 'GET', '/einstellungen')).daten.geraete[0].kennung, 'L1');
+  assert.equal((await rufe('gf', 'PUT', '/einstellungen/buchen_ab', { wert: '2026-12-15T07:30' })).status, 200);
+  assert.equal(gespeichert.buchen_ab, '2026-12-15 07:30:00');
 });

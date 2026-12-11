@@ -121,7 +121,7 @@ Alles in Abschnitt 4 stimmt mit dem Code bei `29d0b06` überein, bis auf diese P
 | Sparten in `artikel_gruppe` | werden **nicht per Migration** vorbelegt (`migration_artikel_id_617.sql` legt keine Gruppen an), sondern vom Import `src/services/stammAusLexware.js` aus den Lexware-Präfixen (`RZ` Zeltverleih, `RT` Technik und Event, `RM` Maschinenbau, `src/utils/lexwareArtikelAnalyse.js`) | `lager_ort.sparte_gruppe_id` nicht fest vorbelegen; Sparte zur Laufzeit über den Namen der obersten Gruppe suchen |
 | `zelt_objekte` | **keine Migration im Repo**; die Tabelle wird nur von `src/routes/api/zeltverleih/objekte.js` gelesen und geschrieben | vor PR 10 die Spalten am echten Server nachsehen lassen (Klaus), nichts annehmen |
 | `stammNeuAusLexware.js` | liegt unter `src/services/` (nicht `src/utils/`) | nur Pfadangabe |
-| BV-Beleg und Lagerort | `fahrer_beleg.geraet_id` ist Pflicht; `fahrer_geraet.rolle` kennt `tablet` und `notfall`, das Lager-Tablet ist am Gerät nicht gesondert markiert | Zuordnung Gerät → Lagerort über `lager_ort.geraet_id` (wie in 6.2 geplant), ohne Zuordnung `standard_lager_id` |
+| BV-Beleg und Lagerort | `fahrer_beleg.geraet_id` ist Pflicht; `fahrer_geraet.rolle` kennt seit #516 auch `lager` (korrigiert mit PR 2, in PR 0 übersehen) | Zuordnung Gerät → Lagerort über `lager_ort.geraet_id` (wie in 6.2 geplant), ohne Zuordnung `standard_lager_id`; die Auswahl in den Einstellungen zeigt Geräte mit Rolle `lager` |
 | Rentman `FESTE_STATUS` | `[3, 4, 5, 6, 1001, 1002, 1003]`, enthält also „Retour“ (6) | bestätigt die eigene engere Liste für PR 11 (3, 4, 5) |
 | `gas_artikel.gruppe_id` | hat einen Fremdschlüssel **von** `gas_artikel` auf `artikel_gruppe` | unkritisch; Regel 5 verbietet nur Fremdschlüssel **auf** `gas_artikel` |
 

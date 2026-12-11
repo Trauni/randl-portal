@@ -148,7 +148,7 @@ test('Schalter: Standard aus, WAWI_AUS schlägt alles, nur freigegebene sind än
   assert.equal(r.pruefeSchalter('aktiv', 1), '1');
   assert.equal(r.pruefeSchalter('standard_lager_id', ''), '');
   assert.throws(() => r.pruefeSchalter('aktiv', 'ja'), /0 oder 1/);
-  assert.throws(() => r.pruefeSchalter('buchen_auto', '1'), /nicht änderbar/);
+  assert.throws(() => r.pruefeSchalter('warnen', '1'), /nicht änderbar/);
   assert.throws(() => r.pruefeSchalter('gibtsnicht', '1'), /nicht änderbar/);
 });
 

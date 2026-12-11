@@ -75,7 +75,7 @@ export default function Buchungen() {
           <label style={lab}>Art
             <select className="form-select" value={filter.art} onChange={setF('art')}>
               <option value="">alle</option>
-              {['eingang', 'abgang', 'umlagerung', 'inventur'].map((a) => <option key={a} value={a}>{ART[a]}</option>)}
+              {['eingang', 'abgang', 'umlagerung', 'inventur', 'korrektur'].map((a) => <option key={a} value={a}>{ART[a]}</option>)}
             </select>
           </label>
           <label style={lab}>Quelle
