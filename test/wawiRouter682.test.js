@@ -352,3 +352,32 @@ test('PR 8: Flaschenkonto nur für Gashandel oder wer bucht, Anfangsstand mit la
   gespeichert.aktiv = '0';
   assert.equal((await rufe('gashandel', 'GET', '/flaschenkonto?kunde=10023')).status, 409);
 });
+
+test('PR 8d: „nur für“ – nur gelistete Personen sehen die Warenwirtschaft, Läufe und Einstellungen bleiben unberührt', async () => {
+  // PERSONEN haben keinen username: über fullName geht es nicht, also Benutzer mit username ergänzen
+  PERSONEN.gf.username = 'klaus'; PERSONEN.gashandel.username = 'sepp'; PERSONEN.gashandel.email = 'Sepp@Randl.de';
+  try {
+    // sich selbst aussperren geht nicht
+    const aus = await rufe('gf', 'PUT', '/einstellungen/nur_fuer', { wert: 'sepp' });
+    assert.equal(aus.status, 400);
+    assert.match(aus.daten.error, /klaus/);
+    assert.equal((await rufe('gf', 'PUT', '/einstellungen/nur_fuer', { wert: 'Klaus, sepp@randl.de' })).status, 200);
+    assert.equal(gespeichert.nur_fuer, 'klaus, sepp@randl.de');
+    const ich = await rufe('gf', 'GET', '/status');
+    assert.equal(ich.daten.aktiv, true);
+    assert.equal(ich.daten.testphase, true);
+    assert.equal(ich.daten.ich, 'klaus');
+    assert.equal((await rufe('gashandel', 'GET', '/status')).daten.aktiv, true);   // über die E-Mail
+    const andere = await rufe('zelt', 'GET', '/status');
+    assert.equal(andere.daten.aktiv, false);
+    assert.equal((await rufe('zelt', 'GET', '/orte')).status, 409);
+    assert.equal((await rufe('gf', 'GET', '/orte')).status, 200);
+    assert.equal((await rufe('gf', 'GET', '/einstellungen')).status, 200);
+    // leer = wieder alle
+    assert.equal((await rufe('gf', 'PUT', '/einstellungen/nur_fuer', { wert: '' })).status, 200);
+    assert.equal((await rufe('zelt', 'GET', '/status')).daten.aktiv, true);
+    assert.equal((await rufe('gf', 'PUT', '/einstellungen/nur_fuer', { wert: 'klaus; <script>' })).status, 400);
+  } finally {
+    delete PERSONEN.gf.username; delete PERSONEN.gashandel.username; delete PERSONEN.gashandel.email;
+  }
+});
