@@ -11,6 +11,7 @@ import ArtikelBearbeiten from './artikel/ArtikelBearbeiten';
 import SerAbgleich from './artikel/SerAbgleich';
 import PreiseAusLexware from './artikel/PreiseAusLexware';
 import LexwareAnlegen from './artikel/LexwareAnlegen';
+import { wawi } from '../wawi/wawiApi';
 
 // #606 Artikel (Liste): ein Blick auf Stamm, Lexware, SER und Fahrer-App je Artikel.
 // Teil 2 von 4: alle Funktionen der Seiten Produkte und Artikelstamm. Die alten Seiten bleiben bis zur Umleitung (Teil 4).
@@ -53,9 +54,15 @@ export default function ArtikelListe() {
   const [tags, setTags] = useState(Array.isArray(gemerkt.tags) ? gemerkt.tags : []);
   const [nurAktiv, setNurAktiv] = useState(gemerkt.nurAktiv ?? true);
   const [mehrSpalten, setMehrSpalten] = useState(!!gemerkt.mehrSpalten);
+  const [ansicht, setAnsicht] = useState(gemerkt.ansicht === 'bilder' ? 'bilder' : 'liste');   // #682 PR 8: Liste oder Bilder
+  const [bilder, setBilder] = useState(null);
   useEffect(() => {
-    try { sessionStorage.setItem('artikelListeFilter', JSON.stringify({ kurz, suche, typ, einheit, sparte, shop, fehlt, tags, nurAktiv, mehrSpalten })); } catch { /* ohne Speicher: Filter gehen verloren, mehr nicht */ }
-  }, [kurz, suche, typ, einheit, sparte, shop, fehlt, tags, nurAktiv, mehrSpalten]);
+    if (ansicht !== 'bilder' || bilder) return;
+    wawi('/bilder').then((d) => setBilder(d.bilder)).catch(() => setBilder({}));
+  }, [ansicht, bilder]);
+  useEffect(() => {
+    try { sessionStorage.setItem('artikelListeFilter', JSON.stringify({ kurz, suche, typ, einheit, sparte, shop, fehlt, tags, nurAktiv, mehrSpalten, ansicht })); } catch { /* ohne Speicher: Filter gehen verloren, mehr nicht */ }
+  }, [kurz, suche, typ, einheit, sparte, shop, fehlt, tags, nurAktiv, mehrSpalten, ansicht]);
   const [auswahl, setAuswahl] = useState(() => new Set());
   const [dialog, setDialog] = useState('');           // '' | preis | serpush | bearbeiten
   const [zeigeNeu, setZeigeNeu] = useState(false);
@@ -265,7 +272,10 @@ export default function ArtikelListe() {
             </span>
           )}
           {stammRecht && <label><input type="checkbox" checked={nurAktiv} onChange={(e) => setNurAktiv(e.target.checked)} style={{ accentColor: 'var(--r)' }} /> nur aktive</label>}
-          {stammRecht && <label><input type="checkbox" checked={mehrSpalten} onChange={(e) => setMehrSpalten(e.target.checked)} style={{ accentColor: 'var(--r)' }} /> alle Stammspalten</label>}
+          {stammRecht && ansicht === 'liste' && <label><input type="checkbox" checked={mehrSpalten} onChange={(e) => setMehrSpalten(e.target.checked)} style={{ accentColor: 'var(--r)' }} /> alle Stammspalten</label>}
+          <span role="group" aria-label="Ansicht" style={{ display: 'inline-flex', gap: 4 }}>
+            {[['liste', 'Liste'], ['bilder', 'Bilder']].map(([k, t]) => <button key={k} type="button" aria-pressed={ansicht === k} onClick={() => setAnsicht(k)} style={chip(ansicht === k)}>{t}</button>)}
+          </span>
           {filterAktiv && <button type="button" className="btn btn-secondary btn-sm" onClick={filterZuruecksetzen}>✕ Filter</button>}
           <span className="ui-table-sub" style={{ marginLeft: 'auto' }}>{daten ? `${sichtbar.length} von ${artikel.length}` : ''}</span>
         </div>
@@ -308,7 +318,29 @@ export default function ArtikelListe() {
           </div>
         )}
 
-        <div style={{ overflowX: 'auto' }}>
+        {ansicht === 'bilder' && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(170px,1fr))', gap: 14, padding: 14 }}>
+            {(laedt || !bilder) && <div style={{ color: 'var(--text3)', padding: 20 }}>Lade …</div>}
+            {!laedt && bilder && sichtbar.map((a) => {
+              const b = bilder[a.artikel_nr];
+              return (
+                <Link key={a.artikel_nr} to={`/gashandel/artikel/${encodeURIComponent(a.artikel_nr)}${b ? '' : '?reiter=bilder'}`}
+                  style={{ display: 'flex', flexDirection: 'column', border: '1px solid var(--border)', borderRadius: 10, overflow: 'hidden', textDecoration: 'none', color: 'var(--text1)', opacity: a.aktiv === false ? 0.6 : 1, background: 'var(--bg2)' }}>
+                  <div style={{ aspectRatio: '1', background: '#fff', display: 'grid', placeItems: 'center' }}>
+                    {b?.id ? <img src={`/api/wawi/bilder/${b.id}/vorschau`} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'contain' }} /> : <GasCylinder gasart={a.gasart} typ={a.typ} size="gross" />}
+                  </div>
+                  <div style={{ padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <b>{a.artikel_nr}</b>
+                    <span style={{ fontSize: 13, color: 'var(--text2)' }}>{a.bezeichnung}</span>
+                    <span className="ui-table-sub">{b ? `${b.anzahl} Bild${b.anzahl === 1 ? '' : 'er'}` : 'kein Bild'}</span>
+                  </div>
+                </Link>
+              );
+            })}
+            {!laedt && bilder && !sichtbar.length && <div style={{ color: 'var(--text3)', padding: 20 }}>Keine Artikel für diesen Filter.</div>}
+          </div>
+        )}
+        {ansicht === 'liste' && <div style={{ overflowX: 'auto' }}>
           <table className="ui-table">
             <thead>
               <tr>
@@ -380,7 +412,7 @@ export default function ArtikelListe() {
               {laedt && <tr><td colSpan={spalten} style={{ textAlign: 'center', color: 'var(--text3)', padding: 28 }}>Lade Artikel…</td></tr>}
             </tbody>
           </table>
-        </div>
+        </div>}
         <p className="ui-table-sub" style={{ margin: 0, padding: '12px 14px' }}>
           Die Farbe am Flaschensymbol ist die Schulterfarbe nach DIN EN 1089-3. Pfand ist grau.
         </p>

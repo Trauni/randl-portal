@@ -7,6 +7,7 @@ const { test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 
+let eigenePreise = [];
 let journal; let orte; let protokoll; let verbindungen; let inventurKopf; let inventurZeilen; let reservierungen;
 const ARTIKEL = [
   { id: 1, artikel_nr: '7801100', bezeichnung: 'Propan 11 kg', typ: 'F', pfand_artikel_nr: '7801200', bestand_fuehren: null, aktiv: 1, ek_gruppe: 'propan', kg_fuellung: '11.00' },
@@ -20,6 +21,7 @@ function antwort(sql, werte) {
   if (/FROM lager_ort WHERE id IN/.test(sql)) return [orte.filter((o) => werte[0].includes(o.id))];
   if (/schluessel = 'beim-fuellen'/.test(sql)) return [[{ id: 13 }]];
   if (/FROM gas_artikel/.test(sql)) return [ARTIKEL];
+  if (/FROM artikel_ek_preis/.test(sql)) return [eigenePreise.filter((p) => werte[0].includes(p.artikel_id))];
   if (/FROM gas_ek_preis/.test(sql)) return [[{ ek_gruppe: 'propan', gueltig_ab: '2026-11-11', preis_netto: '1.52', preisbasis: 'kg' }, { ek_gruppe: 'propan', gueltig_ab: '2027-01-01', preis_netto: '9.99', preisbasis: 'kg' }]];
   if (/FROM lager_bewegung\s+WHERE lager_ort_id IN/.test(sql)) {
     const m = new Map();
@@ -65,6 +67,7 @@ const lager = require('../src/services/wawiLager');
 
 const user = { id: 7, username: 'test', fullName: 'Test Person' };
 beforeEach(() => {
+  eigenePreise = [];
   journal = []; protokoll = []; verbindungen = []; inventurKopf = []; inventurZeilen = []; reservierungen = [];
   orte = [
     { id: 10, name: 'Hemhof', art: 'lager', aktiv: 1, gezaehlt_am: null },
@@ -194,4 +197,15 @@ test('Inventur-Vorschau prüft „davon reserviert“, schreibt aber nichts', as
   assert.equal(r.inventur[0].mindest, 5);
   assert.equal(inventurKopf.length, 0);
   assert.equal(reservierungen.length, 0);
+});
+
+test('Einstand (PR 8): eigener Einkaufspreis geht vor der Preisgruppe, Stückware mit eigenem Preis', async () => {
+  orte[0].gezaehlt_am = '2026-12-01';
+  eigenePreise = [
+    { id: 1, artikel_id: 1, preis_cent: 140, basis: 'kg', gueltig_ab: '2026-12-01' },
+    { id: 2, artikel_id: 4, preis_cent: 2500, basis: 'stueck', gueltig_ab: '2026-12-01' },
+    { id: 3, artikel_id: 4, preis_cent: 9999, basis: 'stueck', gueltig_ab: '2027-01-01' },
+  ];
+  await lager.buche({ art: 'eigenverbrauch', lagerOrtId: 10, bereich: 'zeltverleih', positionen: [{ artikelNr: '7801100', menge1: 1 }, { artikelNr: 'Z1', menge1: 2 }] }, user, { jetzt: new Date(2026, 11, 11, 10, 0) });
+  assert.deepEqual(journal.map((z) => [z.artikel_nr, z.einstand_cent]), [['7801100', 1540], ['Z1', 5000]]);
 });

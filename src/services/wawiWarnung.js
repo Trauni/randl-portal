@@ -202,6 +202,19 @@ async function fuerOrt(ortId) {
   return m;
 }
 
+/** Schwelle eines Artikels an jedem Ort (PR 8, Reiter „Bestand“ im Artikeldetail): Map(ortId → { mindest, melde }). */
+async function schwellenFuerArtikel(artikelId) {
+  const g = await grunddaten(getPool());
+  const a = g.artikel.find((x) => Number(x.id) === Number(artikelId));
+  const m = new Map();
+  if (!a) return m;
+  for (const o of g.orte) {
+    const s = W.schwelleFuer(a, o.id, g.schwellen);
+    if (s) m.set(Number(o.id), { mindest: s.mindest ?? null, melde: s.melde ?? null });
+  }
+  return m;
+}
+
 async function warnungenJeOrt() {
   const [rows] = await getPool().query('SELECT lager_ort_id, COUNT(*) AS n FROM lager_warnung WHERE erledigt_am IS NULL GROUP BY lager_ort_id');
   return Object.fromEntries(rows.map((r) => [r.lager_ort_id, Number(r.n)]));
@@ -222,6 +235,13 @@ async function pflege(liste) {
     const [artikel] = await pool.query('SELECT id, artikel_nr, bezeichnung, typ, gasart, aktiv, bestand_fuehren FROM gas_artikel WHERE aktiv = 1 ORDER BY artikel_nr');
     const [mit] = await pool.query(
       `SELECT DISTINCT b.artikel_id FROM lager_bewegung b JOIN lager_ort o ON o.id = b.lager_ort_id WHERE o.art IN ('lager', 'aussenlager')`);
+    const da = new Set(mit.map((r) => Number(r.artikel_id)));
+    return artikel.filter((a) => fuehrtBestand(a) && !da.has(a.id)).map(({ id, bestand_fuehren, ...a }) => a);
+  }
+  if (liste === 'bild') {
+    // PR 8: aktive Artikel mit Bestandsführung ohne (nicht gelöschtes) Artikelbild
+    const [artikel] = await pool.query('SELECT id, artikel_nr, bezeichnung, typ, gasart, aktiv, bestand_fuehren FROM gas_artikel WHERE aktiv = 1 ORDER BY artikel_nr');
+    const [mit] = await pool.query('SELECT DISTINCT artikel_id FROM artikel_bild WHERE geloescht_am IS NULL');
     const da = new Set(mit.map((r) => Number(r.artikel_id)));
     return artikel.filter((a) => fuehrtBestand(a) && !da.has(a.id)).map(({ id, bestand_fuehren, ...a }) => a);
   }
@@ -255,6 +275,7 @@ async function uebersicht({ jetzt = new Date(), reservierung, darfEinstellungen 
   const faellig = require('../utils/wawiInventurRegeln').ueberfaellig(orte); // PR 7
   const [[ohneGewicht]] = await pool.query("SELECT COUNT(*) AS n FROM gas_artikel WHERE aktiv = 1 AND typ IN ('F', 'P') AND leergewicht_kg IS NULL");
   const ohneLagerort = (await pflege('lagerort')).length;
+  const ohneBild = (await pflege('bild')).length;
   const [[ohneCheck]] = schalter.werte.buchen_ab ? await pool.query(
     `SELECT COUNT(*) AS n FROM fahrer_tour WHERE status = 'beendet' AND buero_check_am IS NULL
         AND COALESCE(gestartet_am, datum) >= ? AND datum < ?`, [schalter.werte.buchen_ab, heute]) : [[{ n: 0 }]];
@@ -272,6 +293,7 @@ async function uebersicht({ jetzt = new Date(), reservierung, darfEinstellungen 
     { key: 'inventur_faellig', anzahl: faellig.length, text: `Inventur überfällig${faellig.length ? `: ${faellig.slice(0, 4).map((o) => `${o.name} (vor ${o.seitTagen} Tagen)`).join(', ')}${faellig.length > 4 ? ' …' : ''}` : ''}`, link: faellig.length === 1 ? `/wawi/inventur?ort=${faellig[0].id}` : '/wawi/inventur', ton: 'warn' },
     { key: 'leergewicht', anzahl: n(ohneGewicht.n), text: 'Flaschen ohne Leergewicht', link: '/wawi/pflege?liste=leergewicht', ton: 'mute' },
     { key: 'lagerort', anzahl: ohneLagerort, text: 'Artikel mit Bestandsführung, aber an keinem Lager gebucht', link: '/wawi/pflege?liste=lagerort', ton: 'mute' },
+    { key: 'bild', anzahl: ohneBild, text: 'Artikel mit Bestandsführung ohne Bild', link: '/wawi/pflege?liste=bild', ton: 'mute' },
   ].filter((z) => z.anzahl > 0);
 
   // Fahrzeuge: voll und Leergut
@@ -294,4 +316,4 @@ async function uebersicht({ jetzt = new Date(), reservierung, darfEinstellungen 
   };
 }
 
-module.exports = { pruefe, pruefeBald, stand, schwellen, setzeSchwelle, fuerOrt, warnungenJeOrt, pflege, uebersicht };
+module.exports = { pruefe, pruefeBald, stand, schwellen, setzeSchwelle, fuerOrt, schwellenFuerArtikel, warnungenJeOrt, pflege, uebersicht };

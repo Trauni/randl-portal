@@ -13,6 +13,13 @@
  *   GET   /inventuren?ort=ID         gebuchte Inventuren mit Summe nachliefern; /inventuren/:id Zeilen; /inventuren/:id.md Liste zum Bestellen
  *   GET   /widmann                   Widmann-Liste mit vorgeschlagenem Stamm-Artikel             (lager.einstellungen, PR 7)
  *   POST  /widmann/uebernehmen       { zuordnung: [{ itemId, artikelNr }] } → Mindestbestände am Ort Widmann (lager.einstellungen)
+ *   GET   /bilder                    Vorschaubild je Artikel (Ansicht „Bilder“, PR 8)
+ *   GET   /artikel/:nr/bilder        Bilder eines Artikels; POST hochladen (artikel.bearbeiten, Feld „bilder“)
+ *   PUT   /bilder/:id/vorschaubild   DELETE /bilder/:id (weich)                   (artikel.bearbeiten)
+ *   GET   /bilder/:id, /bilder/:id/vorschau  Datei bzw. Vorschau 640 px
+ *   GET   /artikel/:nr/ek-preise     eigener Einkaufspreis; POST neuer Stand       (artikel.einkauf)
+ *   GET   /artikel/:nr/bestand       Bestand je Lagerort, Reserviert für, Schwellen
+ *   GET   /flaschenkonto?kunde=      Pfandflaschen beim Kunden; POST /flaschenkonto/anfang (lager.buchen)
  *   GET   /entnahme?bereich=         Bereiche und „oft entnommen“ für den Eigenverbrauch (lager.entnahme, PR 6)
  *   GET   /einstellungen             Schalter und Lagerorte                  (lager.einstellungen)
  *   PUT   /einstellungen/:schluessel { wert }                                (lager.einstellungen)
@@ -42,6 +49,10 @@ const benutzer = (req) => {
 const sicher = (fn) => async (req, res) => {
   try { await fn(req, res); } catch (err) {
     if (err instanceof WawiFehler) return res.status(400).json({ error: err.message });
+    // Bildablage (PR 8): Fehler mit eigenem Status (leer, zu groß, nicht gefunden, Ablage fehlt)
+    if ([400, 404, 409, 503].includes(err.status) && err.message) return res.headersSent ? res.end() : res.status(err.status).json({ error: err.message });
+    if (err.code === 'LIMIT_FILE_SIZE') return res.status(400).json({ error: 'Ein Bild ist größer als 15 MB' });
+    if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') return res.status(400).json({ error: 'Zu viele Bilder auf einmal' });
     console.error('[WaWi]', req.method, req.originalUrl, err);
     res.status(500).json({ error: 'Warenwirtschaft: interner Fehler' });
   }
@@ -54,7 +65,7 @@ const sicher = (fn) => async (req, res) => {
  * warnung: Schnittstelle wie services/wawiWarnung.js (pruefeBald, fuerOrt, warnungenJeOrt, uebersicht, pflege, schwellen, setzeSchwelle)
  * darf(req, recht): Recht der angemeldeten Person
  */
-function erstelleWawiRouter({ store, abgleich, reservierung, warnung, widmann, darf }) {
+function erstelleWawiRouter({ store, abgleich, reservierung, warnung, widmann, artikel, bild, darf }) {
   const router = express.Router();
 
   const recht = (r) => (req, res, next) => (darf(req, r) ? next() : res.status(403).json({ error: 'Keine Berechtigung' }));
@@ -184,6 +195,56 @@ function erstelleWawiRouter({ store, abgleich, reservierung, warnung, widmann, d
   router.post('/widmann/uebernehmen', recht('lager.einstellungen'), sicher(async (req, res) => {
     res.json(await widmann.uebernehmen(req.body?.zuordnung, benutzer(req)));
   }));
+
+  // ---------- Artikel und Kunde (PR 8) ----------
+
+  // Bilder: lesen mit artikel.lesen, ändern mit artikel.bearbeiten. Unabhängig vom Schalter „aktiv“ (gehören zum Artikelstamm).
+  router.get('/bilder', sicher(async (req, res) => res.json({ bilder: await bild.vorschaubilder() })));
+  router.get('/artikel/:nr/bilder', sicher(async (req, res) => res.json({ bilder: await bild.liste(req.params.nr) })));
+  router.post('/artikel/:nr/bilder', recht('artikel.bearbeiten'), (req, res) => {
+    const multer = require('multer');
+    const fs = require('fs');
+    const path = require('path');
+    const crypto = require('crypto');
+    let upload;
+    try {
+      const tmp = path.join(bild.basisOrdner(), '.tmp');
+      fs.mkdirSync(tmp, { recursive: true });
+      upload = multer({
+        storage: multer.diskStorage({ destination: tmp, filename: (_r, _f, cb) => cb(null, crypto.randomBytes(12).toString('hex')) }),
+        limits: { fileSize: bild.MAX_BYTES, files: bild.MAX_DATEIEN },
+      }).array('bilder', bild.MAX_DATEIEN);
+    } catch (err) { return sicher(async () => { throw err; })(req, res); }
+    upload(req, res, (err) => sicher(async () => {
+      if (err) {
+        await Promise.all((req.files || []).map((f) => fs.promises.rm(f.path, { force: true }).catch(() => {})));
+        throw err;
+      }
+      // multer liefert den Originalnamen als latin1 – für Umlaute nach UTF-8 umdeuten
+      const files = (req.files || []).map((f) => ({ ...f, originalname: Buffer.from(f.originalname, 'latin1').toString('utf8') }));
+      res.json(await bild.speichere(req.params.nr, files, benutzer(req)));
+    })(req, res));
+  });
+  router.put('/bilder/:id/vorschaubild', recht('artikel.bearbeiten'), sicher(async (req, res) => res.json(await bild.setzeVorschaubild(req.params.id))));
+  router.delete('/bilder/:id', recht('artikel.bearbeiten'), sicher(async (req, res) => res.json(await bild.loesche(req.params.id, benutzer(req)))));
+  router.get('/bilder/:id/vorschau', sicher(async (req, res) => bild.sendeDatei(res, await bild.oeffne(req.params.id, { vorschau: true }))));
+  router.get('/bilder/:id', sicher(async (req, res) => bild.sendeDatei(res, await bild.oeffne(req.params.id))));
+
+  // Eigener Einkaufspreis: nur mit artikel.einkauf (intern)
+  router.get('/artikel/:nr/ek-preise', recht('artikel.einkauf'), sicher(async (req, res) => res.json(await artikel.ekPreise(req.params.nr))));
+  router.post('/artikel/:nr/ek-preise', recht('artikel.einkauf'), sicher(async (req, res) => res.status(201).json(await artikel.legeEkPreisAn(req.params.nr, req.body, benutzer(req)))));
+
+  // Bestand eines Artikels je Lagerort mit „Reserviert für“
+  router.get('/artikel/:nr/bestand', aktiv, sicher(async (req, res) => res.json(await artikel.bestand(req.params.nr))));
+
+  // Flaschenkonto eines Kunden (#517): ?kunde=Lexware-Nr (mehrfach möglich). Kundendaten: nur Gashandel oder wer bucht.
+  const kundenRecht = (req, res, next) => (darf(req, 'gashandel') || darf(req, 'lager.buchen') ? next() : res.status(403).json({ error: 'Keine Berechtigung' }));
+  router.get('/flaschenkonto', aktiv, kundenRecht, sicher(async (req, res) => {
+    const k = req.query.kunde;
+    res.json(await artikel.flaschenkonto(Array.isArray(k) ? k : [k]));
+  }));
+  router.get('/flaschenkonto/pfandartikel', aktiv, kundenRecht, sicher(async (req, res) => res.json({ artikel: await artikel.pfandartikel() })));
+  router.post('/flaschenkonto/anfang', aktiv, recht('lager.buchen'), sicher(async (req, res) => res.status(201).json(await artikel.setzeAnfang(req.body, benutzer(req)))));
 
   // Eigenverbrauch am Handy (PR 6): Bereiche und „oft entnommen von <Bereich>“
   router.get('/entnahme', aktiv, recht('lager.entnahme'), sicher(async (req, res) => {

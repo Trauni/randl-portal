@@ -16,7 +16,7 @@ export default function Buchungen() {
   const [orte, setOrte] = useState(null);
   const [artikel, setArtikel] = useState(null);
   const [fehler, setFehler] = useState('');
-  const [filter, setFilter] = useState({ von: '', bis: '', artikel: '', ort: '', quelle: '', art: '', bereich: '' });
+  const [filter, setFilter] = useState(() => ({ von: '', bis: '', artikel: params.get('artikel') || '', ort: '', quelle: '', art: '', bereich: '' }));
   const [journal, setJournal] = useState(null);
   const [mehr, setMehr] = useState(false);
 
