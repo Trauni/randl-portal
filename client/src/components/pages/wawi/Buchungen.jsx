@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Panel, Tag } from '../../ui';
 import BuchungFormular from './BuchungFormular';
-import { wawi, useWawiStatus, mitVorzeichen, datumZeit, ZUSTAND, ART, QUELLE } from './wawiApi';
+import { wawi, useWawiStatus, mitVorzeichen, datumZeit, ZUSTAND, ART, QUELLE, BEREICHE, euro } from './wawiApi';
 
 // #682 Warenwirtschaft, Buchungen: neue Buchung (mit Vorschau) und das Journal. Journalzeilen werden nie geändert;
 // eine falsche Buchung hebt man mit einer Gegenbuchung auf.
@@ -16,7 +16,7 @@ export default function Buchungen() {
   const [orte, setOrte] = useState(null);
   const [artikel, setArtikel] = useState(null);
   const [fehler, setFehler] = useState('');
-  const [filter, setFilter] = useState({ von: '', bis: '', artikel: '', ort: '', quelle: '', art: '' });
+  const [filter, setFilter] = useState({ von: '', bis: '', artikel: '', ort: '', quelle: '', art: '', bereich: '' });
   const [journal, setJournal] = useState(null);
   const [mehr, setMehr] = useState(false);
 
@@ -40,7 +40,8 @@ export default function Buchungen() {
 
   const setF = (f) => (e) => setFilter((x) => ({ ...x, [f]: e.target.value }));
   const filterAktiv = Object.values(filter).some(Boolean);
-  const darfBuchen = status?.rechte?.buchen || status?.rechte?.inventur;
+  const darfBuchen = status?.rechte?.buchen || status?.rechte?.inventur || status?.rechte?.entnahme;
+  const einkauf = !!status?.rechte?.einkauf;
 
   return (
     <div style={{ maxWidth: 1400, display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -59,7 +60,7 @@ export default function Buchungen() {
           startArt={params.get('art')} startOrt={params.get('ort') || ''}
           onGebucht={() => { ladeStamm(); ladeJournal(false); }} />
       )}
-      {status && !darfBuchen && <div className="alert alert-info">Buchen dürfen Backoffice, Gashandel und Zeltverleih. Das Journal kann jeder lesen.</div>}
+      {status && !darfBuchen && <div className="alert alert-info">Buchen dürfen Backoffice, Gashandel und Zeltverleih, Eigenverbrauch alle Mitarbeiter. Das Journal kann jeder lesen.</div>}
 
       <Panel title="Journal" actions={<a className="btn btn-secondary btn-sm" href={`/api/wawi/journal.csv?${query(filter)}`}>Als CSV</a>}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 10, padding: '0 14px 12px', alignItems: 'end' }}>
@@ -75,7 +76,13 @@ export default function Buchungen() {
           <label style={lab}>Art
             <select className="form-select" value={filter.art} onChange={setF('art')}>
               <option value="">alle</option>
-              {['eingang', 'abgang', 'umlagerung', 'inventur', 'korrektur'].map((a) => <option key={a} value={a}>{ART[a]}</option>)}
+              {['eingang', 'abgang', 'umlagerung', 'eigenverbrauch', 'inventur', 'schwund', 'korrektur'].map((a) => <option key={a} value={a}>{ART[a]}</option>)}
+            </select>
+          </label>
+          <label style={lab}>Bereich
+            <select className="form-select" value={filter.bereich} onChange={setF('bereich')}>
+              <option value="">alle</option>
+              {Object.entries(BEREICHE).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
             </select>
           </label>
           <label style={lab}>Quelle
@@ -83,14 +90,14 @@ export default function Buchungen() {
               <option value="">alle</option><option value="hand">von Hand</option><option value="auto">automatisch</option>
             </select>
           </label>
-          {filterAktiv && <button type="button" className="btn btn-secondary btn-sm" style={{ justifySelf: 'start' }} onClick={() => setFilter({ von: '', bis: '', artikel: '', ort: '', quelle: '', art: '' })}>✕ Filter</button>}
+          {filterAktiv && <button type="button" className="btn btn-secondary btn-sm" style={{ justifySelf: 'start' }} onClick={() => setFilter({ von: '', bis: '', artikel: '', ort: '', quelle: '', art: '', bereich: '' })}>✕ Filter</button>}
         </div>
         <datalist id="wawi-artikel-filter">{(artikel || []).map((a) => <option key={a.artikel_nr} value={a.artikel_nr}>{a.bezeichnung}</option>)}</datalist>
         <div style={{ overflowX: 'auto' }}>
           <table className="ui-table">
-            <thead><tr><th>Wann</th><th>Art</th><th>Artikel</th><th style={{ textAlign: 'right' }}>Menge</th><th>Lagerort</th><th>Auslöser</th><th>Wer</th></tr></thead>
+            <thead><tr><th>Wann</th><th>Art</th><th>Artikel</th><th style={{ textAlign: 'right' }}>Menge</th><th>Lagerort</th><th>Auslöser</th>{einkauf && <th style={{ textAlign: 'right' }} title="Einkaufswert netto, nur bei Eigenverbrauch und Schwund">Einstand</th>}<th>Wer</th></tr></thead>
             <tbody>
-              {!journal && <tr><td colSpan={7} style={{ color: 'var(--text3)', padding: 20 }}>Lade …</td></tr>}
+              {!journal && <tr><td colSpan={einkauf ? 8 : 7} style={{ color: 'var(--text3)', padding: 20 }}>Lade …</td></tr>}
               {(journal || []).map((z) => (
                 <tr key={z.id}>
                   <td style={{ whiteSpace: 'nowrap' }}>{datumZeit(z.wirksam_am)}{String(z.wirksam_am) !== String(z.gebucht_am) && <div className="ui-table-sub" title="Zeitpunkt der Buchung">gebucht {datumZeit(z.gebucht_am)}</div>}</td>
@@ -98,11 +105,12 @@ export default function Buchungen() {
                   <td><b>{z.artikel_nr}</b><div className="ui-table-sub">{z.bezeichnung || '–'} · {ZUSTAND[z.zustand]}</div></td>
                   <td style={{ textAlign: 'right', fontWeight: 600, color: z.menge < 0 ? 'var(--err-fg)' : 'var(--ok-fg)' }}>{mitVorzeichen(z.menge)}</td>
                   <td>{z.lager_ort_name || z.lager_ort_id}</td>
-                  <td className="ui-table-sub">{[QUELLE[z.quelle] || z.quelle, z.quelle_ref, z.kunde_nr && `Kunde ${z.kunde_nr}`, z.grund].filter(Boolean).join(' · ')}</td>
+                  <td className="ui-table-sub">{[QUELLE[z.quelle] || z.quelle, z.bereich && `für ${BEREICHE[z.bereich] || z.bereich}`, z.zweck, z.quelle_ref, z.kunde_nr && `Kunde ${z.kunde_nr}`, z.grund].filter(Boolean).join(' · ')}</td>
+                  {einkauf && <td style={{ textAlign: 'right' }} className="ui-table-sub">{z.einstand_cent != null ? euro(z.einstand_cent) : ''}</td>}
                   <td className="ui-table-sub">{z.von_name || '–'}</td>
                 </tr>
               ))}
-              {journal && !journal.length && <tr><td colSpan={7} style={{ textAlign: 'center', color: 'var(--text3)', padding: 24 }}>{filterAktiv ? 'Keine Buchung passt zum Filter.' : 'Noch keine Buchung.'}</td></tr>}
+              {journal && !journal.length && <tr><td colSpan={einkauf ? 8 : 7} style={{ textAlign: 'center', color: 'var(--text3)', padding: 24 }}>{filterAktiv ? 'Keine Buchung passt zum Filter.' : 'Noch keine Buchung.'}</td></tr>}
             </tbody>
           </table>
         </div>

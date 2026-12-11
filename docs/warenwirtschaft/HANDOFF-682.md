@@ -128,6 +128,9 @@ Alles in Abschnitt 4 stimmt mit dem Code bei `29d0b06` überein, bis auf diese P
 | Lieferrhythmus (6.4) | `/admin/delivery-rhythm` liefert je Kunde nur die nächste **Woche** (`next.week`, `next.monday`) und die „übliche Bestellung“; ausgelöst wird freitags von Hand, die Mengen lassen sich dabei ändern, danach ist es eine normale Shop-Bestellung | kein sicherer Termin: Teil weggelassen, Entscheidung bei Klaus (PR 4) |
 | Pflegeliste „ohne Bild“ (PR 5) | Artikelbilder (`artikel_bild`) kommen erst mit PR 8; die Shop-Bilder bleiben laut 6.6 getrennt | Pflegeliste in PR 5 mit Leergewicht und Lagerort; „ohne Bild“ kommt mit PR 8 dazu |
 | Warnung einmal je Unterschreitung (6.5) | Melde- und Mindestbestand sind zwei Schwellen | je Artikel und Ort eine offene Warnung; Mitteilung beim Erreichen des Meldebestands und noch einmal beim Unterschreiten des Mindestbestands, nicht beim Zurückfallen; ab 4 neuen auf einmal eine Sammel-Mitteilung je Bereich (PR 5) |
+| Einstand beim Eigenverbrauch (PR 6) | `artikel_ek_preis` kommt erst mit PR 8 | Einstand nur aus der Preisgruppe (`gas_ek_preis`: Propan je kg × `kg_fuellung`, Motogas je Füllung) zum Tag der Buchung, an den Abgangszeilen von Eigenverbrauch und Schwund; sonst leer. Sichtbar nur mit `artikel.einkauf` (Journal und CSV) |
+| Schwund „davon defekt“ (PR 6) | Mengenfeld ohne eigene Spalte im Journal | zwei Zeilen je Artikel, Grund „Schwund: …“ und „Defekt: …“; Projekt steht im Beleg-Feld |
+| Entnahme am Handy: Lagerort (PR 6) | Mockup ohne Lagerort | Standard-Lager vorgewählt, Auswahl nur bei mehreren gezählten Lagern und Außenlagern; Fahrzeuge nicht |
 | Rentman `FESTE_STATUS` | `[3, 4, 5, 6, 1001, 1002, 1003]`, enthält also „Retour“ (6) | bestätigt die eigene engere Liste für PR 11 (3, 4, 5) |
 | `gas_artikel.gruppe_id` | hat einen Fremdschlüssel **von** `gas_artikel` auf `artikel_gruppe` | unkritisch; Regel 5 verbietet nur Fremdschlüssel **auf** `gas_artikel` |
 

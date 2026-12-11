@@ -15,6 +15,7 @@ import DeliveryRhythm from './components/DeliveryRhythm.jsx'
 import MetallFotos from './components/MetallFotos.jsx'
 import Mitteilungen from './components/Mitteilungen.jsx'
 import Freigaben from './components/Freigaben.jsx'
+import Entnahme from './components/Entnahme.jsx'
 
 // Bewusst kein react-router in Phase 1/2 -- wenige Ansichten, einfacher
 // State-Switch reicht und spart eine Abhaengigkeit. Bei Bedarf (mehr Ansichten
@@ -34,6 +35,7 @@ const VIEWS = {
   'metall-fotos': MetallFotos,
   mitteilungen: Mitteilungen,
   freigaben: Freigaben,
+  entnahme: Entnahme,
 }
 
 // Links aus Push-Mitteilungen: /mobile/#/freigaben

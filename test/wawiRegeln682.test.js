@@ -164,5 +164,26 @@ test('Journal als CSV mit Semikolon und Komma', () => {
   const csv = r.journalAlsCsv([{ gebucht_am: new Date(2026, 11, 11, 9, 5), wirksam_am: null, art: 'eingang', artikel_nr: '7801100', bezeichnung: 'Propan; 11 kg', zustand: 'voll', menge: '20.50', lager_ort_name: 'Hemhof', quelle: 'hand', von_name: 'Test' }]);
   const [kopf, zeile] = csv.trim().split('\r\n');
   assert.match(kopf, /^Wann;Wirksam;Art/);
-  assert.equal(zeile, '2026-12-11 09:05;;eingang;7801100;"Propan; 11 kg";voll;20,5;Hemhof;hand;;;;Test');
+  assert.equal(zeile, '2026-12-11 09:05;;eingang;7801100;"Propan; 11 kg";voll;20,5;Hemhof;hand;;;;Test;;');
+  // PR 6: Bereich und Zweck immer, Einstand nur auf Wunsch (Recht artikel.einkauf)
+  const mit = r.journalAlsCsv([{ art: 'eigenverbrauch', artikel_nr: '7801100', zustand: 'voll', menge: -2, bereich: 'zeltverleih', zweck: 'Heizung', einstand_cent: 3344 }], { einstand: true }).split('\r\n');
+  assert.ok(mit[0].endsWith(';Bereich;Zweck;Einstand netto €'));
+  assert.ok(mit[1].endsWith(';Zeltverleih;Heizung;33,44'));
+  assert.ok(!r.journalAlsCsv([{ einstand_cent: 3344, menge: 1 }]).includes('33,44'));
+});
+
+test('Eigenverbrauch und Schwund (PR 6): Zeilen und Einstand', () => {
+  const ev = r.zeilenAusBuchung({ art: 'eigenverbrauch', lagerOrtId: 10, positionen: [{ artikelNr: '7801100', menge1: 2, menge2: 1 }] }, artikel, orte, opt);
+  assert.deepEqual(ev.map((z) => [z.artikelNr, z.zustand, z.menge]), [['7801100', 'voll', -2], ['7801200', 'leer', 1]]);
+  const sw = r.zeilenAusBuchung({ art: 'schwund', lagerOrtId: 10, positionen: [{ artikelNr: '7801100', menge1: 2, menge2: 2 }] }, artikel, orte, opt);
+  assert.deepEqual(sw.map((z) => [z.zustand, z.menge, !!z.defekt]), [['voll', -2, true]]);
+  assert.throws(() => r.zeilenAusBuchung({ art: 'schwund', lagerOrtId: 10, positionen: [{ artikelNr: '7801100', menge2: 1 }] }, artikel, orte, opt), /Menge fehlt/);
+  assert.equal(r.ARTEN_HAND.eigenverbrauch.recht, 'lager.entnahme');
+  assert.equal(r.ARTEN_HAND.schwund.recht, 'lager.buchen');
+  const preise = [{ ek_gruppe: 'propan', gueltig_ab: '2026-11-11', preis_netto: '1.52', preisbasis: 'kg' }, { ek_gruppe: 'motogas', gueltig_ab: '2026-01-01', preis_netto: '20.00', preisbasis: 'fuellung' }];
+  assert.equal(r.einstandCent({ ek_gruppe: 'propan', kg_fuellung: '33' }, 1, preise, '2026-12-11'), 5016);
+  assert.equal(r.einstandCent({ ek_gruppe: 'propan', kg_fuellung: '33' }, 1, preise, '2026-11-10'), null, 'vor dem ersten Preis');
+  assert.equal(r.einstandCent({ ek_gruppe: 'motogas', kg_fuellung: null }, 3, preise, '2026-12-11'), 6000);
+  assert.equal(r.einstandCent({ ek_gruppe: null }, 3, preise, '2026-12-11'), null);
+  assert.equal(r.einstandCent({ ek_gruppe: 'propan', kg_fuellung: null }, 1, preise, '2026-12-11'), null, 'Propan ohne kg');
 });

@@ -35,7 +35,8 @@ const store = {
     }
     return { zeilen };
   },
-  async journal() { return { zeilen: journal.map((z, i) => ({ id: i + 1, art: 'x', artikel_nr: z.artikelNr, zustand: z.zustand, menge: z.menge, von_name: z.von })), mehr: false }; },
+  async journal() { return { zeilen: journal.map((z, i) => ({ id: i + 1, art: 'x', artikel_nr: z.artikelNr, zustand: z.zustand, menge: z.menge, von_name: z.von, einstand_cent: 3344 })), mehr: false }; },
+  async oftEntnommen(b) { return [{ artikel_nr: '7801100', entnahmen: b === 'zeltverleih' ? 4 : 1 }]; },
   async legeOrtAn(e) { const w = R.pruefeOrt(e); const id = 100 + Object.keys(orte).length; orte[id] = { id, aktiv: 1, ...w }; return orte[id]; },
   async fahrzeugTexte() { return [{ fahrzeug: 'RO-DR 103', touren: 4, zuletzt: '2026-12-10' }]; },
   async geraete() { return [{ id: 9, kennung: 'L1', rolle: 'lager', bezeichnung: 'Lager-Tablet', gesperrt: false }]; },
@@ -229,4 +230,29 @@ test('Warnungen: Übersicht, Pflegeliste, Schwellen nur mit lager.einstellungen;
   assert.equal(pruefungen, vorher + 1);
   assert.equal((await rufe('gf', 'PUT', '/einstellungen/warnen', { wert: '1' })).status, 200);
   assert.equal((await rufe('gashandel', 'GET', '/status')).daten.rechte.artikelBearbeiten, true);
+});
+
+test('Eigenverbrauch (PR 6): Mitarbeiter entnimmt, bucht aber keinen Abgang oder Schwund; Einstand nur mit artikel.einkauf', async () => {
+  orte[10].gezaehlt_am = new Date();
+  const ev = { art: 'eigenverbrauch', lagerOrtId: 10, bereich: 'zeltverleih', positionen: [{ artikelNr: '7801100', menge1: 1, menge2: 1 }] };
+  assert.equal((await rufe('mitarbeiter', 'POST', '/buchungen/vorschau', ev)).status, 200);
+  assert.equal((await rufe('mitarbeiter', 'POST', '/buchungen', ev)).status, 201);
+  assert.equal((await rufe('mitarbeiter', 'POST', '/buchungen', { ...ev, art: 'abgang' })).status, 403);
+  assert.equal((await rufe('mitarbeiter', 'POST', '/buchungen', { ...ev, art: 'schwund', grund: 'x' })).status, 403);
+  assert.equal((await rufe('zelt', 'POST', '/buchungen', { ...ev, art: 'schwund', grund: 'x' })).status, 201);
+  const s = await rufe('mitarbeiter', 'GET', '/status');
+  assert.equal(s.daten.rechte.entnahme, true);
+  assert.equal(s.daten.rechte.einkauf, false);
+  const e = await rufe('mitarbeiter', 'GET', '/entnahme?bereich=zeltverleih');
+  assert.equal(e.status, 200);
+  assert.equal(e.daten.oft[0].entnahmen, 4);
+  assert.ok(e.daten.bereiche.verwaltung);
+  const j1 = await rufe('mitarbeiter', 'GET', '/journal');
+  assert.ok(j1.daten.zeilen.length && j1.daten.zeilen.every((z) => !('einstand_cent' in z)), 'Mitarbeiter sieht keinen Einstand');
+  const j2 = await rufe('gashandel', 'GET', '/journal');
+  assert.equal(j2.daten.zeilen[0].einstand_cent, 3344);
+  const c1 = await rufe('mitarbeiter', 'GET', '/journal.csv');
+  assert.ok(!c1.daten.includes('Einstand') && !c1.daten.includes('33,44'));
+  const c2 = await rufe('gf', 'GET', '/journal.csv');
+  assert.ok(c2.daten.includes('Einstand netto €'));
 });

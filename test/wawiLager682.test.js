@@ -9,7 +9,8 @@ const path = require('node:path');
 
 let journal; let orte; let protokoll; let verbindungen;
 const ARTIKEL = [
-  { id: 1, artikel_nr: '7801100', bezeichnung: 'Propan 11 kg', typ: 'F', pfand_artikel_nr: '7801200', bestand_fuehren: null, aktiv: 1 },
+  { id: 1, artikel_nr: '7801100', bezeichnung: 'Propan 11 kg', typ: 'F', pfand_artikel_nr: '7801200', bestand_fuehren: null, aktiv: 1, ek_gruppe: 'propan', kg_fuellung: '11.00' },
+  { id: 4, artikel_nr: 'Z1', bezeichnung: 'Zeltplane', typ: 'Z', bestand_fuehren: 1, aktiv: 1 },
   { id: 2, artikel_nr: '7801200', bezeichnung: 'Pfand 11 kg', typ: 'P', pfand_artikel_nr: null, bestand_fuehren: null, aktiv: 1 },
   { id: 3, artikel_nr: 'VERS', bezeichnung: 'Versand', typ: 'D', bestand_fuehren: null, aktiv: 1 },
 ];
@@ -19,6 +20,7 @@ function antwort(sql, werte) {
   if (/FROM lager_ort WHERE id IN/.test(sql)) return [orte.filter((o) => werte[0].includes(o.id))];
   if (/schluessel = 'beim-fuellen'/.test(sql)) return [[{ id: 13 }]];
   if (/FROM gas_artikel/.test(sql)) return [ARTIKEL];
+  if (/FROM gas_ek_preis/.test(sql)) return [[{ ek_gruppe: 'propan', gueltig_ab: '2026-11-11', preis_netto: '1.52', preisbasis: 'kg' }, { ek_gruppe: 'propan', gueltig_ab: '2027-01-01', preis_netto: '9.99', preisbasis: 'kg' }]];
   if (/FROM lager_bewegung\s+WHERE lager_ort_id IN/.test(sql)) {
     const m = new Map();
     for (const z of journal) if (werte[0].includes(z.lager_ort_id)) { const k = `${z.artikel_id}|${z.lager_ort_id}|${z.zustand}`; m.set(k, (m.get(k) || 0) + z.menge); }
@@ -26,8 +28,8 @@ function antwort(sql, werte) {
   }
   if (/INSERT INTO lager_bewegung/.test(sql)) {
     for (const r of werte[0]) {
-      const [vorgang_id, wirksam_am, art, artikel_id, artikel_nr, lager_ort_id, zustand, menge, kunde_nr, quelle, quelle_ref, grund, von_id, von_name] = r;
-      journal.push({ vorgang_id, wirksam_am, art, artikel_id, artikel_nr, lager_ort_id, zustand, menge, kunde_nr, quelle, quelle_ref, grund, von_id, von_name });
+      const [vorgang_id, wirksam_am, art, artikel_id, artikel_nr, lager_ort_id, zustand, menge, kunde_nr, quelle, quelle_ref, bereich, zweck, grund, einstand_cent, von_id, von_name] = r;
+      journal.push({ vorgang_id, wirksam_am, art, artikel_id, artikel_nr, lager_ort_id, zustand, menge, kunde_nr, quelle, quelle_ref, bereich, zweck, grund, einstand_cent, von_id, von_name });
     }
     return [{ affectedRows: werte[0].length }];
   }
@@ -121,4 +123,34 @@ test('Datum: leer = jetzt, heute = jetzt, früher = 12 Uhr, Zukunft abgelehnt', 
   assert.throws(() => lager.wirksamAm('2026-12-12', jetzt), /Zukunft/);
   assert.throws(() => lager.wirksamAm('2026-02-30', jetzt), /ungültig/);
   assert.throws(() => lager.wirksamAm('11.12.2026', jetzt), /JJJJ-MM-TT/);
+});
+
+test('Eigenverbrauch (PR 6): voll minus, Leergut zurück, Bereich und Zweck, Einstand aus der Preisgruppe zum Tag', async () => {
+  orte[0].gezaehlt_am = '2026-12-01';
+  const jetzt = new Date(2026, 11, 11, 10, 0);
+  await lager.buche({ art: 'eigenverbrauch', lagerOrtId: 10, bereich: 'zeltverleih', zweck: 'Heizung Fest Prien', entnommenVon: 'Sepp',
+    positionen: [{ artikelNr: '7801100', menge1: 2, menge2: 2 }, { artikelNr: 'Z1', menge1: 1 }] }, user, { jetzt });
+  assert.deepEqual(journal.map((z) => [z.artikel_nr, z.zustand, z.menge, z.einstand_cent]),
+    [['7801100', 'voll', -2, 3344], ['7801200', 'leer', 2, null], ['Z1', 'stueck', -1, null]]);
+  assert.ok(journal.every((z) => z.art === 'eigenverbrauch' && z.bereich === 'zeltverleih' && z.zweck === 'Heizung Fest Prien' && z.grund === 'entnommen von Sepp' && z.von_name === 'Test Person'));
+});
+
+test('Eigenverbrauch ohne gültigen Bereich wird abgelehnt, nichts geschrieben', async () => {
+  orte[0].gezaehlt_am = '2026-12-01';
+  await assert.rejects(lager.buche({ art: 'eigenverbrauch', lagerOrtId: 10, bereich: 'privat', positionen: [{ artikelNr: '7801100', menge1: 1 }] }, user), /Bereich/);
+  assert.equal(journal.length, 0);
+});
+
+test('Schwund und Defekt (PR 6): getrennte Zeilen, Grund Pflicht, Projekt als Beleg, Einstand', async () => {
+  orte[0].gezaehlt_am = '2026-12-01';
+  await assert.rejects(lager.buche({ art: 'schwund', lagerOrtId: 10, positionen: [{ artikelNr: '7801100', menge1: 1 }] }, user), /Grund/);
+  await assert.rejects(lager.buche({ art: 'schwund', lagerOrtId: 10, grund: 'x', positionen: [{ artikelNr: '7801100', menge1: 1, menge2: 2 }] }, user), /defekt/);
+  await lager.buche({ art: 'schwund', lagerOrtId: 10, grund: 'nach Fest nicht zurück', projekt: 'P-2026-114',
+    positionen: [{ artikelNr: '7801100', menge1: 3, menge2: 1 }, { artikelNr: '7801200', menge1: 2 }] }, user, { jetzt: new Date(2026, 11, 11, 10, 0) });
+  assert.deepEqual(journal.map((z) => [z.artikel_nr, z.zustand, z.menge, z.grund, z.einstand_cent]), [
+    ['7801100', 'voll', -2, 'Schwund: nach Fest nicht zurück', 3344],
+    ['7801100', 'voll', -1, 'Defekt: nach Fest nicht zurück', 1672],
+    ['7801200', 'leer', -2, 'Schwund: nach Fest nicht zurück', null],
+  ]);
+  assert.ok(journal.every((z) => z.art === 'schwund' && z.quelle_ref === 'P-2026-114'));
 });

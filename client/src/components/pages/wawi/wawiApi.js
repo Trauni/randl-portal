@@ -34,6 +34,8 @@ export const ORT_ART = { lager: 'Lager', aussenlager: 'Außenlager', fahrzeug: '
 export const ART = { eingang: 'Wareneingang', abgang: 'Abgang', umlagerung: 'Umlagerung', eigenverbrauch: 'Eigenverbrauch', inventur: 'Inventur', schwund: 'Schwund', ruecknahme: 'Rücknahme', korrektur: 'Korrektur' };
 export const QUELLE = { hand: 'von Hand', inventur: 'Inventur', beleg: 'Beleg', tour: 'Tour' };
 export const ORT_MIT_BESTAND = ['lager', 'aussenlager', 'fahrzeug'];
+export const BEREICHE = { zeltverleih: 'Zeltverleih', maschinenbau: 'Maschinenbau', gashandel: 'Gashandel', verwaltung: 'Verwaltung' };
+export const euro = (cent) => (cent == null ? '–' : (cent / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' }));
 
 const fmt = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 });
 export const zahl = (n) => fmt.format(Number(n) || 0);
