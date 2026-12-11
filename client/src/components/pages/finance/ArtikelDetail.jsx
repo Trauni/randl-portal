@@ -8,6 +8,7 @@ import LexwareAnlegen from './artikel/LexwareAnlegen';
 import EinkaufTab from './artikel/EinkaufTab';
 import VerlaufTab from './artikel/VerlaufTab';
 import { FELD } from './artikel/artikelFelder';
+import { useWawiStatus } from '../wawi/wawiApi';
 
 // #606 Artikel (Detail): alle Angaben eines Artikels in Reitern. Teil 3 von 4.
 // Stammdaten, Flaschen, ADR und Gewicht, Preis (mit Preisprotokoll), Einkauf (nur artikel.einkauf), Verlauf.
@@ -15,7 +16,7 @@ import { FELD } from './artikel/artikelFelder';
 const TYPEN = { F: 'Füllung', P: 'Pfand / Leergut', S: 'Kaufflasche (Steuer/Nutzung)', V: 'Provision', Z: 'Zubehör', D: 'Dienstleistung / Versand' };
 
 // Gasart gibt es nur bei Füllungen (eine Kappe hat keine)
-const felderStamm = (typ) => [FELD.bezeichnung, FELD.typ, ...(typ === 'F' ? [FELD.gasart] : []), FELD.mwst_satz, FELD.shop_sichtbar, FELD.aktiv];
+const felderStamm = (typ, wawi) => [FELD.bezeichnung, FELD.typ, ...(typ === 'F' ? [FELD.gasart] : []), FELD.mwst_satz, FELD.shop_sichtbar, FELD.aktiv, ...(wawi ? [FELD.bestand_fuehren] : [])];
 const FELDER_FLASCHEN = [FELD.pfand_artikel_nr, FELD.kaufflasche_artikel_nr];
 const FELDER_ADR = [FELD.un_nr, FELD.gefahrklasse, FELD.bezadr, FELD.ggvs_faktor, FELD.fuellgewicht_kg, FELD.leergewicht_kg, FELD.fuellmenge, FELD.fuellmenge_einheit];
 
@@ -28,6 +29,7 @@ export default function ArtikelDetail() {
   const { hasArea } = useAuth();
   const canEdit = hasArea('artikel.bearbeiten');
   const zeigeEinkauf = hasArea('artikel.einkauf');
+  const wawiAktiv = !!useWawiStatus()?.aktiv;   // #682: „Bestand führen“ nur, wenn die Warenwirtschaft an ist
 
   const [daten, setDaten] = useState(null);
   const [fehler, setFehler] = useState('');
@@ -116,7 +118,7 @@ export default function ArtikelDetail() {
                 <div className="ui-feld"><span>Lexware-Kennzeichen</span><span>{artikel.lexware ? <><Tag tone={artikel.lexware.shop === 'sichtbar' ? 'ok' : 'mute'}>{artikel.lexware.nummer.split('-')[0]}-</Tag>{artikel.shop_abweichend && <> <Tag tone="warn">weicht vom Portal ab</Tag></>}</> : '–'}</span><span className="ui-table-sub">Der Shop folgt heute noch diesem Präfix, nicht dem Schalter unten.</span></div>
                 <div className="ui-feld"><span>Sparte</span><b>{artikel.sparte || '–'}</b><span className="ui-table-sub">aus dem Lexware-Präfix (RG, PFAND, GZ = Gashandel)</span></div>
                 <div className="ui-feld"><span>Einheit</span><b>{artikel.einheit || '–'}</b><span className="ui-table-sub">wie in Lexware</span></div>
-                {imStamm ? formular(felderStamm(artikel.typ), 'stamm-' + artikel.typ) : <div className="ui-feld"><span>Bezeichnung</span><span>{artikel.bezeichnung}</span><span className="ui-table-sub">aus Lexware</span></div>}
+                {imStamm ? formular(felderStamm(artikel.typ, wawiAktiv), `stamm-${artikel.typ}-${wawiAktiv}`) : <div className="ui-feld"><span>Bezeichnung</span><span>{artikel.bezeichnung}</span><span className="ui-table-sub">aus Lexware</span></div>}
               </>
             )}
             {tab === 'flaschen' && (

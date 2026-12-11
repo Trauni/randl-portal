@@ -8,6 +8,8 @@
  *  - Fahrer-App: "aktiv" | "inaktiv" (nur aktive Artikel gehen an die App); dazu `luecken` = was für die App noch fehlt
  */
 
+const { fuehrtBestand } = require('./wawiRegeln');
+
 // Nummer ohne Lexware-Präfix (RG-, NRG-, PFAND-, GZ-) = Schlüssel im Stamm
 const stammNr = (nr) => String(nr || '').trim().replace(/^(N?RG|PFAND|GZ)-/i, '');
 const imShopNachPraefix = (nr) => /^N?RG-/i.test(String(nr || ''));
@@ -139,6 +141,9 @@ function verbinde({ stamm, lexware = [], ser = [], lexwareVerfuegbar = true }) {
       luecken: fehlt,
       ek_gruppe: a?.ek_gruppe ?? null,
       shop_sichtbar: portalWert == null ? null : portalWert ? 1 : 0,
+      // Warenwirtschaft (#682): gespeicherte Entscheidung (leer = nach Typ) und was daraus folgt
+      bestand_fuehren: a && a.bestand_fuehren != null ? Number(a.bestand_fuehren) : null,
+      fuehrt_bestand: a ? fuehrtBestand(a) : false,
       shop_status: shopStatus,
       shop_abweichend: shopAbweichend,
     };

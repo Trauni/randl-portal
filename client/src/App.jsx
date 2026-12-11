@@ -24,6 +24,9 @@ import Einstellungen from './components/pages/finance/Einstellungen';
 import FahrerApp from './components/pages/FahrerApp';
 import Belege from './components/pages/finance/Belege';
 import Disposition from './components/pages/finance/Disposition';
+import WawiBestaende from './components/pages/wawi/Bestaende';
+import WawiBuchungen from './components/pages/wawi/Buchungen';
+import WawiEinstellungen from './components/pages/wawi/WawiEinstellungen';
 import { CmsEditorPage } from './components/pages/content/CmsEditor'
 import { InhalteWebsite, InhalteShop, AlterSeitenLink } from './components/pages/content/InhalteZentrale'
 import InhalteUebersicht from './components/pages/content/InhalteUebersicht'
@@ -104,6 +107,11 @@ function AppRoutes() {
         <Route path="gashandel/artikel" element={<Navigate to="/gashandel/artikel/liste" replace />} />
         <Route path="gashandel/artikel/liste" element={<ArtikelListe />} />
         <Route path="gashandel/artikel/:nr" element={<ArtikelDetail />} />
+        {/* #682 Warenwirtschaft: Seiten prüfen den Schalter selbst (API antwortet 409, solange sie aus ist) */}
+        <Route path="wawi" element={<Navigate to="/wawi/bestand" replace />} />
+        <Route path="wawi/bestand" element={hasArea('artikel.lesen') ? <WawiBestaende /> : <Navigate to="/dashboard" replace />} />
+        <Route path="wawi/buchungen" element={hasArea('artikel.lesen') ? <WawiBuchungen /> : <Navigate to="/dashboard" replace />} />
+        <Route path="wawi/einstellungen" element={hasArea('lager.einstellungen') ? <WawiEinstellungen /> : <Navigate to="/dashboard" replace />} />
         <Route path="gashandel/einkaufspreise" element={<EinkaufspreiseWeiter />} />
         <Route path="gashandel/einstellungen" element={<Einstellungen />} />
         <Route path="gashandel/belege" element={<Belege />} />

@@ -148,6 +148,11 @@ app.use('/api/finance/price-tool', requireArea('gashandel.preise'), financePrice
 app.use('/api/finance/artikelstamm', requireArea('artikel.bearbeiten'), financeArtikelstammRouter);
 app.use('/api/finance/artikelliste', requireArea('artikel.lesen'), financeArtikellisteRouter);
 app.use('/api/finance/ek-preise', requireArea('artikel.einkauf'), financeEkPreiseRouter);
+// #682 Warenwirtschaft: Bestand, Buchungen, Lagerorte. Alles hinter dem Schalter „aktiv“ (wawi_einstellung), Not-Aus WAWI_AUS=1.
+app.use('/api/wawi', requireArea('artikel.lesen'), require('./src/routes/api/wawi').erstelleWawiRouter({
+  store: require('./src/services/wawiLager'),
+  darf: (req, recht) => require('./src/utils/permissions').hasArea(req.session.user.role, req.session.user.accessTags, recht),
+}));
 app.use('/api/content/cms',    requireArea('content'), contentCmsRouter);
 app.use('/api/content/bilder', requireArea('content'), contentBilderRouter);
 app.use('/api/content/galerie', requireArea('content'), contentGalerieRouter);

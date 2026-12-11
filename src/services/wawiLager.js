@@ -1,0 +1,253 @@
+/**
+ * Warenwirtschaft (#682, PR 1): Schalter, Lagerorte, Buchen von Hand, Bestand und Journal.
+ *
+ * Bestand = Summe der Zeilen in lager_bewegung je Artikel, Ort und Zustand. Es gibt keine zweite Bestandstabelle.
+ * Rechenregeln stehen in src/utils/wawiRegeln.js (ohne Datenbank, mit Tests); hier wird nur gelesen und geschrieben.
+ * Liest gas_artikel und fahrer_ladebasis, schreibt nur in wawi_einstellung, lager_ort und lager_bewegung.
+ * Eine Verbindung je Buchung, kurze Transaktion; die beteiligten Lagerorte werden gesperrt, damit zwei Inventuren
+ * am selben Ort nicht gegeneinander rechnen.
+ */
+const crypto = require('node:crypto');
+const { getPool } = require('../db');
+const R = require('../utils/wawiRegeln');
+
+const ausGeschaltet = () => process.env.WAWI_AUS === '1';
+
+async function schalter(pool = getPool()) {
+  const [rows] = await pool.query('SELECT schluessel, wert FROM wawi_einstellung');
+  return R.wirksameSchalter(rows, { aus: ausGeschaltet() });
+}
+
+/** Gespeicherte Werte (ohne WAWI_AUS) für die Einstellungsseite. */
+async function schalterGespeichert() {
+  const [rows] = await getPool().query('SELECT schluessel, wert, geaendert_von, geaendert_am FROM wawi_einstellung');
+  return rows;
+}
+
+async function setzeSchalter(schluessel, wert, von) {
+  const w = R.pruefeSchalter(schluessel, wert);
+  if (schluessel === 'standard_lager_id' && w) {
+    const [o] = await getPool().query('SELECT art FROM lager_ort WHERE id = ?', [Number(w)]);
+    if (!o.length) throw new R.WawiFehler('Lagerort gibt es nicht');
+    if (!R.hatBestand(o[0])) throw new R.WawiFehler('Standard-Lager muss ein Lager mit eigenem Bestand sein');
+  }
+  await getPool().query(
+    `INSERT INTO wawi_einstellung (schluessel, wert, geaendert_von) VALUES (?, ?, ?)
+     ON DUPLICATE KEY UPDATE wert = VALUES(wert), geaendert_von = VALUES(geaendert_von)`, [schluessel, w, von || null]);
+}
+
+const ORT_SPALTEN = 'id, schluessel, name, art, sparte_gruppe_id, ladebasis_id, fahrzeug, geraet_id, aktiv, sortierung, gezaehlt_am, gezaehlt_von';
+
+async function orte(conn = getPool()) {
+  const [rows] = await conn.query(`SELECT ${ORT_SPALTEN} FROM lager_ort ORDER BY sortierung, name`);
+  return rows;
+}
+
+async function ortNachId(id) {
+  const [rows] = await getPool().query(`SELECT ${ORT_SPALTEN} FROM lager_ort WHERE id = ?`, [Number(id)]);
+  return rows[0] || null;
+}
+
+async function legeOrtAn(eingabe) {
+  const w = R.pruefeOrt(eingabe, { neu: true });
+  const basis = R.ortSchluessel(w.name);
+  const [vorhanden] = await getPool().query('SELECT schluessel FROM lager_ort WHERE schluessel LIKE ?', [`${basis}%`]);
+  const belegt = new Set(vorhanden.map((r) => r.schluessel));
+  let schluessel = basis;
+  for (let i = 2; belegt.has(schluessel); i++) schluessel = `${basis}-${i}`;
+  const [[{ s }]] = await getPool().query('SELECT COALESCE(MAX(sortierung), 0) + 10 AS s FROM lager_ort WHERE art <> \'zaehler\'');
+  const [r] = await getPool().query(
+    'INSERT INTO lager_ort (schluessel, name, art, ladebasis_id, fahrzeug, geraet_id, sortierung) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [schluessel, w.name, w.art, w.ladebasis_id ?? null, w.fahrzeug ?? null, w.geraet_id ?? null, w.sortierung ?? s]);
+  return ortNachId(r.insertId);
+}
+
+async function aendereOrt(id, eingabe) {
+  const alt = await ortNachId(id);
+  if (!alt) return null;
+  const w = R.pruefeOrt(eingabe, { neu: false });
+  // Zähler bleiben, wie sie sind (Name und Aktiv änderbar, die Art nicht)
+  if (alt.art === 'zaehler' && 'art' in w) delete w.art;
+  if ('art' in w && w.art !== alt.art) {
+    const [[{ n }]] = await getPool().query('SELECT COUNT(*) AS n FROM lager_bewegung WHERE lager_ort_id = ?', [alt.id]);
+    if (Number(n)) throw new R.WawiFehler('Die Art lässt sich nicht mehr ändern, es gibt schon Buchungen an diesem Ort');
+  }
+  const felder = Object.keys(w);
+  if (felder.length) await getPool().query(`UPDATE lager_ort SET ${felder.map((f) => `${f} = ?`).join(', ')} WHERE id = ?`, [...felder.map((f) => w[f]), alt.id]);
+  return ortNachId(alt.id);
+}
+
+const ARTIKEL_SPALTEN = 'id, artikel_nr, bezeichnung, typ, gasart, pfand_artikel_nr, kaufflasche_artikel_nr, bestand_fuehren, aktiv';
+
+/** Alle Stamm-Artikel als Karte nach Nummer (für die Regeln). */
+async function artikelKarte(conn = getPool()) {
+  const [rows] = await conn.query(`SELECT ${ARTIKEL_SPALTEN} FROM gas_artikel`);
+  return Object.fromEntries(rows.map((a) => [a.artikel_nr, a]));
+}
+
+/** Artikel, die Bestand führen, für die Auswahl beim Buchen. */
+async function artikelMitBestand() {
+  const karte = await artikelKarte();
+  return Object.values(karte).filter(R.fuehrtBestand)
+    .map((a) => ({ id: a.id, artikel_nr: a.artikel_nr, bezeichnung: a.bezeichnung, typ: a.typ, gasart: a.gasart, aktiv: !!a.aktiv,
+      pfand_artikel_nr: a.pfand_artikel_nr || null, leergut_artikel_nr: a.typ === 'F' ? R.leergutArtikelNr(a) : null, zustaende: R.zustaendeVon(a) }))
+    .sort((x, y) => x.artikel_nr.localeCompare(y.artikel_nr));
+}
+
+async function summen(conn, ortIds) {
+  if (!ortIds.length) return [];
+  const [rows] = await conn.query(
+    `SELECT artikel_id, lager_ort_id, zustand, SUM(menge) AS menge FROM lager_bewegung
+      WHERE lager_ort_id IN (?) GROUP BY artikel_id, lager_ort_id, zustand`, [ortIds]);
+  return rows;
+}
+
+/** Bestand je Artikel an einem Ort: [{ artikel_nr, bezeichnung, typ, gasart, voll, leer, stueck, letzte }] */
+async function bestand(ortId) {
+  const [rows] = await getPool().query(
+    `SELECT b.artikel_id, MAX(b.artikel_nr) AS artikel_nr_abbild, a.artikel_nr, a.bezeichnung, a.typ, a.gasart,
+            SUM(CASE WHEN b.zustand = 'voll' THEN b.menge ELSE 0 END) AS voll,
+            SUM(CASE WHEN b.zustand = 'leer' THEN b.menge ELSE 0 END) AS leer,
+            SUM(CASE WHEN b.zustand = 'stueck' THEN b.menge ELSE 0 END) AS stueck,
+            MAX(b.gebucht_am) AS letzte
+       FROM lager_bewegung b LEFT JOIN gas_artikel a ON a.id = b.artikel_id
+      WHERE b.lager_ort_id = ?
+      GROUP BY b.artikel_id, a.artikel_nr, a.bezeichnung, a.typ, a.gasart
+      ORDER BY COALESCE(a.artikel_nr, MAX(b.artikel_nr))`, [Number(ortId)]);
+  return rows.map((r) => ({
+    artikel_id: r.artikel_id, artikel_nr: r.artikel_nr || r.artikel_nr_abbild, bezeichnung: r.bezeichnung || '(nicht mehr im Stamm)',
+    typ: r.typ, gasart: r.gasart, voll: Number(r.voll), leer: Number(r.leer), stueck: Number(r.stueck), letzte: r.letzte,
+  }));
+}
+
+/** Zahl der Artikel mit Bestand je Ort (für die Auswahl oben auf der Bestandsseite). */
+async function ortUebersicht() {
+  const [rows] = await getPool().query(
+    `SELECT lager_ort_id, COUNT(DISTINCT artikel_id) AS artikel, SUM(menge < 0) AS negativ_zeilen
+       FROM (SELECT lager_ort_id, artikel_id, zustand, SUM(menge) AS menge FROM lager_bewegung GROUP BY lager_ort_id, artikel_id, zustand HAVING SUM(menge) <> 0) s
+      GROUP BY lager_ort_id`);
+  return Object.fromEntries(rows.map((r) => [r.lager_ort_id, { artikel: Number(r.artikel), negativ: Number(r.negativ_zeilen) }]));
+}
+
+const text = (v, max) => {
+  const t = String(v ?? '').trim();
+  if (t.length > max) throw new R.WawiFehler(`höchstens ${max} Zeichen`);
+  return t || null;
+};
+
+/** Fachliches Datum: leer = jetzt; sonst JJJJ-MM-TT, nicht in der Zukunft. */
+function wirksamAm(datum, jetzt = new Date()) {
+  if (!datum) return jetzt;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(datum))) throw new R.WawiFehler('Datum als JJJJ-MM-TT');
+  const [j, m, t] = String(datum).split('-').map(Number);
+  const d = new Date(j, m - 1, t, 12, 0, 0);
+  if (Number.isNaN(d.getTime()) || d.getDate() !== t) throw new R.WawiFehler('Datum ungültig');
+  const heute = new Date(jetzt.getFullYear(), jetzt.getMonth(), jetzt.getDate());
+  if (d >= new Date(heute.getTime() + 86400000)) throw new R.WawiFehler('Datum liegt in der Zukunft');
+  if (d.toDateString() === jetzt.toDateString()) return jetzt;
+  return d;
+}
+
+/** Kopfangaben einer Buchung in die Spalten des Journals. */
+function kopfSpalten(e) {
+  if (e.art === 'eingang') {
+    const lieferant = text(e.lieferant, 120);
+    return { quelle: 'hand', quelle_ref: text(e.lieferschein, 60), grund: lieferant ? `Lieferant: ${lieferant}` : null, kunde_nr: null };
+  }
+  if (e.art === 'abgang') return { quelle: 'hand', quelle_ref: text(e.beleg, 60), kunde_nr: text(e.kunde, 20), grund: text(e.anlass, 200) };
+  if (e.art === 'umlagerung') return { quelle: 'hand', quelle_ref: null, kunde_nr: null, grund: text(e.anlass, 200) };
+  const von = text(e.gezaehltVon, 120);
+  return { quelle: 'inventur', quelle_ref: null, kunde_nr: null, grund: von ? `gezählt von ${von}` : null };
+}
+
+/**
+ * Buchung rechnen und (ohne vorschau) schreiben.
+ * eingabe: { art, lagerOrtId | vonOrtId+nachOrtId, datum?, positionen | gezaehlt, Kopf: lieferant, lieferschein, kunde, beleg, anlass, gezaehltVon }
+ * @returns { vorgangId, zeilen, danach, gezaehlt? }
+ */
+async function buche(eingabe, user = {}, { vorschau = false, jetzt = new Date() } = {}) {
+  const e = eingabe || {};
+  if (!R.ARTEN_HAND[e.art]) throw new R.WawiFehler('Buchungsart unbekannt');
+  const kopf = kopfSpalten(e);
+  const wirksam = wirksamAm(e.datum, jetzt);
+  const ortIds = (e.art === 'umlagerung' ? [e.vonOrtId, e.nachOrtId] : [e.lagerOrtId]).map(Number).filter(Number.isInteger);
+
+  const conn = vorschau ? getPool() : await getPool().getConnection();
+  try {
+    if (!vorschau) await conn.beginTransaction();
+    // Beteiligte Orte sperren (Vorschau: nur lesen)
+    const [ortZeilen] = ortIds.length
+      ? await conn.query(`SELECT ${ORT_SPALTEN} FROM lager_ort WHERE id IN (?)${vorschau ? '' : ' FOR UPDATE'}`, [ortIds])
+      : [[]];
+    const [fuellen] = await conn.query("SELECT id FROM lager_ort WHERE schluessel = 'beim-fuellen' AND aktiv = 1");
+    const fuellenOrtId = fuellen[0]?.id ?? null;
+    const orteKarte = Object.fromEntries(ortZeilen.map((o) => [o.id, o]));
+    const artikel = await artikelKarte(conn);
+
+    let zeilen; let gezaehlt;
+    if (e.art === 'inventur') {
+      const ort = orteKarte[Number(e.lagerOrtId)];
+      const soll = R.sollKarte(await summen(conn, ort ? [ort.id] : []));
+      ({ zeilen, gezaehlt } = R.inventurZeilen({ ort, gezaehlt: e.gezaehlt }, artikel, soll));
+    } else {
+      zeilen = R.zeilenAusBuchung(e, artikel, orteKarte, { fuellenOrtId });
+    }
+    const betroffen = [...new Set(zeilen.map((z) => z.lagerOrtId))];
+    const vorher = R.sollKarte(await summen(conn, betroffen));
+    const ortName = (id) => orteKarte[id]?.name || (id === fuellenOrtId ? 'Beim Füllen' : String(id));
+    const danach = R.bestandDanach(zeilen, vorher).map((d) => ({ ...d, lagerOrt: ortName(d.lagerOrtId), bezeichnung: artikel[d.artikelNr]?.bezeichnung || '' }));
+    const ergebnis = { zeilen: zeilen.map((z) => ({ ...z, lagerOrt: ortName(z.lagerOrtId) })), danach, gezaehlt: gezaehlt || null };
+    if (vorschau) return ergebnis;
+
+    const vorgangId = crypto.randomUUID();
+    const vonName = user.fullName || user.username || null;
+    if (zeilen.length) {
+      await conn.query(
+        `INSERT INTO lager_bewegung (vorgang_id, wirksam_am, art, artikel_id, artikel_nr, lager_ort_id, zustand, menge,
+           kunde_nr, quelle, quelle_ref, grund, von_id, von_name) VALUES ?`,
+        [zeilen.map((z) => [vorgangId, wirksam, e.art, z.artikelId, z.artikelNr, z.lagerOrtId, z.zustand, z.menge,
+          kopf.kunde_nr, kopf.quelle, kopf.quelle_ref, kopf.grund, user.id || null, vonName])]);
+    }
+    if (e.art === 'inventur') {
+      await conn.query('UPDATE lager_ort SET gezaehlt_am = ?, gezaehlt_von = ? WHERE id = ?', [wirksam, vonName, Number(e.lagerOrtId)]);
+    }
+    await conn.commit();
+    console.log('[WaWi] gebucht:', e.art, zeilen.length, 'Zeilen, Vorgang', vorgangId, 'von', user.username || vonName);
+    return { vorgangId, ...ergebnis };
+  } catch (err) {
+    if (!vorschau) await conn.rollback().catch(() => {});
+    throw err;
+  } finally {
+    if (!vorschau) conn.release();
+  }
+}
+
+/**
+ * Journal mit Filtern. filter: { von, bis (JJJJ-MM-TT), artikel, ortId, quelle ('auto'|'hand'|''), art, limit, offset }
+ */
+async function journal(filter = {}, { maxLimit = 500 } = {}) {
+  const wo = [];
+  const werte = [];
+  const datum = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null);
+  if (datum(filter.von)) { wo.push('b.wirksam_am >= ?'); werte.push(`${datum(filter.von)} 00:00:00`); }
+  if (datum(filter.bis)) { wo.push('b.wirksam_am < DATE_ADD(?, INTERVAL 1 DAY)'); werte.push(datum(filter.bis)); }
+  if (filter.artikel) { wo.push('b.artikel_nr = ?'); werte.push(String(filter.artikel).slice(0, 16)); }
+  if (filter.ortId && /^\d+$/.test(String(filter.ortId))) { wo.push('b.lager_ort_id = ?'); werte.push(Number(filter.ortId)); }
+  if (filter.quelle === 'hand') wo.push("b.quelle IN ('hand','inventur')");
+  else if (filter.quelle === 'auto') wo.push("b.quelle IN ('beleg','tour')");
+  if (filter.art && /^[a-z]+$/.test(filter.art)) { wo.push('b.art = ?'); werte.push(filter.art); }
+  const limit = Math.min(Math.max(Number(filter.limit) || 100, 1), maxLimit);
+  const offset = Math.max(Number(filter.offset) || 0, 0);
+  const where = wo.length ? `WHERE ${wo.join(' AND ')}` : '';
+  const [rows] = await getPool().query(
+    `SELECT b.id, b.vorgang_id, b.gebucht_am, b.wirksam_am, b.art, b.artikel_nr, a.bezeichnung, a.typ, a.gasart, b.zustand, b.menge,
+            b.lager_ort_id, o.name AS lager_ort_name, b.quelle, b.quelle_ref, b.kunde_nr, b.grund, b.von_name
+       FROM lager_bewegung b LEFT JOIN gas_artikel a ON a.id = b.artikel_id LEFT JOIN lager_ort o ON o.id = b.lager_ort_id
+      ${where} ORDER BY b.id DESC LIMIT ? OFFSET ?`, [...werte, limit + 1, offset]);
+  return { zeilen: rows.slice(0, limit).map((r) => ({ ...r, menge: Number(r.menge) })), mehr: rows.length > limit };
+}
+
+module.exports = {
+  schalter, schalterGespeichert, setzeSchalter, orte, ortNachId, legeOrtAn, aendereOrt,
+  artikelMitBestand, bestand, ortUebersicht, buche, journal, wirksamAm, ausGeschaltet,
+};

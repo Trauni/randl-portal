@@ -1,0 +1,124 @@
+/**
+ * Warenwirtschaft (#682, PR 1). Eingehängt unter /api/wawi mit requireArea('artikel.lesen').
+ *
+ *   GET   /status                    { aktiv, aus, rechte }       immer, auch ausgeschaltet (für das Menü)
+ *   GET   /orte                      Lagerorte mit Zählstand
+ *   GET   /artikel                   Artikel, die Bestand führen (Auswahl beim Buchen)
+ *   GET   /bestand?ort=ID            Bestand je Artikel an einem Ort
+ *   POST  /buchungen/vorschau        was eine Buchung bewirkt, ohne zu schreiben
+ *   POST  /buchungen                 buchen (lager.buchen, Inventur: lager.inventur)
+ *   GET   /journal                   Filter: von, bis, artikel, ort, quelle (hand|auto), art, limit, offset
+ *   GET   /journal.csv               dasselbe als CSV
+ *   GET   /einstellungen             Schalter und Lagerorte                  (lager.einstellungen)
+ *   PUT   /einstellungen/:schluessel { wert }                                (lager.einstellungen)
+ *   POST  /orte, PATCH /orte/:id     Lagerorte anlegen und ändern            (lager.einstellungen)
+ *
+ * Ist der Schalter „aktiv“ aus (oder WAWI_AUS=1), antworten alle Seiten außer Status und Einstellungen mit 409.
+ */
+const express = require('express');
+const { WawiFehler, journalAlsCsv, SCHALTER, SCHALTER_AENDERBAR } = require('../../../utils/wawiRegeln');
+
+const benutzer = (req) => {
+  const u = req.session?.user || {};
+  return { id: u.id || null, username: u.username || null, fullName: u.fullName || u.display_name || u.name || u.username || null };
+};
+
+const sicher = (fn) => async (req, res) => {
+  try { await fn(req, res); } catch (err) {
+    if (err instanceof WawiFehler) return res.status(400).json({ error: err.message });
+    console.error('[WaWi]', req.method, req.originalUrl, err);
+    res.status(500).json({ error: 'Warenwirtschaft: interner Fehler' });
+  }
+};
+
+/**
+ * store: Schnittstelle wie services/wawiLager.js
+ * darf(req, recht): Recht der angemeldeten Person
+ */
+function erstelleWawiRouter({ store, darf }) {
+  const router = express.Router();
+
+  const recht = (r) => (req, res, next) => (darf(req, r) ? next() : res.status(403).json({ error: 'Keine Berechtigung' }));
+  const aktiv = async (req, res, next) => {
+    let s;
+    try { s = await store.schalter(); } catch (err) {
+      console.error('[WaWi] Schalter:', err.message);
+      return res.status(500).json({ error: 'Warenwirtschaft: Schalter nicht lesbar' });
+    }
+    if (!s.aktiv) return res.status(409).json({ error: s.aus ? 'Warenwirtschaft ist abgeschaltet (WAWI_AUS)' : 'Warenwirtschaft ist ausgeschaltet' });
+    return next();
+  };
+
+  router.get('/status', sicher(async (req, res) => {
+    const s = await store.schalter();
+    res.json({ aktiv: s.aktiv, aus: s.aus, rechte: { buchen: darf(req, 'lager.buchen'), inventur: darf(req, 'lager.inventur'), einstellungen: darf(req, 'lager.einstellungen') } });
+  }));
+
+  router.get('/orte', aktiv, sicher(async (req, res) => {
+    const [orte, uebersicht] = await Promise.all([store.orte(), store.ortUebersicht()]);
+    res.json({ orte: orte.map((o) => ({ ...o, aktiv: !!o.aktiv, ...(uebersicht[o.id] || { artikel: 0, negativ: 0 }) })) });
+  }));
+
+  router.get('/artikel', aktiv, sicher(async (req, res) => res.json({ artikel: await store.artikelMitBestand() })));
+
+  router.get('/bestand', aktiv, sicher(async (req, res) => {
+    const id = Number(req.query.ort);
+    if (!Number.isInteger(id)) throw new WawiFehler('Lagerort fehlt');
+    const ort = await store.ortNachId(id);
+    if (!ort) return res.status(404).json({ error: 'Lagerort nicht gefunden' });
+    res.json({ ort: { ...ort, aktiv: !!ort.aktiv }, zeilen: await store.bestand(id) });
+  }));
+
+  const rechtFuerArt = (art) => (art === 'inventur' ? 'lager.inventur' : 'lager.buchen');
+
+  router.post('/buchungen/vorschau', aktiv, sicher(async (req, res) => {
+    if (!darf(req, rechtFuerArt(req.body?.art))) return res.status(403).json({ error: 'Keine Berechtigung' });
+    res.json(await store.buche(req.body || {}, benutzer(req), { vorschau: true }));
+  }));
+
+  router.post('/buchungen', aktiv, sicher(async (req, res) => {
+    if (!darf(req, rechtFuerArt(req.body?.art))) return res.status(403).json({ error: 'Keine Berechtigung' });
+    res.status(201).json(await store.buche(req.body || {}, benutzer(req)));
+  }));
+
+  const filter = (q) => ({ von: q.von, bis: q.bis, artikel: q.artikel, ortId: q.ort, quelle: q.quelle, art: q.art, limit: q.limit, offset: q.offset });
+
+  router.get('/journal', aktiv, sicher(async (req, res) => res.json(await store.journal(filter(req.query)))));
+
+  router.get('/journal.csv', aktiv, sicher(async (req, res) => {
+    const { zeilen } = await store.journal({ ...filter(req.query), limit: 20000, offset: 0 }, { maxLimit: 20000 });
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="lagerjournal-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.send('﻿' + journalAlsCsv(zeilen));
+  }));
+
+  router.get('/einstellungen', recht('lager.einstellungen'), sicher(async (req, res) => {
+    const [s, gespeichert, orte] = await Promise.all([store.schalter(), store.schalterGespeichert(), store.orte()]);
+    const info = Object.fromEntries(gespeichert.map((g) => [g.schluessel, g]));
+    res.json({
+      aus: s.aus,
+      schalter: Object.keys(SCHALTER).map((k) => ({ schluessel: k, wert: s.werte[k], aenderbar: SCHALTER_AENDERBAR.has(k), geaendert_von: info[k]?.geaendert_von || null, geaendert_am: info[k]?.geaendert_am || null })),
+      orte: orte.map((o) => ({ ...o, aktiv: !!o.aktiv })),
+    });
+  }));
+
+  router.put('/einstellungen/:schluessel', recht('lager.einstellungen'), sicher(async (req, res) => {
+    await store.setzeSchalter(req.params.schluessel, req.body?.wert, benutzer(req).fullName);
+    res.json({ ok: true });
+  }));
+
+  router.post('/orte', recht('lager.einstellungen'), sicher(async (req, res) => {
+    const o = await store.legeOrtAn(req.body || {});
+    res.status(201).json({ ...o, aktiv: !!o.aktiv });
+  }));
+
+  router.patch('/orte/:id', recht('lager.einstellungen'), sicher(async (req, res) => {
+    const o = await store.aendereOrt(Number(req.params.id), req.body || {});
+    if (!o) return res.status(404).json({ error: 'Lagerort nicht gefunden' });
+    res.json({ ...o, aktiv: !!o.aktiv });
+  }));
+
+  return router;
+}
+
+module.exports = { erstelleWawiRouter };

@@ -195,6 +195,7 @@ const VERWENDUNG = [
   ['fahrer_stopp_position', 'in Tourpositionen'],
   ['fahrer_beleg_position', 'in Lieferscheinen der Fahrer'],
   ['gas_beleg_position', 'in importierten Belegen (Gas-Auswertung)'],
+  ['lager_bewegung', 'in Lagerbuchungen der Warenwirtschaft'], // #682
 ];
 
 /** Warum ein Artikel nicht gelöscht werden darf (leer = frei). */

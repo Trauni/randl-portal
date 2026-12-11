@@ -1,0 +1,124 @@
+/**
+ * Warenwirtschaft (#682, PR 1): Ablauf im Dienst wawiLager.buche() mit einer nachgebauten Datenbank-Verbindung.
+ * Prüft Transaktion, Sperre der Lagerorte, geschriebene Journalzeilen, Vorschau ohne Schreiben und Rollback.
+ * Das SQL selbst prüft dieser Test nicht (dafür braucht es eine echte MariaDB).
+ */
+const { test, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+
+let journal; let orte; let protokoll; let verbindungen;
+const ARTIKEL = [
+  { id: 1, artikel_nr: '7801100', bezeichnung: 'Propan 11 kg', typ: 'F', pfand_artikel_nr: '7801200', bestand_fuehren: null, aktiv: 1 },
+  { id: 2, artikel_nr: '7801200', bezeichnung: 'Pfand 11 kg', typ: 'P', pfand_artikel_nr: null, bestand_fuehren: null, aktiv: 1 },
+  { id: 3, artikel_nr: 'VERS', bezeichnung: 'Versand', typ: 'D', bestand_fuehren: null, aktiv: 1 },
+];
+
+function antwort(sql, werte) {
+  protokoll.push(sql.replace(/\s+/g, ' ').trim());
+  if (/FROM lager_ort WHERE id IN/.test(sql)) return [orte.filter((o) => werte[0].includes(o.id))];
+  if (/schluessel = 'beim-fuellen'/.test(sql)) return [[{ id: 13 }]];
+  if (/FROM gas_artikel/.test(sql)) return [ARTIKEL];
+  if (/FROM lager_bewegung\s+WHERE lager_ort_id IN/.test(sql)) {
+    const m = new Map();
+    for (const z of journal) if (werte[0].includes(z.lager_ort_id)) { const k = `${z.artikel_id}|${z.lager_ort_id}|${z.zustand}`; m.set(k, (m.get(k) || 0) + z.menge); }
+    return [[...m].map(([k, menge]) => { const [artikel_id, lager_ort_id, zustand] = k.split('|'); return { artikel_id, lager_ort_id, zustand, menge: String(menge) }; })];
+  }
+  if (/INSERT INTO lager_bewegung/.test(sql)) {
+    for (const r of werte[0]) {
+      const [vorgang_id, wirksam_am, art, artikel_id, artikel_nr, lager_ort_id, zustand, menge, kunde_nr, quelle, quelle_ref, grund, von_id, von_name] = r;
+      journal.push({ vorgang_id, wirksam_am, art, artikel_id, artikel_nr, lager_ort_id, zustand, menge, kunde_nr, quelle, quelle_ref, grund, von_id, von_name });
+    }
+    return [{ affectedRows: werte[0].length }];
+  }
+  if (/UPDATE lager_ort SET gezaehlt_am/.test(sql)) {
+    Object.assign(orte.find((o) => o.id === werte[2]), { gezaehlt_am: werte[0], gezaehlt_von: werte[1] });
+    return [{ affectedRows: 1 }];
+  }
+  throw new Error(`unerwartete Abfrage: ${sql}`);
+}
+
+const pool = {
+  query: async (sql, werte) => antwort(sql, werte),
+  getConnection: async () => {
+    const c = { offen: false, commits: 0, rollbacks: 0, freigegeben: false };
+    Object.assign(c, {
+      beginTransaction: async () => { c.offen = true; },
+      commit: async () => { c.commits++; c.offen = false; },
+      rollback: async () => { c.rollbacks++; c.offen = false; },
+      release: () => { c.freigegeben = true; },
+      query: async (sql, werte) => antwort(sql, werte),
+    });
+    verbindungen.push(c);
+    return c;
+  },
+};
+// Den echten Pool durch den Nachbau ersetzen, bevor der Dienst geladen wird
+require.cache[path.join(__dirname, '..', 'src', 'db.js')] = { id: 'db', filename: 'db', loaded: true, exports: { getPool: () => pool } };
+const lager = require('../src/services/wawiLager');
+
+const user = { id: 7, username: 'test', fullName: 'Test Person' };
+beforeEach(() => {
+  journal = []; protokoll = []; verbindungen = [];
+  orte = [
+    { id: 10, name: 'Hemhof', art: 'lager', aktiv: 1, gezaehlt_am: null },
+    { id: 11, name: 'Widmann', art: 'aussenlager', aktiv: 1, gezaehlt_am: '2026-12-01' },
+  ];
+});
+
+test('Anfangsinventur schreibt die Differenz, markiert den Ort als gezählt und sperrt ihn', async () => {
+  const jetzt = new Date(2026, 11, 11, 10, 0);
+  const r = await lager.buche({ art: 'inventur', lagerOrtId: 10, gezaehltVon: 'Sepp', gezaehlt: [{ artikelNr: '7801100', voll: 12 }, { artikelNr: '7801200', leer: 3 }] }, user, { jetzt });
+  assert.equal(journal.length, 2);
+  assert.ok(journal.every((z) => z.quelle === 'inventur' && z.art === 'inventur' && z.vorgang_id === r.vorgangId && z.von_name === 'Test Person' && z.grund === 'gezählt von Sepp'));
+  assert.deepEqual(journal.map((z) => [z.artikel_nr, z.zustand, z.menge]), [['7801100', 'voll', 12], ['7801200', 'leer', 3]]);
+  assert.equal(orte[0].gezaehlt_am, jetzt);
+  assert.ok(protokoll.some((s) => /FROM lager_ort WHERE id IN \(\?\) FOR UPDATE/.test(s)), 'Ort gesperrt');
+  assert.equal(verbindungen[0].commits, 1);
+  assert.equal(verbindungen[0].freigegeben, true);
+  assert.deepEqual(r.danach.map((d) => [d.artikelNr, d.vorher, d.nachher]), [['7801100', 0, 12], ['7801200', 0, 3]]);
+});
+
+test('zweite Inventur mit gleichem Ergebnis schreibt nichts, setzt aber das Zähldatum', async () => {
+  orte[0].gezaehlt_am = '2026-12-01';
+  journal.push({ artikel_id: 1, lager_ort_id: 10, zustand: 'voll', menge: 12 });
+  const r = await lager.buche({ art: 'inventur', lagerOrtId: 10, gezaehlt: [{ artikelNr: '7801100', voll: 12 }] }, user);
+  assert.equal(r.zeilen.length, 0);
+  assert.equal(journal.length, 1);
+  assert.ok(!protokoll.some((s) => s.startsWith('INSERT')));
+  assert.notEqual(orte[0].gezaehlt_am, '2026-12-01');
+});
+
+test('Wareneingang mit Kopf: Lieferschein und Lieferant landen im Journal', async () => {
+  orte[0].gezaehlt_am = '2026-12-01';
+  await lager.buche({ art: 'eingang', lagerOrtId: 10, lieferant: 'Tyczka', lieferschein: 'LS 4711', positionen: [{ artikelNr: '7801100', menge1: 20, menge2: 18 }] }, user);
+  assert.deepEqual(journal.map((z) => [z.artikel_nr, z.lager_ort_id, z.zustand, z.menge]), [['7801100', 10, 'voll', 20], ['7801200', 10, 'leer', -18], ['7801200', 13, 'leer', 18]]);
+  assert.ok(journal.every((z) => z.quelle === 'hand' && z.quelle_ref === 'LS 4711' && z.grund === 'Lieferant: Tyczka'));
+});
+
+test('Vorschau rechnet, schreibt nichts und nimmt keine Verbindung aus dem Pool', async () => {
+  orte[0].gezaehlt_am = '2026-12-01';
+  const r = await lager.buche({ art: 'umlagerung', vonOrtId: 10, nachOrtId: 11, positionen: [{ artikelNr: '7801100', menge1: 4 }] }, user, { vorschau: true });
+  assert.equal(r.zeilen.length, 2);
+  assert.equal(journal.length, 0);
+  assert.equal(verbindungen.length, 0);
+  assert.ok(!protokoll.some((s) => /FOR UPDATE/.test(s)));
+  assert.deepEqual(r.danach.map((d) => [d.lagerOrt, d.nachher]), [['Hemhof', -4], ['Widmann', 4]]);
+});
+
+test('Fehler in der Regel: Rollback, Verbindung freigegeben, nichts geschrieben', async () => {
+  await assert.rejects(lager.buche({ art: 'eingang', lagerOrtId: 10, positionen: [{ artikelNr: '7801100', menge1: 1 }] }, user), /noch nicht gezählt/);
+  await assert.rejects(lager.buche({ art: 'eingang', lagerOrtId: 11, positionen: [{ artikelNr: 'VERS', menge1: 1 }] }, user), /führt keinen Bestand/);
+  assert.equal(journal.length, 0);
+  assert.ok(verbindungen.every((c) => c.rollbacks === 1 && c.commits === 0 && c.freigegeben));
+});
+
+test('Datum: leer = jetzt, heute = jetzt, früher = 12 Uhr, Zukunft abgelehnt', () => {
+  const jetzt = new Date(2026, 11, 11, 15, 30);
+  assert.equal(lager.wirksamAm('', jetzt), jetzt);
+  assert.equal(lager.wirksamAm('2026-12-11', jetzt), jetzt);
+  assert.deepEqual(lager.wirksamAm('2026-12-01', jetzt), new Date(2026, 11, 1, 12, 0));
+  assert.throws(() => lager.wirksamAm('2026-12-12', jetzt), /Zukunft/);
+  assert.throws(() => lager.wirksamAm('2026-02-30', jetzt), /ungültig/);
+  assert.throws(() => lager.wirksamAm('11.12.2026', jetzt), /JJJJ-MM-TT/);
+});
