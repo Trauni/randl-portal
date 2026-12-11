@@ -8,6 +8,7 @@ export const ALL_AREAS = [
   'dashboard', 'profil', 'urlaub.eigen', 'zeit.eigen', 'notizen',
   'gashandel', 'hr.urlaubskalender', 'hr.zeitauswertung', 'hr.mitarbeiter',
   'it', 'content', 'metallarbeiten.vorgaenge',
+  'lager.inventur', // #682 PR 7: Inventur zählen (Backoffice, Gashandel) – wie src/utils/permissions.js
   'lager.entnahme', // #682 PR 6: Eigenverbrauch (Entnahme), alle Mitarbeiter – wie src/utils/permissions.js
 ]
 
@@ -19,8 +20,8 @@ export const ROLE_AREAS = {
 
 export const ACCESS_TAGS = {
   geschaeftsfuehrung: { allow: ALL_AREAS },
-  backoffice:         { allow: ['gashandel', 'it', 'content', 'hr.zeitauswertung', 'hr.urlaubskalender', 'metallarbeiten.vorgaenge'] }, // Urlaubskalender inkl. Genehmigen (07.11.2026)
-  gashandel:          { allow: ['gashandel', 'gashandel.preise'] }, // #328
+  backoffice:         { allow: ['gashandel', 'lager.inventur', 'it', 'content', 'hr.zeitauswertung', 'hr.urlaubskalender', 'metallarbeiten.vorgaenge'] }, // Urlaubskalender inkl. Genehmigen (07.11.2026)
+  gashandel:          { allow: ['gashandel', 'gashandel.preise', 'lager.inventur'] }, // #328
   metallarbeiten:     { allow: ['metallarbeiten.vorgaenge'] }, // #372 Werkstattfotos
   zeltverleih:        { allow: [] },
 }

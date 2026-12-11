@@ -6,6 +6,7 @@ const R = require('../src/utils/wawiRegeln');
 const { hasArea } = require('../src/utils/permissions');
 const { erstelleWawiRouter } = require('../src/routes/api/wawi');
 
+let letzteOptionen = null; const widmannUebernommen = [];
 let gespeichert; let orte; let journal; let aus; let abgleichLaeufe = 0; const handReserviert = []; let pruefungen = 0; const gesetzteSchwellen = [];
 const artikel = {
   7801100: { id: 1, artikel_nr: '7801100', bezeichnung: 'Propan 11 kg', typ: 'F', pfand_artikel_nr: '7801200', bestand_fuehren: null },
@@ -25,7 +26,9 @@ const store = {
   async ortNachId(id) { return orte[id] || null; },
   async artikelMitBestand() { return Object.values(artikel); },
   async bestand() { return [{ artikel_id: 1, artikel_nr: '7801100', typ: 'F', voll: 5, leer: 2, stueck: 0 }, { artikel_id: 2, artikel_nr: '7801200', typ: 'P', voll: 0, leer: 4, stueck: 0 }]; },
-  async buche(e, user, { vorschau } = {}) {
+  async buche(e, user, opt = {}) {
+    const { vorschau } = opt;
+    letzteOptionen = opt;
     let zeilen;
     if (e.art === 'inventur') ({ zeilen } = R.inventurZeilen({ ort: orte[e.lagerOrtId], gezaehlt: e.gezaehlt }, artikel, R.sollKarte(summen([e.lagerOrtId]))));
     else zeilen = R.zeilenAusBuchung(e, artikel, orte, { fuellenOrtId: 13 });
@@ -36,6 +39,12 @@ const store = {
     return { zeilen };
   },
   async journal() { return { zeilen: journal.map((z, i) => ({ id: i + 1, art: 'x', artikel_nr: z.artikelNr, zustand: z.zustand, menge: z.menge, von_name: z.von, einstand_cent: 3344 })), mehr: false }; },
+  async inventuren({ ortId }) { return [{ id: 5, lager_ort_id: Number(ortId) || 11, ort_name: 'Widmann', nachliefern: 6 }]; },
+  async inventurMitZeilen(id) {
+    if (Number(id) !== 5) return null;
+    return { kopf: { id: 5, ort_name: 'Widmann', wirksam_am: new Date(2026, 11, 16, 10), gezaehlt_von: 'Sepp' }, zeilen: [{ artikel_nr: '7801100', bezeichnung: 'Propan 11 kg', zustand: 'voll', mindest: 12, gezaehlt: 8, reserviert: 2, nachliefern: 6 }] };
+  },
+  async zaehlReservierungen() { return new Map([[1, 2]]); },
   async oftEntnommen(b) { return [{ artikel_nr: '7801100', entnahmen: b === 'zeltverleih' ? 4 : 1 }]; },
   async legeOrtAn(e) { const w = R.pruefeOrt(e); const id = 100 + Object.keys(orte).length; orte[id] = { id, aktiv: 1, ...w }; return orte[id]; },
   async fahrzeugTexte() { return [{ fahrzeug: 'RO-DR 103', touren: 4, zuletzt: '2026-12-10' }]; },
@@ -86,7 +95,11 @@ before(async () => {
     schwellen: async (ort) => ({ ort: { id: ort }, gruppen: [], artikel: [] }),
     setzeSchwelle: async (e) => { gesetzteSchwellen.push(e); return { ok: true }; },
   };
-  app.use('/api/wawi', erstelleWawiRouter({ store, abgleich, reservierung, warnung, darf: (req, r) => hasArea(req.session.user.role, req.session.user.accessTags, r) }));
+  const widmann = {
+    vorschlag: async () => ({ ort: { id: 11 }, zeilen: [{ itemId: 1, name: 'Propan 11 kg', artikelNr: '7801100', wie: 'nummer' }], artikel: [] }),
+    uebernehmen: async (z) => { widmannUebernommen.push(z); return { uebernommen: z.length, ortId: 11 }; },
+  };
+  app.use('/api/wawi', erstelleWawiRouter({ store, abgleich, reservierung, warnung, widmann, darf: (req, r) => hasArea(req.session.user.role, req.session.user.accessTags, r) }));
   await new Promise((r) => { server = app.listen(0, '127.0.0.1', r); });
   basis = `http://127.0.0.1:${server.address().port}/api/wawi`;
 });
@@ -255,4 +268,39 @@ test('Eigenverbrauch (PR 6): Mitarbeiter entnimmt, bucht aber keinen Abgang oder
   assert.ok(!c1.daten.includes('Einstand') && !c1.daten.includes('33,44'));
   const c2 = await rufe('gf', 'GET', '/journal.csv');
   assert.ok(c2.daten.includes('Einstand netto €'));
+});
+
+test('Inventur (PR 7): Vorlage nur mit lager.inventur, Mindest wird beim Buchen mitgegeben, Verlauf und Markdown für alle', async () => {
+  orte[11].gezaehlt_am = new Date();
+  orte[11].schluessel = 'widmann';
+  assert.equal((await rufe('mitarbeiter', 'GET', '/inventur/vorlage?ort=11')).status, 403);
+  const v = await rufe('gashandel', 'GET', '/inventur/vorlage?ort=11');
+  assert.equal(v.status, 200);
+  const z = v.daten.zeilen.find((x) => x.artikel_nr === '7801100');
+  assert.deepEqual([z.mindest, z.reserviert, z.soll.voll], [5, 2, 5]);
+  const b = await rufe('gashandel', 'POST', '/buchungen', { art: 'inventur', lagerOrtId: 11, gezaehlt: [{ artikelNr: '7801100', voll: 5 }] });
+  assert.equal(b.status, 201);
+  assert.equal(letzteOptionen.mindest.get(1).mindest, 5, 'Mindest am Ort geht an buche()');
+  assert.equal((await rufe('mitarbeiter', 'GET', '/inventuren?ort=11')).daten.inventuren[0].nachliefern, 6);
+  assert.equal((await rufe('mitarbeiter', 'GET', '/inventuren/5')).daten.zeilen[0].nachliefern, 6);
+  assert.equal((await rufe('mitarbeiter', 'GET', '/inventuren/6')).status, 404);
+  const md = await rufe('mitarbeiter', 'GET', '/inventuren/5.md');
+  assert.equal(md.status, 200);
+  assert.match(md.daten, /Nachliefern gesamt: 6/);
+});
+
+test('Widmann (PR 7): Übernahme nur GF; Schalter widmann_neu änderbar und im Status mit Ort; Standard-Lager im Status', async () => {
+  orte[11].schluessel = 'widmann';
+  assert.equal((await rufe('gashandel', 'GET', '/widmann')).status, 403);
+  assert.equal((await rufe('gf', 'GET', '/widmann')).daten.zeilen[0].artikelNr, '7801100');
+  assert.equal((await rufe('gf', 'POST', '/widmann/uebernehmen', { zuordnung: [{ itemId: 1, artikelNr: '7801100' }] })).daten.uebernommen, 1);
+  assert.equal(widmannUebernommen.length, 1);
+  let s = await rufe('gashandel', 'GET', '/status');
+  assert.deepEqual(s.daten.widmann, { neu: false, ortId: null });
+  assert.equal(s.daten.standardLagerId, null);
+  assert.equal((await rufe('gf', 'PUT', '/einstellungen/widmann_neu', { wert: '1' })).status, 200);
+  assert.equal((await rufe('gf', 'PUT', '/einstellungen/standard_lager_id', { wert: '10' })).status, 200);
+  s = await rufe('gashandel', 'GET', '/status');
+  assert.deepEqual(s.daten.widmann, { neu: true, ortId: 11 });
+  assert.equal(s.daten.standardLagerId, 10, 'PR 6: Standard-Lager kommt aus den Schaltern');
 });

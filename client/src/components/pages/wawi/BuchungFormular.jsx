@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import { Panel, Tag } from '../../ui';
 import { wawi, zahl, mitVorzeichen, ZUSTAND, ORT_MIT_BESTAND, BEREICHE } from './wawiApi';
 
@@ -160,6 +161,7 @@ export default function BuchungFormular({ rechte, orte, artikel, startArt, start
           {art === 'inventur' && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
               <button type="button" className="btn btn-secondary btn-sm" disabled={!kopf.lagerOrtId} onClick={uebernehmeBestand}>Artikel mit Bestand an diesem Ort übernehmen</button>
+              <Link className="btn btn-secondary btn-sm" to={`/wawi/inventur${kopf.lagerOrtId ? `?ort=${kopf.lagerOrtId}` : ''}`}>Zur Inventur-Seite (mit Vorlage, reserviert, Verlauf)</Link>
               <span className="ui-table-sub">Gezählt wird nur, was eingetragen ist. Eine Zeile ohne Zahl bleibt, wie sie ist. Gebucht wird die Differenz zum Bestand.</span>
             </div>
           )}

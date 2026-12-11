@@ -33,6 +33,7 @@ const ICONS = {
   metall:     'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z',
   collapse:   'M11 19l-7-7 7-7M19 19l-7-7 7-7',
   expand:     'M13 5l7 7-7 7M5 5l7 7-7 7',
+  checklist:  'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9',
 };
 
 // count: optionale Zahl (z. B. offene Belege), wird nur ab 1 angezeigt
@@ -215,6 +216,7 @@ export default function Sidebar({ user }) {
             <NavItem to="/gashandel/artikel/liste" icon="products" label="Artikel" collapsed={collapsed}/>
             <NavItem to="/wawi/bestand" icon="products" label="Bestände" collapsed={collapsed}/>
             <NavItem to="/wawi/buchungen" icon="documents" label="Buchungen" collapsed={collapsed}/>
+            <NavItem to="/wawi/inventur" icon="checklist" label="Inventur" collapsed={collapsed}/>
             <NavItem to="/wawi/reservierungen" icon="calendar" label="Reservierungen" collapsed={collapsed}/>
             {can('lager.einstellungen') && <NavItem to="/wawi/einstellungen" icon="products" label="Einstellungen" collapsed={collapsed}/>}
           </NavSection>

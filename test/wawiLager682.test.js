@@ -7,7 +7,7 @@ const { test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 
-let journal; let orte; let protokoll; let verbindungen;
+let journal; let orte; let protokoll; let verbindungen; let inventurKopf; let inventurZeilen; let reservierungen;
 const ARTIKEL = [
   { id: 1, artikel_nr: '7801100', bezeichnung: 'Propan 11 kg', typ: 'F', pfand_artikel_nr: '7801200', bestand_fuehren: null, aktiv: 1, ek_gruppe: 'propan', kg_fuellung: '11.00' },
   { id: 4, artikel_nr: 'Z1', bezeichnung: 'Zeltplane', typ: 'Z', bestand_fuehren: 1, aktiv: 1 },
@@ -33,6 +33,10 @@ function antwort(sql, werte) {
     }
     return [{ affectedRows: werte[0].length }];
   }
+  if (/INSERT INTO lager_inventur \(/.test(sql)) { inventurKopf.push(werte); return [{ insertId: 50 + inventurKopf.length }]; }
+  if (/INSERT INTO lager_inventur_zeile/.test(sql)) { inventurZeilen.push(...werte[0]); return [{ affectedRows: werte[0].length }]; }
+  if (/INSERT INTO lager_reservierung/.test(sql)) { reservierungen.push(['setze', ...werte]); return [{ affectedRows: 1 }]; }
+  if (/UPDATE lager_reservierung SET status = 'aufgehoben'/.test(sql)) { reservierungen.push(['aufheben', ...werte]); return [{ affectedRows: 1 }]; }
   if (/UPDATE lager_ort SET gezaehlt_am/.test(sql)) {
     Object.assign(orte.find((o) => o.id === werte[2]), { gezaehlt_am: werte[0], gezaehlt_von: werte[1] });
     return [{ affectedRows: 1 }];
@@ -61,7 +65,7 @@ const lager = require('../src/services/wawiLager');
 
 const user = { id: 7, username: 'test', fullName: 'Test Person' };
 beforeEach(() => {
-  journal = []; protokoll = []; verbindungen = [];
+  journal = []; protokoll = []; verbindungen = []; inventurKopf = []; inventurZeilen = []; reservierungen = [];
   orte = [
     { id: 10, name: 'Hemhof', art: 'lager', aktiv: 1, gezaehlt_am: null },
     { id: 11, name: 'Widmann', art: 'aussenlager', aktiv: 1, gezaehlt_am: '2026-12-01' },
@@ -81,13 +85,16 @@ test('Anfangsinventur schreibt die Differenz, markiert den Ort als gezählt und 
   assert.deepEqual(r.danach.map((d) => [d.artikelNr, d.vorher, d.nachher]), [['7801100', 0, 12], ['7801200', 0, 3]]);
 });
 
-test('zweite Inventur mit gleichem Ergebnis schreibt nichts, setzt aber das Zähldatum', async () => {
+test('zweite Inventur mit gleichem Ergebnis bucht nichts, steht aber im Verlauf und setzt das Zähldatum', async () => {
   orte[0].gezaehlt_am = '2026-12-01';
   journal.push({ artikel_id: 1, lager_ort_id: 10, zustand: 'voll', menge: 12 });
   const r = await lager.buche({ art: 'inventur', lagerOrtId: 10, gezaehlt: [{ artikelNr: '7801100', voll: 12 }] }, user);
   assert.equal(r.zeilen.length, 0);
   assert.equal(journal.length, 1);
-  assert.ok(!protokoll.some((s) => s.startsWith('INSERT')));
+  assert.ok(!protokoll.some((s) => s.startsWith('INSERT INTO lager_bewegung')));
+  // PR 7: die Zählung steht trotzdem im Verlauf, mit einer Zeile ohne Differenz
+  assert.equal(inventurKopf.length, 1);
+  assert.equal(inventurZeilen.length, 1);
   assert.notEqual(orte[0].gezaehlt_am, '2026-12-01');
 });
 
@@ -153,4 +160,38 @@ test('Schwund und Defekt (PR 6): getrennte Zeilen, Grund Pflicht, Projekt als Be
     ['7801200', 'leer', -2, 'Schwund: nach Fest nicht zurück', null],
   ]);
   assert.ok(journal.every((z) => z.art === 'schwund' && z.quelle_ref === 'P-2026-114'));
+});
+
+test('Inventur als Datensatz (PR 7): Kopf und Zeilen mit Soll, Differenz, Grund, Mindest und reserviert; Zählreservierung', async () => {
+  orte[1].gezaehlt_am = '2026-12-01';
+  // Widmann: 10 voll gebucht, gezählt 8 (davon 2 reserviert), Mindest 12 → nachliefern 6
+  await lager.buche({ art: 'umlagerung', vonOrtId: 10, nachOrtId: 11, positionen: [{ artikelNr: '7801100', menge1: 10 }] }, user).catch(() => {});
+  journal.push({ artikel_id: 1, lager_ort_id: 11, zustand: 'voll', menge: 10 });
+  const mindest = new Map([[1, { mindest: 12, melde: 15 }]]);
+  await lager.buche({ art: 'inventur', lagerOrtId: 11, gezaehltVon: 'Sepp', notiz: 'Mittwoch',
+    gezaehlt: [{ artikelNr: '7801100', voll: 8, reserviert: 2, grund: 'zwei kaputt' }, { artikelNr: '7801200', leer: 0, reserviert: 0 }] }, user, { jetzt: new Date(2026, 11, 16, 10, 0), mindest });
+  assert.equal(inventurKopf.length, 1);
+  const [vorgang, ortId, , gezaehltVon, notiz, positionen, differenzen] = inventurKopf[0];
+  assert.deepEqual([ortId, gezaehltVon, notiz, positionen, differenzen], [11, 'Sepp', 'Mittwoch', 2, 1]);
+  assert.equal(vorgang, journal[journal.length - 1].vorgang_id);
+  // inventur_id, artikel_id, artikel_nr, zustand, soll, gezaehlt, differenz, reserviert, mindest, grund
+  assert.deepEqual(inventurZeilen.map((z) => z.slice(1)), [
+    [1, '7801100', 'voll', 10, 8, -2, 2, 12, 'zwei kaputt'],
+    [2, '7801200', 'leer', 0, 0, 0, 0, null, null],
+  ]);
+  assert.equal(journal[journal.length - 1].grund, 'gezählt von Sepp · zwei kaputt');
+  // reserviert 2 → Reservierung von Hand (fällig in 7 Tagen), reserviert 0 → aufheben
+  assert.equal(reservierungen[0][0], 'setze');
+  assert.deepEqual(reservierungen[0].slice(1, 7), [1, '7801100', 11, 2, '2026-12-23', 'zaehlung-11']);
+  assert.deepEqual(reservierungen[1], ['aufheben', 'zaehlung-11', 2]);
+  assert.equal(verbindungen.at(-1).commits, 1);
+});
+
+test('Inventur-Vorschau prüft „davon reserviert“, schreibt aber nichts', async () => {
+  orte[1].gezaehlt_am = '2026-12-01';
+  await assert.rejects(lager.buche({ art: 'inventur', lagerOrtId: 11, gezaehlt: [{ artikelNr: '7801100', voll: 3, reserviert: -1 }] }, user, { vorschau: true }), /reserviert/);
+  const r = await lager.buche({ art: 'inventur', lagerOrtId: 11, gezaehlt: [{ artikelNr: '7801100', voll: 3, reserviert: 1 }] }, user, { vorschau: true, mindest: new Map([[1, { mindest: 5 }]]) });
+  assert.equal(r.inventur[0].mindest, 5);
+  assert.equal(inventurKopf.length, 0);
+  assert.equal(reservierungen.length, 0);
 });

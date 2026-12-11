@@ -10,6 +10,8 @@
 const crypto = require('node:crypto');
 const { getPool } = require('../db');
 const R = require('../utils/wawiRegeln');
+const I = require('../utils/wawiInventurRegeln');
+const RR = require('../utils/wawiReservierRegeln');
 
 const ausGeschaltet = () => process.env.WAWI_AUS === '1';
 
@@ -36,7 +38,7 @@ async function setzeSchalter(schluessel, wert, von) {
      ON DUPLICATE KEY UPDATE wert = VALUES(wert), geaendert_von = VALUES(geaendert_von)`, [schluessel, w, von || null]);
 }
 
-const ORT_SPALTEN = 'id, schluessel, name, art, sparte_gruppe_id, ladebasis_id, fahrzeug, geraet_id, aktiv, sortierung, gezaehlt_am, gezaehlt_von';
+const ORT_SPALTEN = 'id, schluessel, name, art, sparte_gruppe_id, ladebasis_id, fahrzeug, geraet_id, aktiv, sortierung, gezaehlt_am, gezaehlt_von, inventur_tage';
 
 async function orte(conn = getPool()) {
   const [rows] = await conn.query(`SELECT ${ORT_SPALTEN} FROM lager_ort ORDER BY sortierung, name`);
@@ -65,8 +67,8 @@ async function legeOrtAn(eingabe) {
   for (let i = 2; belegt.has(schluessel); i++) schluessel = `${basis}-${i}`;
   const [[{ s }]] = await getPool().query('SELECT COALESCE(MAX(sortierung), 0) + 10 AS s FROM lager_ort WHERE art <> \'zaehler\'');
   const [r] = await getPool().query(
-    'INSERT INTO lager_ort (schluessel, name, art, ladebasis_id, fahrzeug, geraet_id, sortierung) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    [schluessel, w.name, w.art, w.ladebasis_id ?? null, w.fahrzeug ?? null, w.geraet_id ?? null, w.sortierung ?? s]);
+    'INSERT INTO lager_ort (schluessel, name, art, ladebasis_id, fahrzeug, geraet_id, sortierung, inventur_tage) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [schluessel, w.name, w.art, w.ladebasis_id ?? null, w.fahrzeug ?? null, w.geraet_id ?? null, w.sortierung ?? s, w.inventur_tage ?? null]);
   return ortNachId(r.insertId);
 }
 
@@ -195,6 +197,77 @@ function kopfSpalten(e) {
   return { quelle: 'inventur', quelle_ref: null, kunde_nr: null, grund: von ? `gezählt von ${von}` : null };
 }
 
+/**
+ * Inventur als Datensatz (PR 7) und „davon reserviert“ als Reservierung von Hand je Artikel und Ort
+ * (Kennung zaehlung-<Ort>, fällig in 7 Tagen, damit sie bis zur nächsten Wochenzählung trägt). 0 hebt sie auf.
+ */
+async function schreibeInventur(conn, { vorgangId, ortId, wirksam, e, inventur, user, vonName }) {
+  const [ins] = await conn.query(
+    `INSERT INTO lager_inventur (vorgang_id, lager_ort_id, wirksam_am, gezaehlt_von, notiz, positionen, differenzen, von_id, von_name)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [vorgangId, ortId, wirksam, text(e.gezaehltVon, 120), text(e.notiz, 500), inventur.length, inventur.filter((z) => z.differenz).length, user.id || null, vonName]);
+  const id = ins.insertId;
+  if (inventur.length) {
+    await conn.query(
+      `INSERT INTO lager_inventur_zeile (inventur_id, artikel_id, artikel_nr, zustand, soll, gezaehlt, differenz, reserviert, mindest, grund) VALUES ?`,
+      [inventur.map((z) => [id, z.artikelId, z.artikelNr, z.zustand, z.soll, z.gezaehlt, z.differenz, z.reserviert, z.mindest, z.grund])]);
+  }
+  const ref = `zaehlung-${ortId}`;
+  const faellig = RR.plusTage(RR.tag(wirksam), 7);
+  for (const z of inventur.filter((x) => x.reserviert != null)) {
+    if (z.reserviert > 0) {
+      await conn.query(
+        `INSERT INTO lager_reservierung (artikel_id, artikel_nr, lager_ort_id, menge, faellig_am, quelle, quelle_ref, notiz, status, von_name)
+         VALUES (?, ?, ?, ?, ?, 'hand', ?, 'aus der Zählung', 'offen', ?)
+         ON DUPLICATE KEY UPDATE menge = VALUES(menge), faellig_am = VALUES(faellig_am), lager_ort_id = VALUES(lager_ort_id),
+           status = 'offen', status_grund = NULL, von_name = VALUES(von_name)`,
+        [z.artikelId, z.artikelNr, ortId, z.reserviert, faellig, ref, vonName]);
+    } else {
+      await conn.query(
+        "UPDATE lager_reservierung SET status = 'aufgehoben', status_grund = 'Zählung: nichts mehr reserviert' WHERE quelle = 'hand' AND quelle_ref = ? AND artikel_id = ? AND status = 'offen'",
+        [ref, z.artikelId]);
+    }
+  }
+  return id;
+}
+
+/** Inventuren eines Orts (oder aller), neueste zuerst, mit Summe „nachliefern“. */
+async function inventuren({ ortId, limit = 50 } = {}) {
+  const wo = ortId && /^\d+$/.test(String(ortId)) ? 'WHERE i.lager_ort_id = ?' : '';
+  const [rows] = await getPool().query(
+    `SELECT i.id, i.lager_ort_id, o.name AS ort_name, i.wirksam_am, i.gezaehlt_von, i.von_name, i.notiz, i.positionen, i.differenzen,
+            COALESCE(SUM(CASE WHEN z.mindest IS NULL THEN 0 ELSE GREATEST(0, z.mindest - (z.gezaehlt - COALESCE(z.reserviert, 0))) END), 0) AS nachliefern
+       FROM lager_inventur i JOIN lager_ort o ON o.id = i.lager_ort_id LEFT JOIN lager_inventur_zeile z ON z.inventur_id = i.id
+      ${wo} GROUP BY i.id ORDER BY i.wirksam_am DESC, i.id DESC LIMIT ?`,
+    [...(wo ? [Number(ortId)] : []), Math.min(Math.max(Number(limit) || 50, 1), 200)]);
+  return rows.map((r) => ({ ...r, nachliefern: Number(r.nachliefern) }));
+}
+
+/** Eine Inventur mit Zeilen. */
+async function inventurMitZeilen(id) {
+  const [[kopf]] = await getPool().query(
+    `SELECT i.*, o.name AS ort_name FROM lager_inventur i JOIN lager_ort o ON o.id = i.lager_ort_id WHERE i.id = ?`, [Number(id)]);
+  if (!kopf) return null;
+  const [zeilen] = await getPool().query(
+    `SELECT z.artikel_id, z.artikel_nr, a.bezeichnung, a.typ, a.gasart, z.zustand, z.soll, z.gezaehlt, z.differenz, z.reserviert, z.mindest, z.grund
+       FROM lager_inventur_zeile z LEFT JOIN gas_artikel a ON a.id = z.artikel_id WHERE z.inventur_id = ? ORDER BY z.artikel_nr, z.zustand`, [kopf.id]);
+  const zahl = (v) => (v == null ? null : Number(v));
+  return {
+    kopf,
+    zeilen: zeilen.map((z) => {
+      const x = { ...z, soll: zahl(z.soll), gezaehlt: zahl(z.gezaehlt), differenz: zahl(z.differenz), reserviert: zahl(z.reserviert), mindest: zahl(z.mindest) };
+      return { ...x, nachliefern: I.nachliefern(x.mindest, x.gezaehlt, x.reserviert) };
+    }),
+  };
+}
+
+/** „davon reserviert“ der letzten Zählung je Artikel an einem Ort (offen). */
+async function zaehlReservierungen(ortId) {
+  const [rows] = await getPool().query(
+    "SELECT artikel_id, menge FROM lager_reservierung WHERE quelle = 'hand' AND quelle_ref = ? AND status = 'offen'", [`zaehlung-${Number(ortId)}`]);
+  return new Map(rows.map((r) => [Number(r.artikel_id), Number(r.menge)]));
+}
+
 /** Einkaufspreise je Preisgruppe (nur lesen), für den Einstand. */
 async function ekPreise(conn) {
   const [rows] = await conn.query("SELECT ek_gruppe, DATE_FORMAT(gueltig_ab,'%Y-%m-%d') AS gueltig_ab, preis_netto, preisbasis FROM gas_ek_preis");
@@ -213,7 +286,7 @@ const wirksamTag = (d) => {
  * eingabe: { art, lagerOrtId | vonOrtId+nachOrtId, datum?, positionen | gezaehlt, Kopf: lieferant, lieferschein, kunde, beleg, anlass, gezaehltVon }
  * @returns { vorgangId, zeilen, danach, gezaehlt? }
  */
-async function buche(eingabe, user = {}, { vorschau = false, jetzt = new Date() } = {}) {
+async function buche(eingabe, user = {}, { vorschau = false, jetzt = new Date(), mindest = new Map() } = {}) {
   const e = eingabe || {};
   if (!R.ARTEN_HAND[e.art]) throw new R.WawiFehler('Buchungsart unbekannt');
   const kopf = kopfSpalten(e);
@@ -232,11 +305,13 @@ async function buche(eingabe, user = {}, { vorschau = false, jetzt = new Date() 
     const orteKarte = Object.fromEntries(ortZeilen.map((o) => [o.id, o]));
     const artikel = await artikelKarte(conn);
 
-    let zeilen; let gezaehlt;
+    let zeilen; let gezaehlt; let inventur = null;
     if (e.art === 'inventur') {
       const ort = orteKarte[Number(e.lagerOrtId)];
       const soll = R.sollKarte(await summen(conn, ort ? [ort.id] : []));
       ({ zeilen, gezaehlt } = R.inventurZeilen({ ort, gezaehlt: e.gezaehlt }, artikel, soll));
+      // PR 7: Kopf und Zeilen der Inventur (mit Mindest und reserviert zum Zeitpunkt der Zählung)
+      inventur = I.inventurZeilenKopf(gezaehlt, e.gezaehlt, artikel, mindest);
     } else {
       zeilen = R.zeilenAusBuchung(e, artikel, orteKarte, { fuellenOrtId });
     }
@@ -244,7 +319,7 @@ async function buche(eingabe, user = {}, { vorschau = false, jetzt = new Date() 
     const vorher = R.sollKarte(await summen(conn, betroffen));
     const ortName = (id) => orteKarte[id]?.name || (id === fuellenOrtId ? 'Beim Füllen' : String(id));
     const danach = R.bestandDanach(zeilen, vorher).map((d) => ({ ...d, lagerOrt: ortName(d.lagerOrtId), bezeichnung: artikel[d.artikelNr]?.bezeichnung || '' }));
-    const ergebnis = { zeilen: zeilen.map((z) => ({ ...z, lagerOrt: ortName(z.lagerOrtId) })), danach, gezaehlt: gezaehlt || null };
+    const ergebnis = { zeilen: zeilen.map((z) => ({ ...z, lagerOrt: ortName(z.lagerOrtId) })), danach, gezaehlt: gezaehlt || null, inventur };
     if (vorschau) return ergebnis;
 
     const vorgangId = crypto.randomUUID();
@@ -254,7 +329,12 @@ async function buche(eingabe, user = {}, { vorschau = false, jetzt = new Date() 
     const preise = mitEinstand ? await ekPreise(conn) : [];
     const tag = wirksamTag(wirksam);
     const einstand = (z) => (mitEinstand && z.menge < 0 && z.zustand !== 'leer' ? R.einstandCent(artikel[z.artikelNr], -z.menge, preise, tag) : null);
-    const grund = (z) => (e.art === 'schwund' ? `${z.defekt ? 'Defekt' : 'Schwund'}: ${kopf.grund}` : kopf.grund);
+    const invGrund = new Map((inventur || []).filter((z) => z.grund).map((z) => [`${z.artikelNr}|${z.zustand}`, z.grund]));
+    const grund = (z) => {
+      if (e.art === 'schwund') return `${z.defekt ? 'Defekt' : 'Schwund'}: ${kopf.grund}`;
+      const g = invGrund.get(`${z.artikelNr}|${z.zustand}`);
+      return g ? [kopf.grund, g].filter(Boolean).join(' · ').slice(0, 200) : kopf.grund;
+    };
     if (zeilen.length) {
       await conn.query(
         `INSERT INTO lager_bewegung (vorgang_id, wirksam_am, art, artikel_id, artikel_nr, lager_ort_id, zustand, menge,
@@ -263,6 +343,7 @@ async function buche(eingabe, user = {}, { vorschau = false, jetzt = new Date() 
           kopf.kunde_nr, kopf.quelle, kopf.quelle_ref, kopf.bereich || null, kopf.zweck || null, grund(z), einstand(z), user.id || null, vonName])]);
     }
     if (e.art === 'inventur') {
+      await schreibeInventur(conn, { vorgangId, ortId: Number(e.lagerOrtId), wirksam, e, inventur, user, vonName });
       await conn.query('UPDATE lager_ort SET gezaehlt_am = ?, gezaehlt_von = ? WHERE id = ?', [wirksam, vonName, Number(e.lagerOrtId)]);
     }
     await conn.commit();
@@ -318,7 +399,7 @@ async function oftEntnommen(bereich, limit = 8) {
 }
 
 module.exports = {
-  oftEntnommen,
+  oftEntnommen, inventuren, inventurMitZeilen, zaehlReservierungen,
   schalter, schalterGespeichert, setzeSchalter, orte, ortNachId, legeOrtAn, aendereOrt,
   artikelMitBestand, artikelKarte, bestand, ortUebersicht, buche, journal, wirksamAm, ausGeschaltet, geraete, fahrzeugTexte,
 };

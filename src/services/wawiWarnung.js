@@ -252,6 +252,7 @@ async function uebersicht({ jetzt = new Date(), reservierung, darfEinstellungen 
     "SELECT SUM(stand = 'uebersprungen') AS uebersprungen, SUM(stand = 'teilweise') AS teilweise, SUM(stand = 'fehler') AS fehler FROM lager_abgleich");
   const orte = await lager.orte(pool);
   const ungezaehlt = orte.filter((o) => o.aktiv && hatBestand(o) && !o.gezaehlt_am);
+  const faellig = require('../utils/wawiInventurRegeln').ueberfaellig(orte); // PR 7
   const [[ohneGewicht]] = await pool.query("SELECT COUNT(*) AS n FROM gas_artikel WHERE aktiv = 1 AND typ IN ('F', 'P') AND leergewicht_kg IS NULL");
   const ohneLagerort = (await pflege('lagerort')).length;
   const [[ohneCheck]] = schalter.werte.buchen_ab ? await pool.query(
@@ -267,7 +268,8 @@ async function uebersicht({ jetzt = new Date(), reservierung, darfEinstellungen 
     { key: 'reservierung', anzahl: nichtGedeckt, text: 'Reservierungen nicht gedeckt', link: '/wawi/reservierungen', ton: 'err' },
     { key: 'abgleich', anzahl: abgleichOffen, text: 'Belege oder Touren nicht (ganz) gebucht', link: darfEinstellungen ? '/wawi/einstellungen?tab=abgleich' : null, ton: 'warn' },
     { key: 'buero_check', anzahl: n(ohneCheck.n), text: 'beendete Touren ohne Büro-Check (Rückladung fehlt)', link: '/gashandel/disposition', ton: 'warn' },
-    { key: 'inventur', anzahl: ungezaehlt.length, text: `Lagerorte ohne Anfangsinventur${ungezaehlt.length ? `: ${ungezaehlt.slice(0, 4).map((o) => o.name).join(', ')}${ungezaehlt.length > 4 ? ' …' : ''}` : ''}`, link: '/wawi/buchungen', ton: 'warn' },
+    { key: 'inventur', anzahl: ungezaehlt.length, text: `Lagerorte ohne Anfangsinventur${ungezaehlt.length ? `: ${ungezaehlt.slice(0, 4).map((o) => o.name).join(', ')}${ungezaehlt.length > 4 ? ' …' : ''}` : ''}`, link: '/wawi/inventur', ton: 'warn' },
+    { key: 'inventur_faellig', anzahl: faellig.length, text: `Inventur überfällig${faellig.length ? `: ${faellig.slice(0, 4).map((o) => `${o.name} (vor ${o.seitTagen} Tagen)`).join(', ')}${faellig.length > 4 ? ' …' : ''}` : ''}`, link: faellig.length === 1 ? `/wawi/inventur?ort=${faellig[0].id}` : '/wawi/inventur', ton: 'warn' },
     { key: 'leergewicht', anzahl: n(ohneGewicht.n), text: 'Flaschen ohne Leergewicht', link: '/wawi/pflege?liste=leergewicht', ton: 'mute' },
     { key: 'lagerort', anzahl: ohneLagerort, text: 'Artikel mit Bestandsführung, aber an keinem Lager gebucht', link: '/wawi/pflege?liste=lagerort', ton: 'mute' },
   ].filter((z) => z.anzahl > 0);
