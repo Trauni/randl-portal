@@ -24,6 +24,8 @@ export const FELD = {
   pfand_artikel_nr: ['pfand_artikel_nr', 'Pfandflasche', 'pfand', 'Leergut kommt zurück. Entweder Pfandflasche oder Kaufflasche, nie beides'],
   kaufflasche_artikel_nr: ['kaufflasche_artikel_nr', 'Kaufflasche', 'kauf', 'Flasche wird mitverkauft, kein Leergut. Entweder Kaufflasche oder Pfandflasche, nie beides'],
   ek_gruppe: ['ek_gruppe', 'Preisgruppe Einkauf', 'ekgruppe', 'für den Rohertrag'],
+  // #682 Warenwirtschaft: leer = nach Typ (Füllung, Pfand, Kaufflasche, Zubehör ja; Dienstleistung, Provision nein)
+  bestand_fuehren: ['bestand_fuehren', 'Bestand führen', 'select:1,0', 'leer = nach Typ: Füllung, Pfand, Kaufflasche und Zubehör ja, Dienstleistung und Provision nein. Ohne Bestand keine Buchung, keine Warnung'],
 };
 
 // Felder der Mehrfachbearbeitung (wie auf der Artikelstamm-Seite, dazu Gasart und Preisgruppe)
@@ -35,6 +37,6 @@ export const EDIT_FELDER = [
 
 // Beschriftung der Auswahlwerte 1/0 je Feld
 export const JA_NEIN = {
-  aktiv: { 1: 'aktiv', 0: 'inaktiv' }, shop_sichtbar: { 1: 'ja', 0: 'nein' },
+  aktiv: { 1: 'aktiv', 0: 'inaktiv' }, shop_sichtbar: { 1: 'ja', 0: 'nein' }, bestand_fuehren: { 1: 'ja', 0: 'nein' },
   typ: { F: 'Füllung', P: 'Pfand / Leergut', S: 'Steuer/Nutzung (Kaufflasche)', V: 'Provision', Z: 'Zubehör', D: 'Dienstleistung / Versand' },
 };

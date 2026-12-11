@@ -1,0 +1,294 @@
+/**
+ * Warenwirtschaft (#682): Rechenregeln ohne Datenbank.
+ *
+ * Leitlinie: Der Bestand ist die Summe der Buchungen (lager_bewegung). Diese Datei entscheidet,
+ * welche Zeilen eine Buchung von Hand ergibt; sie schreibt nichts.
+ *
+ * Zustände (HANDOFF-682, 5.3):
+ *   voll    an der Füllung (Typ F)
+ *   leer    am Pfandartikel der Füllung, ohne Pfandartikel an der Füllung selbst (Regel #645 wie in der Ladeliste);
+ *           ein Pfandartikel (Typ P) selbst hat nur „leer“
+ *   stueck  alles ohne Flaschenkreislauf (Kaufflasche S, Zubehör Z, später Material und Mietartikel)
+ */
+
+// Typen mit Bestand, wenn am Artikel nichts entschieden ist. D und V nie, neue Typen erst nach Entscheidung.
+const TYPEN_MIT_BESTAND = new Set(['F', 'P', 'S', 'Z']);
+
+/** Einzige Stelle, die beantwortet, ob ein Artikel Bestand führt. bestand_fuehren: 1, 0 oder leer (= Regel nach Typ). */
+function fuehrtBestand(a) {
+  if (!a) return false;
+  const v = a.bestand_fuehren;
+  if (v === 1 || v === '1' || v === true) return true;
+  if (v === 0 || v === '0' || v === false) return false;
+  return TYPEN_MIT_BESTAND.has(a.typ);
+}
+
+/** Artikelnummer, an der das Leergut einer Füllung geführt wird (#645): Pfandartikel, sonst die Füllung selbst. */
+const leergutArtikelNr = (a) => a.pfand_artikel_nr || a.artikel_nr;
+
+/** Welche Zustände ein Artikel selbst führt (für Inventur und Bestandsanzeige). */
+function zustaendeVon(a) {
+  if (a.typ === 'F') return a.pfand_artikel_nr ? ['voll'] : ['voll', 'leer'];
+  if (a.typ === 'P') return ['leer'];
+  return ['stueck'];
+}
+
+// Lagerorte: wer hat einen eigenen, gezählten Bestand
+const ORT_ARTEN = ['lager', 'aussenlager', 'fahrzeug', 'lieferant', 'zaehler'];
+const ORT_MIT_BESTAND = new Set(['lager', 'aussenlager', 'fahrzeug']);
+const hatBestand = (ort) => ORT_MIT_BESTAND.has(ort.art);
+/** Ein Ort mit eigenem Bestand braucht eine Anfangsinventur, bevor dort etwas anderes gebucht wird. */
+const brauchtZaehlung = (ort) => hatBestand(ort) && !ort.gezaehlt_am;
+
+// Arten, die in PR 1 von Hand gebucht werden (Eigenverbrauch und Schwund folgen mit PR 6)
+const ARTEN_HAND = {
+  eingang: { name: 'Wareneingang', recht: 'lager.buchen' },
+  abgang: { name: 'Abgang', recht: 'lager.buchen' },
+  umlagerung: { name: 'Umlagerung', recht: 'lager.buchen' },
+  inventur: { name: 'Inventur', recht: 'lager.inventur' },
+};
+
+class WawiFehler extends Error {
+  constructor(meldung) { super(meldung); this.status = 400; }
+}
+
+/** Menge aus der Eingabe: leer = 0, sonst Zahl ≥ 0 mit höchstens zwei Nachkommastellen. */
+function menge(v, feld) {
+  if (v === undefined || v === null || v === '') return 0;
+  const n = Number(String(v).replace(',', '.'));
+  if (!Number.isFinite(n) || n < 0 || n > 99999) throw new WawiFehler(`${feld}: Zahl zwischen 0 und 99999 erwartet`);
+  if (Math.round(n * 100) !== n * 100) throw new WawiFehler(`${feld}: höchstens zwei Nachkommastellen`);
+  return n;
+}
+
+const runde = (n) => Math.round(n * 100) / 100;
+
+/**
+ * Zeilen einer Buchung von Hand (ohne Inventur).
+ * eingabe: { art, lagerOrtId, vonOrtId, nachOrtId, positionen: [{ artikelNr, menge1, menge2 }] }
+ *   menge1 = voll (bzw. Stück), menge2 = Leergut
+ * artikel: { [artikel_nr]: Zeile aus gas_artikel mit id, typ, pfand_artikel_nr, bestand_fuehren }
+ * orte:    { [id]: Zeile aus lager_ort } ; fuellenOrtId: Zähler „Beim Füllen“ (für den Wareneingang)
+ * @returns [{ artikelNr, artikelId, lagerOrtId, zustand, menge }] mit Vorzeichen, ohne Nullzeilen
+ */
+function zeilenAusBuchung(eingabe, artikel, orte, { fuellenOrtId = null } = {}) {
+  const { art } = eingabe;
+  if (!ARTEN_HAND[art] || art === 'inventur') throw new WawiFehler('Buchungsart unbekannt');
+  const ort = (id, wofuer) => {
+    const o = orte[id];
+    if (!o) throw new WawiFehler(`${wofuer}: Lagerort fehlt`);
+    if (!o.aktiv) throw new WawiFehler(`${wofuer}: ${o.name} ist deaktiviert`);
+    if (o.art === 'zaehler') throw new WawiFehler(`${wofuer}: ${o.name} ist ein Zähler, kein Lager`);
+    return o;
+  };
+  let von = null; let nach = null; let lager = null;
+  if (art === 'umlagerung') {
+    von = ort(eingabe.vonOrtId, 'Von');
+    nach = ort(eingabe.nachOrtId, 'Nach');
+    if (von.id === nach.id) throw new WawiFehler('Von und nach sind derselbe Lagerort');
+    if (nach.art === 'lieferant') throw new WawiFehler(`Nach: ${nach.name} ist ein Lieferant, dorthin wird nicht umgelagert`);
+  } else {
+    lager = ort(eingabe.lagerOrtId, 'Lagerort');
+    if (lager.art === 'lieferant') throw new WawiFehler(`${lager.name} ist ein Lieferant ohne eigenen Bestand; von dort wird umgelagert`);
+  }
+  for (const o of [von, nach, lager].filter(Boolean)) {
+    if (brauchtZaehlung(o)) throw new WawiFehler(`${o.name} ist noch nicht gezählt. Zuerst die Anfangsinventur buchen.`);
+  }
+  if (art === 'eingang' && !fuellenOrtId) throw new WawiFehler('Zähler „Beim Füllen“ fehlt in den Lagerorten');
+
+  const positionen = Array.isArray(eingabe.positionen) ? eingabe.positionen : [];
+  if (!positionen.length) throw new WawiFehler('Keine Position angegeben');
+  if (positionen.length > 200) throw new WawiFehler('Höchstens 200 Positionen je Buchung');
+
+  const zeilen = [];
+  const plus = (a, ortId, zustand, m) => { if (m) zeilen.push({ artikelNr: a.artikel_nr, artikelId: a.id, lagerOrtId: ortId, zustand, menge: runde(m) }); };
+  const leerArtikel = (a) => {
+    const nr = leergutArtikelNr(a);
+    const l = artikel[nr];
+    if (!l) throw new WawiFehler(`Pfandartikel ${nr} von ${a.artikel_nr} fehlt im Stamm`);
+    return l;
+  };
+
+  for (const [i, p] of positionen.entries()) {
+    const a = artikel[String(p.artikelNr || '').trim()];
+    const wo = `Position ${i + 1}`;
+    if (!a) throw new WawiFehler(`${wo}: Artikel ${p.artikelNr || '(leer)'} gibt es nicht im Stamm`);
+    if (!fuehrtBestand(a)) throw new WawiFehler(`${wo}: ${a.artikel_nr} führt keinen Bestand`);
+    const m1 = menge(p.menge1, `${wo}, ${a.typ === 'F' ? 'voll' : 'Menge'}`);
+    const m2 = a.typ === 'F' ? menge(p.menge2, `${wo}, Leergut`) : 0;
+    if (!m1 && !m2) throw new WawiFehler(`${wo}: keine Menge`);
+    // Füllung: voll an ihr selbst, Leergut am Pfandartikel. Pfandartikel: nur leer. Sonst Stück.
+    const z1 = a.typ === 'F' ? 'voll' : a.typ === 'P' ? 'leer' : 'stueck';
+    const l = a.typ === 'F' && m2 ? leerArtikel(a) : null;
+
+    if (art === 'eingang') {
+      // voll plus am Lager; mitgegebenes Leergut minus am Lager und plus „beim Füllen“
+      plus(a, lager.id, z1, m1);
+      if (l) { plus(l, lager.id, 'leer', -m2); plus(l, fuellenOrtId, 'leer', m2); }
+    } else if (art === 'abgang') {
+      plus(a, lager.id, z1, -m1);
+      if (l) plus(l, lager.id, 'leer', m2);
+    } else if (art === 'umlagerung') {
+      // Ware geht von → nach, Leergut kommt nach → von zurück
+      plus(a, von.id, z1, -m1); plus(a, nach.id, z1, m1);
+      if (l) { plus(l, nach.id, 'leer', -m2); plus(l, von.id, 'leer', m2); }
+    }
+  }
+  if (!zeilen.length) throw new WawiFehler('Die Buchung ergibt keine Bewegung');
+  return zeilen;
+}
+
+const schluessel = (artikelId, lagerOrtId, zustand) => `${artikelId}|${lagerOrtId}|${zustand}`;
+
+/**
+ * Inventur an einem Lagerort: gebucht wird nur die Differenz zum Soll (Summe der Buchungen).
+ * gezaehlt: [{ artikelNr, voll?, leer?, stueck? }] – nur die gezählten Artikel; was nicht in der Liste steht, bleibt.
+ * soll: { 'artikelId|ortId|zustand': Menge }
+ * @returns { zeilen: [... wie oben, nur Differenzen ≠ 0], gezaehlt: [{ artikelNr, zustand, soll, ist, differenz }] }
+ */
+function inventurZeilen({ ort, gezaehlt }, artikel, soll) {
+  if (!ort) throw new WawiFehler('Lagerort fehlt');
+  if (!ort.aktiv) throw new WawiFehler(`${ort.name} ist deaktiviert`);
+  if (!hatBestand(ort)) throw new WawiFehler(`${ort.name} hat keinen eigenen Bestand, dort wird nicht gezählt`);
+  const liste = Array.isArray(gezaehlt) ? gezaehlt : [];
+  if (liste.length > 1000) throw new WawiFehler('Höchstens 1000 Positionen je Inventur');
+  const gesehen = new Set();
+  const zeilen = [];
+  const uebersicht = [];
+  for (const [i, p] of liste.entries()) {
+    const a = artikel[String(p.artikelNr || '').trim()];
+    const wo = `Position ${i + 1}`;
+    if (!a) throw new WawiFehler(`${wo}: Artikel ${p.artikelNr || '(leer)'} gibt es nicht im Stamm`);
+    if (!fuehrtBestand(a)) throw new WawiFehler(`${wo}: ${a.artikel_nr} führt keinen Bestand`);
+    for (const zustand of zustaendeVon(a)) {
+      const k = schluessel(a.id, ort.id, zustand);
+      if (gesehen.has(k)) throw new WawiFehler(`${a.artikel_nr} steht doppelt in der Inventur`);
+      gesehen.add(k);
+      const ist = menge(p[zustand], `${wo}, ${zustand === 'stueck' ? 'Stück' : zustand}`);
+      const s = runde(Number(soll[k]) || 0);
+      const differenz = runde(ist - s);
+      uebersicht.push({ artikelNr: a.artikel_nr, zustand, soll: s, ist, differenz });
+      if (differenz) zeilen.push({ artikelNr: a.artikel_nr, artikelId: a.id, lagerOrtId: ort.id, zustand, menge: differenz });
+    }
+  }
+  return { zeilen, gezaehlt: uebersicht };
+}
+
+/** Bestand je Ort, Artikel, Zustand aus Summenzeilen [{ artikel_id, lager_ort_id, zustand, menge }] → Karte für inventurZeilen. */
+const sollKarte = (summen) => Object.fromEntries(summen.map((r) => [schluessel(r.artikel_id, r.lager_ort_id, r.zustand), Number(r.menge) || 0]));
+
+/** „Bestand danach“: Summen vorher plus Zeilen der Buchung, je Artikel, Ort, Zustand. */
+function bestandDanach(zeilen, soll) {
+  const k = new Map();
+  for (const z of zeilen) {
+    const key = schluessel(z.artikelId, z.lagerOrtId, z.zustand);
+    const alt = k.get(key) || { ...z, vorher: runde(Number(soll[key]) || 0), menge: 0 };
+    alt.menge = runde(alt.menge + z.menge);
+    k.set(key, alt);
+  }
+  return [...k.values()].map((z) => ({ artikelNr: z.artikelNr, lagerOrtId: z.lagerOrtId, zustand: z.zustand, vorher: z.vorher, aenderung: z.menge, nachher: runde(z.vorher + z.menge) }));
+}
+
+// Schalter (HANDOFF-682, 6.1). Standard aus; WAWI_AUS=1 schlägt alle.
+const SCHALTER = {
+  aktiv: { standard: '0', art: 'janein' },
+  buchen_auto: { standard: '0', art: 'janein' },
+  buchen_ab: { standard: '', art: 'zeit' },
+  reservieren_auto: { standard: '0', art: 'janein' },
+  warnen: { standard: '0', art: 'janein' },
+  standard_lager_id: { standard: '', art: 'id' },
+  vorlauf_tage: { standard: '7', art: 'zahl' },
+  nicht_gas_artikel: { standard: '0', art: 'janein' },
+};
+// In PR 1 auf der Seite änderbar; die übrigen kommen mit dem PR, der sie benutzt
+const SCHALTER_AENDERBAR = new Set(['aktiv', 'standard_lager_id']);
+
+function pruefeSchalter(schluessel, wert) {
+  const def = SCHALTER[schluessel];
+  if (!def || !SCHALTER_AENDERBAR.has(schluessel)) throw new WawiFehler(`${schluessel}: nicht änderbar`);
+  const t = wert == null ? '' : String(wert).trim();
+  if (def.art === 'janein') {
+    if (t !== '0' && t !== '1') throw new WawiFehler(`${schluessel}: 0 oder 1 erwartet`);
+    return t;
+  }
+  if (def.art === 'id') {
+    if (t === '') return '';
+    if (!/^\d+$/.test(t)) throw new WawiFehler(`${schluessel}: Lagerort-ID erwartet`);
+    return t;
+  }
+  throw new WawiFehler(`${schluessel}: nicht änderbar`);
+}
+
+/** Wirksame Schalter aus den gespeicherten Zeilen; mit aus=true (WAWI_AUS=1) ist alles 0. */
+function wirksameSchalter(zeilen, { aus = false } = {}) {
+  const gespeichert = Object.fromEntries((zeilen || []).map((z) => [z.schluessel, z.wert == null ? '' : String(z.wert)]));
+  const werte = Object.fromEntries(Object.entries(SCHALTER).map(([k, d]) => [k, k in gespeichert ? gespeichert[k] : d.standard]));
+  if (aus) for (const [k, d] of Object.entries(SCHALTER)) if (d.art === 'janein') werte[k] = '0';
+  return { werte, aus, aktiv: werte.aktiv === '1' };
+}
+
+/** Lagerort aus der Eingabe prüfen (anlegen und ändern). */
+function pruefeOrt(e, { neu = true } = {}) {
+  const w = {};
+  if (neu || 'name' in e) {
+    const name = String(e.name ?? '').trim();
+    if (!name) throw new WawiFehler('Name fehlt');
+    if (name.length > 80) throw new WawiFehler('Name: höchstens 80 Zeichen');
+    w.name = name;
+  }
+  if (neu || 'art' in e) {
+    if (!ORT_ARTEN.includes(e.art) || e.art === 'zaehler') throw new WawiFehler('Art: Lager, Außenlager, Fahrzeug oder Lieferant');
+    w.art = e.art;
+  }
+  if ('fahrzeug' in e) {
+    const f = String(e.fahrzeug ?? '').trim();
+    if (f.length > 40) throw new WawiFehler('Fahrzeug: höchstens 40 Zeichen');
+    w.fahrzeug = f || null;
+  }
+  for (const feld of ['ladebasis_id', 'geraet_id']) {
+    if (feld in e) {
+      const v = e[feld];
+      if (v === null || v === '' || v === undefined) w[feld] = null;
+      else if (/^\d+$/.test(String(v))) w[feld] = Number(v);
+      else throw new WawiFehler(`${feld}: Zahl erwartet`);
+    }
+  }
+  if ('aktiv' in e) w.aktiv = e.aktiv ? 1 : 0;
+  if ('sortierung' in e) {
+    const s = Number(e.sortierung);
+    if (!Number.isInteger(s)) throw new WawiFehler('Sortierung: ganze Zahl');
+    w.sortierung = s;
+  }
+  return w;
+}
+
+/** Schlüssel eines neuen Lagerorts aus dem Namen (eindeutig machen macht der Aufrufer). */
+const ortSchluessel = (name) => String(name).toLowerCase()
+  .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+  .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'ort';
+
+/** Eine Zeile des Journals als CSV (Semikolon, für Excel). */
+const CSV_KOPF = ['Wann', 'Wirksam', 'Art', 'Artikel', 'Bezeichnung', 'Zustand', 'Menge', 'Lagerort', 'Quelle', 'Beleg', 'Kunde', 'Grund', 'Wer'];
+const csvFeld = (v) => {
+  const t = v == null ? '' : String(v);
+  return /[";\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+};
+function journalAlsCsv(zeilen) {
+  const zwei = (n) => String(n).padStart(2, '0');
+  // Ortszeit des Servers, wie die Datenbank sie liefert
+  const datum = (d) => {
+    if (!d) return '';
+    const t = new Date(d);
+    return `${t.getFullYear()}-${zwei(t.getMonth() + 1)}-${zwei(t.getDate())} ${zwei(t.getHours())}:${zwei(t.getMinutes())}`;
+  };
+  const reihen = zeilen.map((z) => [datum(z.gebucht_am), datum(z.wirksam_am), z.art, z.artikel_nr, z.bezeichnung, z.zustand,
+    String(Number(z.menge)).replace('.', ','), z.lager_ort_name, z.quelle, z.quelle_ref, z.kunde_nr, z.grund, z.von_name]);
+  return [CSV_KOPF, ...reihen].map((r) => r.map(csvFeld).join(';')).join('\r\n') + '\r\n';
+}
+
+module.exports = {
+  fuehrtBestand, leergutArtikelNr, zustaendeVon, hatBestand, brauchtZaehlung,
+  zeilenAusBuchung, inventurZeilen, sollKarte, bestandDanach, menge,
+  SCHALTER, SCHALTER_AENDERBAR, pruefeSchalter, wirksameSchalter, pruefeOrt, ortSchluessel,
+  journalAlsCsv, ARTEN_HAND, ORT_ARTEN, WawiFehler, TYPEN_MIT_BESTAND,
+};

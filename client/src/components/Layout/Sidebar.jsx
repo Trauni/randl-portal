@@ -1,6 +1,7 @@
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { hasArea } from '../../utils/permissions';
+import { useWawiStatus } from '../pages/wawi/wawiApi';
 
 const Icon = ({ d, size=15 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -80,7 +81,7 @@ const SECTION_DEFAULT = { persoenlich: true };
 const SECTION_KEY = 'sidebar-sections';
 // Welcher Bereich zu einer URL gehört — damit der Bereich der aktiven Seite aufgeht.
 const SECTION_PFADE = [
-  ['artikel', '/gashandel/artikel'],
+  ['artikel', '/gashandel/artikel'], ['artikel', '/wawi'],
   ['gashandel', '/finance/'], ['gashandel', '/gashandel/'],
   ['zeltverleih', '/zeltverleih/'],
   ['maschinenbau', '/metallarbeiten/'],
@@ -121,6 +122,9 @@ export default function Sidebar({ user }) {
 
   const showGashandel = can('gashandel');
   const showArtikel = can('artikel.lesen');
+  // #682: Mit dem Schalter „aktiv“ wird aus „Artikel“ der Abschnitt „Warenwirtschaft“; ohne Schalter bleibt alles wie bisher
+  const wawiStatus = useWawiStatus(showArtikel);
+  const showWawi = showArtikel && !!wawiStatus?.aktiv;
   const showLadebasen = can('fahrer.geraete');
   const showZeltplaner = can('zeltplanung');
   const showZeltprojekte = can('zeltverleih.projekte');
@@ -199,9 +203,18 @@ export default function Sidebar({ user }) {
           <NavItem to="/fahrer-app" icon="products" label="Fahrer-App" collapsed={collapsed}/>
         </NavSection>
 
-        {showArtikel && (
+        {showArtikel && !showWawi && (
           <NavSection id="artikel" label="Artikel" offen={!!sections.artikel} onToggle={toggleSection} collapsed={collapsed}>
             <NavItem to="/gashandel/artikel/liste" icon="products" label="Artikelstamm" collapsed={collapsed}/>
+          </NavSection>
+        )}
+
+        {showWawi && (
+          <NavSection id="artikel" label="Warenwirtschaft" offen={!!sections.artikel} onToggle={toggleSection} collapsed={collapsed}>
+            <NavItem to="/gashandel/artikel/liste" icon="products" label="Artikel" collapsed={collapsed}/>
+            <NavItem to="/wawi/bestand" icon="products" label="Bestände" collapsed={collapsed}/>
+            <NavItem to="/wawi/buchungen" icon="documents" label="Buchungen" collapsed={collapsed}/>
+            {can('lager.einstellungen') && <NavItem to="/wawi/einstellungen" icon="products" label="Einstellungen" collapsed={collapsed}/>}
           </NavSection>
         )}
 

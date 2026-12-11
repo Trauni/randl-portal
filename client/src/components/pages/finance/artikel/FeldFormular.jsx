@@ -6,6 +6,7 @@ const startwert = (artikel, feld) => {
   if (feld === 'aktiv') return artikel.aktiv ? '1' : '0';
   if (feld === 'typ') return artikel.typ || '';
   if (feld === 'shop_sichtbar') return artikel.shop_sichtbar == null ? '' : String(artikel.shop_sichtbar);
+  if (feld === 'bestand_fuehren') return artikel.bestand_fuehren == null ? '' : String(artikel.bestand_fuehren);
   if (feld === 'ggvs_faktor') return artikel.ggvs_faktor != null ? String(artikel.ggvs_faktor) : '';
   const v = artikel[feld];
   return v == null ? '' : String(v);
@@ -47,7 +48,7 @@ export default function FeldFormular({ artikel, felder, alle, canEdit, onGespeic
     const fehltWert = wert === '' && ['un_nr', 'gefahrklasse', 'ggvs_faktor', 'fuellgewicht_kg'].includes(f);
     const cls = `form-select${fehltWert ? ' ui-miss' : ''}`;
     let eingabeFeld;
-    if (!canEdit) eingabeFeld = <b>{wert === '' ? (f === 'shop_sichtbar' ? 'nicht gesetzt' : '–') : (JA_NEIN[f] ? JA_NEIN[f][wert] : wert)}</b>;
+    if (!canEdit) eingabeFeld = <b>{wert === '' ? (f === 'shop_sichtbar' ? 'nicht gesetzt' : f === 'bestand_fuehren' ? 'nach Typ' : '–') : (JA_NEIN[f] ? JA_NEIN[f][wert] : wert)}</b>;
     else if (typ === 'pfand' || typ === 'kauf') {
       eingabeFeld = (
         <select id={`f-${f}`} className={cls} value={wert} onChange={(e) => set(e.target.value)}>
@@ -72,7 +73,7 @@ export default function FeldFormular({ artikel, felder, alle, canEdit, onGespeic
     } else if (typ.startsWith('select:')) {
       eingabeFeld = (
         <select id={`f-${f}`} className={cls} value={wert} onChange={(e) => set(e.target.value)}>
-          <option value="">{f === 'aktiv' ? '' : f === 'shop_sichtbar' ? 'nicht gesetzt' : '–'}</option>
+          <option value="">{f === 'aktiv' ? '' : f === 'shop_sichtbar' ? 'nicht gesetzt' : f === 'bestand_fuehren' ? 'nach Typ' : '–'}</option>
           {typ.slice(7).split(',').map((v) => <option key={v} value={v}>{JA_NEIN[f] ? JA_NEIN[f][v] : f === 'ggvs_faktor' ? `${{ 50: 1, 3: 2, 1: 3 }[v]} (Faktor ${v})` : v}</option>)}
         </select>
       );

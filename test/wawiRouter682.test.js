@@ -1,0 +1,153 @@
+/** Warenwirtschaft (#682, PR 1): API /api/wawi ohne Datenbank (Speicher im RAM, Regeln aus utils/wawiRegeln.js). */
+const { test, before, after, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const express = require('express');
+const R = require('../src/utils/wawiRegeln');
+const { hasArea } = require('../src/utils/permissions');
+const { erstelleWawiRouter } = require('../src/routes/api/wawi');
+
+let gespeichert; let orte; let journal; let aus;
+const artikel = {
+  7801100: { id: 1, artikel_nr: '7801100', bezeichnung: 'Propan 11 kg', typ: 'F', pfand_artikel_nr: '7801200', bestand_fuehren: null },
+  7801200: { id: 2, artikel_nr: '7801200', bezeichnung: 'Pfand 11 kg', typ: 'P', bestand_fuehren: null },
+};
+const summen = (ids) => {
+  const m = new Map();
+  for (const z of journal) if (ids.includes(z.lagerOrtId)) { const k = `${z.artikelId}|${z.lagerOrtId}|${z.zustand}`; m.set(k, (m.get(k) || 0) + z.menge); }
+  return [...m].map(([k, menge]) => { const [artikel_id, lager_ort_id, zustand] = k.split('|'); return { artikel_id, lager_ort_id, zustand, menge }; });
+};
+const store = {
+  async schalter() { return R.wirksameSchalter(Object.entries(gespeichert).map(([schluessel, wert]) => ({ schluessel, wert })), { aus }); },
+  async schalterGespeichert() { return []; },
+  async setzeSchalter(k, w) { gespeichert[k] = R.pruefeSchalter(k, w); },
+  async orte() { return Object.values(orte); },
+  async ortUebersicht() { return {}; },
+  async ortNachId(id) { return orte[id] || null; },
+  async artikelMitBestand() { return Object.values(artikel); },
+  async bestand() { return []; },
+  async buche(e, user, { vorschau } = {}) {
+    let zeilen;
+    if (e.art === 'inventur') ({ zeilen } = R.inventurZeilen({ ort: orte[e.lagerOrtId], gezaehlt: e.gezaehlt }, artikel, R.sollKarte(summen([e.lagerOrtId]))));
+    else zeilen = R.zeilenAusBuchung(e, artikel, orte, { fuellenOrtId: 13 });
+    if (!vorschau) {
+      journal.push(...zeilen.map((z) => ({ ...z, von: user.fullName })));
+      if (e.art === 'inventur') orte[e.lagerOrtId].gezaehlt_am = new Date();
+    }
+    return { zeilen };
+  },
+  async journal() { return { zeilen: journal.map((z, i) => ({ id: i + 1, art: 'x', artikel_nr: z.artikelNr, zustand: z.zustand, menge: z.menge, von_name: z.von })), mehr: false }; },
+  async legeOrtAn(e) { const w = R.pruefeOrt(e); const id = 100 + Object.keys(orte).length; orte[id] = { id, aktiv: 1, ...w }; return orte[id]; },
+  async aendereOrt(id, e) { if (!orte[id]) return null; Object.assign(orte[id], R.pruefeOrt(e, { neu: false })); return orte[id]; },
+};
+
+// Angemeldete Person aus dem Kopf x-test-rolle: gf, gashandel, mitarbeiter
+const PERSONEN = {
+  gf: { role: 'mitarbeiter', accessTags: ['geschaeftsfuehrung'], fullName: 'GF' },
+  gashandel: { role: 'mitarbeiter', accessTags: ['gashandel'], fullName: 'Gashandel' },
+  zelt: { role: 'mitarbeiter', accessTags: ['zeltverleih'], fullName: 'Zelt' },
+  mitarbeiter: { role: 'mitarbeiter', accessTags: [], fullName: 'MA' },
+};
+
+let server; let basis;
+beforeEach(() => {
+  gespeichert = { aktiv: '1' }; aus = false; journal = [];
+  orte = {
+    10: { id: 10, name: 'Hemhof', art: 'lager', aktiv: 1, gezaehlt_am: null },
+    11: { id: 11, name: 'Widmann', art: 'aussenlager', aktiv: 1, gezaehlt_am: null },
+    13: { id: 13, name: 'Beim Füllen', art: 'zaehler', aktiv: 1, gezaehlt_am: null },
+  };
+});
+before(async () => {
+  const app = express();
+  app.use(express.json());
+  app.use((req, res, next) => { req.session = { user: PERSONEN[req.get('x-test-rolle')] }; next(); });
+  app.use('/api/wawi', erstelleWawiRouter({ store, darf: (req, r) => hasArea(req.session.user.role, req.session.user.accessTags, r) }));
+  await new Promise((r) => { server = app.listen(0, '127.0.0.1', r); });
+  basis = `http://127.0.0.1:${server.address().port}/api/wawi`;
+});
+after(() => server.close());
+
+const rufe = async (rolle, methode, pfad, body) => {
+  const r = await fetch(basis + pfad, { method: methode, headers: { 'content-type': 'application/json', 'x-test-rolle': rolle }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const typ = r.headers.get('content-type') || '';
+  return { status: r.status, daten: typ.includes('json') ? await r.json() : await r.text() };
+};
+
+test('Rechte: Gashandel bucht und zählt, Zeltverleih bucht, Mitarbeiter entnimmt nur, Einstellungen nur GF', () => {
+  const kann = (p, r) => hasArea(PERSONEN[p].role, PERSONEN[p].accessTags, r);
+  assert.equal(kann('gashandel', 'lager.buchen'), true);
+  assert.equal(kann('gashandel', 'lager.inventur'), true);
+  assert.equal(kann('gashandel', 'lager.einstellungen'), false);
+  assert.equal(kann('zelt', 'lager.buchen'), true);
+  assert.equal(kann('zelt', 'lager.inventur'), false);
+  assert.equal(kann('mitarbeiter', 'lager.entnahme'), true);
+  assert.equal(kann('mitarbeiter', 'lager.buchen'), false);
+  assert.equal(kann('gf', 'lager.einstellungen'), true);
+  assert.equal(hasArea('freelancer', [], 'lager.entnahme'), false);
+  assert.equal(hasArea('mitarbeiter', ['backoffice'], 'lager.inventur'), true);
+});
+
+test('ausgeschaltet: Status antwortet, alles andere 409, Einstellungen bleiben erreichbar', async () => {
+  gespeichert.aktiv = '0';
+  const s = await rufe('mitarbeiter', 'GET', '/status');
+  assert.equal(s.status, 200);
+  assert.equal(s.daten.aktiv, false);
+  assert.equal((await rufe('gf', 'GET', '/orte')).status, 409);
+  assert.equal((await rufe('gf', 'GET', '/journal')).status, 409);
+  assert.equal((await rufe('gf', 'POST', '/buchungen', { art: 'inventur', lagerOrtId: 10, gezaehlt: [] })).status, 409);
+  assert.equal((await rufe('gf', 'GET', '/einstellungen')).status, 200);
+  assert.equal((await rufe('gf', 'PUT', '/einstellungen/aktiv', { wert: '1' })).status, 200);
+  assert.equal((await rufe('gf', 'GET', '/status')).daten.aktiv, true);
+});
+
+test('WAWI_AUS schlägt den Schalter', async () => {
+  aus = true;
+  const s = await rufe('gf', 'GET', '/status');
+  assert.equal(s.daten.aktiv, false);
+  assert.equal(s.daten.aus, true);
+  assert.match((await rufe('gf', 'GET', '/orte')).daten.error, /WAWI_AUS/);
+});
+
+test('Einstellungen nur mit lager.einstellungen', async () => {
+  assert.equal((await rufe('gashandel', 'GET', '/einstellungen')).status, 403);
+  assert.equal((await rufe('gashandel', 'PUT', '/einstellungen/aktiv', { wert: '0' })).status, 403);
+  assert.equal((await rufe('gashandel', 'POST', '/orte', { name: 'X', art: 'lager' })).status, 403);
+  assert.equal((await rufe('gf', 'PUT', '/einstellungen/buchen_auto', { wert: '1' })).status, 400);
+  const neu = await rufe('gf', 'POST', '/orte', { name: 'Fahrzeug 1', art: 'fahrzeug', fahrzeug: 'RO-XX 1' });
+  assert.equal(neu.status, 201);
+  assert.equal(neu.daten.aktiv, true);
+});
+
+test('Buchen: Mitarbeiter darf nicht, Gashandel bucht Anfangsinventur, Wareneingang und Umlagerung; Journal zeigt jede Zeile', async () => {
+  assert.equal((await rufe('mitarbeiter', 'POST', '/buchungen', { art: 'inventur', lagerOrtId: 10, gezaehlt: [] })).status, 403);
+  assert.equal((await rufe('zelt', 'POST', '/buchungen', { art: 'inventur', lagerOrtId: 10, gezaehlt: [] })).status, 403);
+  // vor der Anfangsinventur kein Wareneingang
+  const zuFrueh = await rufe('gashandel', 'POST', '/buchungen', { art: 'eingang', lagerOrtId: 10, positionen: [{ artikelNr: '7801100', menge1: 5 }] });
+  assert.equal(zuFrueh.status, 400);
+  assert.match(zuFrueh.daten.error, /noch nicht gezählt/);
+
+  assert.equal((await rufe('gashandel', 'POST', '/buchungen', { art: 'inventur', lagerOrtId: 10, gezaehlt: [{ artikelNr: '7801100', voll: 5 }, { artikelNr: '7801200', leer: 2 }] })).status, 201);
+  assert.equal((await rufe('gashandel', 'POST', '/buchungen', { art: 'inventur', lagerOrtId: 11, gezaehlt: [] })).status, 201);
+  const vorschau = await rufe('gashandel', 'POST', '/buchungen/vorschau', { art: 'eingang', lagerOrtId: 10, positionen: [{ artikelNr: '7801100', menge1: 20, menge2: 2 }] });
+  assert.equal(vorschau.status, 200);
+  assert.equal(journal.length, 2, 'Vorschau schreibt nichts');
+  assert.equal((await rufe('gashandel', 'POST', '/buchungen', { art: 'eingang', lagerOrtId: 10, positionen: [{ artikelNr: '7801100', menge1: 20, menge2: 2 }] })).status, 201);
+  assert.equal((await rufe('gashandel', 'POST', '/buchungen', { art: 'umlagerung', vonOrtId: 10, nachOrtId: 11, positionen: [{ artikelNr: '7801100', menge1: 10 }] })).status, 201);
+
+  const s = R.sollKarte(summen([10, 11, 13]));
+  assert.equal(s['1|10|voll'], 15);
+  assert.equal(s['2|10|leer'], 0);
+  assert.equal(s['1|11|voll'], 10);
+  assert.equal(s['2|13|leer'], 2);
+  const j = await rufe('gashandel', 'GET', '/journal');
+  assert.equal(j.daten.zeilen.length, journal.length);
+  assert.ok(j.daten.zeilen.every((z) => z.von_name === 'Gashandel'));
+});
+
+test('Journal als CSV', async () => {
+  journal.push({ artikelNr: '7801100', artikelId: 1, lagerOrtId: 10, zustand: 'voll', menge: 3, von: 'GF' });
+  const r = await rufe('gf', 'GET', '/journal.csv');
+  assert.equal(r.status, 200);
+  assert.match(r.daten, /^﻿?Wann;Wirksam;Art/);
+  assert.match(r.daten, /7801100;;voll;3;/);
+});
