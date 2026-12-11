@@ -39,6 +39,7 @@
  */
 const express = require('express');
 const { WawiFehler, journalAlsCsv, SCHALTER, SCHALTER_AENDERBAR, ARTEN_HAND, BEREICHE } = require('../../../utils/wawiRegeln');
+const R = require('../../../utils/wawiRegeln');
 const { inventurMarkdown } = require('../../../utils/wawiInventurRegeln');
 
 const benutzer = (req) => {
@@ -76,17 +77,23 @@ function erstelleWawiRouter({ store, abgleich, reservierung, warnung, widmann, a
       return res.status(500).json({ error: 'Warenwirtschaft: Schalter nicht lesbar' });
     }
     if (!s.aktiv) return res.status(409).json({ error: s.aus ? 'Warenwirtschaft ist abgeschaltet (WAWI_AUS)' : 'Warenwirtschaft ist ausgeschaltet' });
+    // PR 8d: Testphase – nur die Personen aus „nur_fuer“ (die Einstellungen bleiben für die Geschäftsführung erreichbar)
+    if (!R.sichtbarFuer(s, req.session?.user)) return res.status(409).json({ error: 'Warenwirtschaft ist für dich noch nicht freigeschaltet' });
     return next();
   };
 
   router.get('/status', sicher(async (req, res) => {
     const s = await store.schalter();
+    const sichtbar = R.sichtbarFuer(s, req.session?.user);
     res.json({
-      aktiv: s.aktiv, aus: s.aus,
+      aktiv: sichtbar, aus: s.aus,
+      // PR 8d: global an, aber nur für ausgewählte Personen sichtbar (Hinweis in den Einstellungen)
+      testphase: s.aktiv && R.personenListe(s.werte.nur_fuer).length > 0,
+      ich: req.session?.user?.username || null,
       rechte: { buchen: darf(req, 'lager.buchen'), inventur: darf(req, 'lager.inventur'), einstellungen: darf(req, 'lager.einstellungen'), artikelBearbeiten: darf(req, 'artikel.bearbeiten'), entnahme: darf(req, 'lager.entnahme'), einkauf: darf(req, 'artikel.einkauf') },
       standardLagerId: s.werte.standard_lager_id ? Number(s.werte.standard_lager_id) : null,
       // PR 7: alte Widmann-Seite und -Kachel leiten auf die Inventur am Ort Widmann um, wenn der Schalter an ist
-      widmann: s.aktiv && s.werte.widmann_neu === '1' ? { neu: true, ortId: (await store.orte()).find((o) => o.schluessel === 'widmann')?.id ?? null } : { neu: false, ortId: null },
+      widmann: sichtbar && s.werte.widmann_neu === '1' ? { neu: true, ortId: (await store.orte()).find((o) => o.schluessel === 'widmann')?.id ?? null } : { neu: false, ortId: null },
     });
   }));
 
@@ -312,6 +319,13 @@ function erstelleWawiRouter({ store, abgleich, reservierung, warnung, widmann, a
   }));
 
   router.put('/einstellungen/:schluessel', recht('lager.einstellungen'), sicher(async (req, res) => {
+    // PR 8d: wer die Liste „nur für“ setzt, muss selbst drauf stehen (sonst sperrt man sich aus)
+    if (req.params.schluessel === 'nur_fuer') {
+      const liste = R.personenListe(req.body?.wert);
+      if (liste.length && !R.sichtbarFuer({ aktiv: true, werte: { nur_fuer: liste.join(',') } }, req.session?.user)) {
+        throw new WawiFehler(`Trag dich selbst mit ein (${req.session?.user?.username || 'dein Benutzername'}), sonst siehst du die Warenwirtschaft nicht mehr`);
+      }
+    }
     await store.setzeSchalter(req.params.schluessel, req.body?.wert, benutzer(req).fullName);
     res.json({ ok: true });
   }));

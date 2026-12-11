@@ -205,6 +205,7 @@ function bestandDanach(zeilen, soll) {
 // Schalter (HANDOFF-682, 6.1). Standard aus; WAWI_AUS=1 schlägt alle.
 const SCHALTER = {
   aktiv: { standard: '0', art: 'janein' },
+  nur_fuer: { standard: '', art: 'personen' }, // PR 8d: Testphase – sichtbar nur für diese Benutzernamen/E-Mails; leer = für alle
   buchen_auto: { standard: '0', art: 'janein' },
   buchen_ab: { standard: '', art: 'zeit' },
   reservieren_auto: { standard: '0', art: 'janein' },
@@ -215,7 +216,7 @@ const SCHALTER = {
   widmann_neu: { standard: '0', art: 'janein' }, // PR 7: alte Widmann-Seite und -Kachel leiten auf die Inventur um
 };
 // Auf der Seite änderbar; die übrigen kommen mit dem PR, der sie benutzt (buchen_auto, buchen_ab seit PR 2)
-const SCHALTER_AENDERBAR = new Set(['aktiv', 'standard_lager_id', 'buchen_auto', 'buchen_ab', 'reservieren_auto', 'warnen', 'widmann_neu']);
+const SCHALTER_AENDERBAR = new Set(['aktiv', 'standard_lager_id', 'buchen_auto', 'buchen_ab', 'reservieren_auto', 'warnen', 'widmann_neu', 'nur_fuer']);
 
 /** Zeitpunkt für „buchen_ab“ aus der Eingabe: leer, oder JJJJ-MM-TT HH:MM (auch mit T dazwischen). */
 function pruefeBuchenAb(wert) {
@@ -243,12 +244,35 @@ function pruefeSchalter(schluessel, wert) {
     if (z === null) throw new WawiFehler(`${schluessel}: Zeitpunkt als JJJJ-MM-TT HH:MM`);
     return z;
   }
+  if (def.art === 'personen') {
+    const namen = personenListe(t);
+    if (namen.length > 20) throw new WawiFehler(`${schluessel}: höchstens 20 Personen`);
+    if (namen.some((n) => n.length > 120 || !/^[\p{L}\p{N}._@+-]+$/u.test(n))) throw new WawiFehler(`${schluessel}: Benutzernamen oder E-Mails, mit Komma getrennt`);
+    return namen.join(', ');
+  }
   if (def.art === 'id') {
     if (t === '') return '';
     if (!/^\d+$/.test(t)) throw new WawiFehler(`${schluessel}: Lagerort-ID erwartet`);
     return t;
   }
   throw new WawiFehler(`${schluessel}: nicht änderbar`);
+}
+
+/** Liste aus „nur_fuer“: Komma, Strichpunkt oder Leerzeichen trennen, klein geschrieben, ohne Doppelte. */
+function personenListe(t) {
+  return [...new Set(String(t || '').split(/[\s,;]+/).map((n) => n.trim().toLowerCase()).filter(Boolean))];
+}
+
+/**
+ * Sieht diese Person die Warenwirtschaft? (PR 8d) Nur Anzeige und Bedienung; die Läufe (Abgleich, Reservierung, Warnung)
+ * richten sich weiter allein nach „aktiv“. Leeres „nur_fuer“ = alle. Treffer über Benutzername oder E-Mail.
+ */
+function sichtbarFuer(s, user) {
+  if (!s?.aktiv) return false;
+  const liste = personenListe(s.werte?.nur_fuer);
+  if (!liste.length) return true;
+  const ich = [user?.username, user?.email].filter(Boolean).map((x) => String(x).toLowerCase());
+  return ich.some((x) => liste.includes(x));
 }
 
 /** Wirksame Schalter aus den gespeicherten Zeilen; mit aus=true (WAWI_AUS=1) ist alles 0. */
@@ -356,6 +380,6 @@ function journalAlsCsv(zeilen, { einstand = false } = {}) {
 module.exports = {
   fuehrtBestand, leergutArtikelNr, zustaendeVon, hatBestand, brauchtZaehlung,
   zeilenAusBuchung, inventurZeilen, sollKarte, bestandDanach, menge,
-  SCHALTER, SCHALTER_AENDERBAR, pruefeSchalter, pruefeBuchenAb, wirksameSchalter, pruefeOrt, ortSchluessel,
+  SCHALTER, SCHALTER_AENDERBAR, pruefeSchalter, personenListe, sichtbarFuer, pruefeBuchenAb, wirksameSchalter, pruefeOrt, ortSchluessel,
   journalAlsCsv, ARTEN_HAND, BEREICHE, einstandCent, ORT_ARTEN, WawiFehler, TYPEN_MIT_BESTAND,
 };

@@ -66,3 +66,15 @@ test('Eingabe Anfangsstand', () => {
   assert.throws(() => A.pruefeAnfang({ artikel_nr: 'x', menge: 1, stand_am: '2026-12-11' }), /Kundennummer/);
   assert.throws(() => A.pruefeAnfang({ kunde_nr: '1', artikel_nr: 'x', menge: 'viel', stand_am: '2026-12-11' }), /Menge/);
 });
+
+test('PR 8d: sichtbarFuer – aus heißt für niemanden, leere Liste für alle, sonst Name oder E-Mail', () => {
+  const R = require('../src/utils/wawiRegeln');
+  const s = (aktiv, nur) => ({ aktiv, werte: { nur_fuer: nur } });
+  assert.equal(R.sichtbarFuer(s(false, ''), { username: 'klaus' }), false);
+  assert.equal(R.sichtbarFuer(s(true, ''), { username: 'chef' }), true);
+  assert.equal(R.sichtbarFuer(s(true, 'klaus'), { username: 'Klaus' }), true);
+  assert.equal(R.sichtbarFuer(s(true, 'klaus'), { username: 'chef', email: 'chef@x.de' }), false);
+  assert.equal(R.sichtbarFuer(s(true, 'a@x.de'), { username: 'a', email: 'A@x.de' }), true);
+  assert.equal(R.sichtbarFuer(s(true, 'klaus'), undefined), false);
+  assert.deepEqual(R.personenListe(' Klaus,klaus; sepp  '), ['klaus', 'sepp']);
+});

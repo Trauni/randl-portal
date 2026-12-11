@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Panel, Tabs, Tag } from '../../ui';
-import { wawi, STATUS_EVENT, ORT_ART, datum, datumZeit, ORT_MIT_BESTAND } from './wawiApi';
+import { wawi, useWawiStatus, STATUS_EVENT, ORT_ART, datum, datumZeit, ORT_MIT_BESTAND } from './wawiApi';
 
 // #682 Warenwirtschaft, Einstellungen (Recht lager.einstellungen, nur Geschäftsführung).
 // Erreichbar auch, solange die Warenwirtschaft aus ist: hier wird sie eingeschaltet.
@@ -12,6 +12,7 @@ const lab = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 14, co
 // Was jeder Schalter tut; „kommt mit“ = noch ohne Wirkung, wird mit dem genannten Schritt änderbar
 const SCHALTER_TEXT = {
   aktiv: ['Warenwirtschaft sichtbar', 'Menü „Warenwirtschaft“ statt „Artikel“, Bestände und Buchungen.'],
+  nur_fuer: ['Nur für (Testphase)', 'Benutzernamen oder E-Mails, mit Komma getrennt. Dann sehen nur diese Personen die Warenwirtschaft (Menü, Seiten, Handy-Kacheln, Flaschenkonto); für alle anderen bleibt das Portal wie bisher. Leer = alle. Die automatischen Läufe richten sich nur nach den Schaltern, nicht nach dieser Liste.'],
   standard_lager_id: ['Standard-Lager', 'Lager für Reservierungen und den Lagerverkauf am Tablet.'],
   buchen_auto: ['Automatisch buchen', 'Lieferscheine, Barverkäufe und Touren der Fahrer-App buchen sich jede Minute selbst ins Journal.'],
   buchen_ab: ['Buchen ab', 'Belege ab diesem Zeitpunkt (Uhrzeit am Gerät) werden gebucht, ältere nie. Leer = nichts buchen. Am besten der Zeitpunkt der Anfangsinventur.'],
@@ -21,6 +22,21 @@ const SCHALTER_TEXT = {
   widmann_neu: ['Widmann über die Inventur', 'Die alte Seite „Bestände“ (Widmann) und die Kachel „Widmann zählen“ am Handy führen zur Inventur am Ort Widmann. Die alten Zählungen bleiben unter /finance/widmann-bestand?alt=1 lesbar. Erst einschalten, wenn die Funktionsliste im PR 7 im Betrieb abgehakt ist.'],
   nicht_gas_artikel: ['Artikel anderer Bereiche', 'Lexware-Artikel von Zeltverleih und Maschinenbau in den Stamm übernehmen.', 'kommt mit Schritt 9'],
 };
+
+// Personenliste mit eigenem Speichern-Knopf (PR 8d)
+function PersonenFeld({ wert, onSpeichern }) {
+  const ich = useWawiStatus()?.ich;
+  const [eingabe, setEingabe] = useState(wert || '');
+  useEffect(() => setEingabe(wert || ''), [wert]);
+  return (
+    <span style={{ display: 'inline-flex', gap: 8, flexWrap: 'wrap' }}>
+      <input className="form-input" style={{ minWidth: 260 }} aria-label="Nur für" placeholder="leer = alle" value={eingabe} onChange={(e) => setEingabe(e.target.value)} />
+      <button type="button" className="btn btn-secondary btn-sm" disabled={eingabe === (wert || '')} onClick={() => onSpeichern(eingabe)}>Speichern</button>
+      {wert && <button type="button" className="btn btn-secondary btn-sm" onClick={() => onSpeichern('')}>Für alle</button>}
+      {ich && <span className="ui-table-sub" style={{ alignSelf: 'center' }}>Du bist angemeldet als <b>{ich}</b></span>}
+    </span>
+  );
+}
 
 // Zeitpunkt mit eigenem Speichern-Knopf (sonst würde jeder Tastendruck speichern)
 function ZeitFeld({ wert, onSpeichern }) {
@@ -55,7 +71,9 @@ function SchalterTab({ daten, onGeaendert }) {
         const [titel, text, spaeter] = SCHALTER_TEXT[s.schluessel] || [s.schluessel, ''];
         let feld;
         if (!s.aenderbar) feld = <span className="ui-table-sub">{s.wert === '' ? '–' : s.wert === '0' ? 'aus' : s.wert}</span>;
-        else if (s.schluessel === 'buchen_ab') {
+        else if (s.schluessel === 'nur_fuer') {
+          feld = <PersonenFeld wert={s.wert} onSpeichern={(w) => setze(s.schluessel, w)} />;
+        } else if (s.schluessel === 'buchen_ab') {
           feld = <ZeitFeld wert={s.wert} onSpeichern={(w) => setze(s.schluessel, w)} />;
         } else if (s.schluessel === 'standard_lager_id') {
           feld = (
