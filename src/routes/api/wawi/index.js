@@ -12,7 +12,7 @@
  *   GET   /einstellungen             Schalter und Lagerorte                  (lager.einstellungen)
  *   PUT   /einstellungen/:schluessel { wert }                                (lager.einstellungen)
  *   POST  /orte, PATCH /orte/:id     Lagerorte anlegen und ändern            (lager.einstellungen)
- *   GET   /abgleich                  Stand des Abgleichlaufs, nicht gebuchte Belege (lager.einstellungen)
+ *   GET   /abgleich                  Stand des Abgleichlaufs, nicht gebuchte Belege und Touren (lager.einstellungen)
  *   POST  /abgleich/jetzt            einen Lauf sofort starten               (lager.einstellungen)
  *
  * Ist der Schalter „aktiv“ aus (oder WAWI_AUS=1), antworten alle Seiten außer Status und Einstellungen mit 409.
@@ -35,7 +35,7 @@ const sicher = (fn) => async (req, res) => {
 
 /**
  * store: Schnittstelle wie services/wawiLager.js
- * abgleich: Schnittstelle wie services/wawiAbgleich.js (status, offeneBelege, einLauf)
+ * abgleich: Schnittstelle wie services/wawiAbgleich.js (status, offene, einLauf)
  * darf(req, recht): Recht der angemeldeten Person
  */
 function erstelleWawiRouter({ store, abgleich, darf }) {
@@ -96,18 +96,19 @@ function erstelleWawiRouter({ store, abgleich, darf }) {
   }));
 
   router.get('/einstellungen', recht('lager.einstellungen'), sicher(async (req, res) => {
-    const [s, gespeichert, orte, geraete] = await Promise.all([store.schalter(), store.schalterGespeichert(), store.orte(), store.geraete()]);
+    const [s, gespeichert, orte, geraete, fahrzeuge] = await Promise.all([store.schalter(), store.schalterGespeichert(), store.orte(), store.geraete(), store.fahrzeugTexte()]);
     const info = Object.fromEntries(gespeichert.map((g) => [g.schluessel, g]));
     res.json({
       aus: s.aus,
       schalter: Object.keys(SCHALTER).map((k) => ({ schluessel: k, wert: s.werte[k], aenderbar: SCHALTER_AENDERBAR.has(k), geaendert_von: info[k]?.geaendert_von || null, geaendert_am: info[k]?.geaendert_am || null })),
       orte: orte.map((o) => ({ ...o, aktiv: !!o.aktiv })),
       geraete,
+      fahrzeuge,
     });
   }));
 
   router.get('/abgleich', recht('lager.einstellungen'), sicher(async (req, res) => {
-    res.json({ ...abgleich.status(), ...(await abgleich.offeneBelege()) });
+    res.json({ ...abgleich.status(), ...(await abgleich.offene()) });
   }));
 
   router.post('/abgleich/jetzt', recht('lager.einstellungen'), sicher(async (req, res) => {

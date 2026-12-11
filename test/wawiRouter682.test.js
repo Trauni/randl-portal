@@ -37,6 +37,7 @@ const store = {
   },
   async journal() { return { zeilen: journal.map((z, i) => ({ id: i + 1, art: 'x', artikel_nr: z.artikelNr, zustand: z.zustand, menge: z.menge, von_name: z.von })), mehr: false }; },
   async legeOrtAn(e) { const w = R.pruefeOrt(e); const id = 100 + Object.keys(orte).length; orte[id] = { id, aktiv: 1, ...w }; return orte[id]; },
+  async fahrzeugTexte() { return [{ fahrzeug: 'RO-DR 103', touren: 4, zuletzt: '2026-12-10' }]; },
   async geraete() { return [{ id: 9, kennung: 'L1', rolle: 'lager', bezeichnung: 'Lager-Tablet', gesperrt: false }]; },
   async aendereOrt(id, e) { if (!orte[id]) return null; Object.assign(orte[id], R.pruefeOrt(e, { neu: false })); return orte[id]; },
 };
@@ -64,7 +65,7 @@ before(async () => {
   app.use((req, res, next) => { req.session = { user: PERSONEN[req.get('x-test-rolle')] }; next(); });
   const abgleich = {
     status: () => ({ laeuft: false, letzterLauf: null }),
-    offeneBelege: async () => ({ belege: [{ ls_nummer: 'LS-T1-1', stand: 'uebersprungen', grund: 'Tour ohne Fahrzeug' }], zahlen: { gebucht: 3, uebersprungen: 1 } }),
+    offene: async () => ({ offen: [{ quelle: 'beleg', quelle_ref: 'LS-T1-1', stand: 'uebersprungen', grund: 'Tour ohne Fahrzeug' }], zahlen: { beleg: { gebucht: 3, uebersprungen: 1 } } }),
     einLauf: async () => { abgleichLaeufe++; return { geprueft: 0 }; },
   };
   app.use('/api/wawi', erstelleWawiRouter({ store, abgleich, darf: (req, r) => hasArea(req.session.user.role, req.session.user.accessTags, r) }));
@@ -163,11 +164,13 @@ test('Abgleich: Stand und Lauf nur mit lager.einstellungen, Einstellungen liefer
   assert.equal((await rufe('gashandel', 'POST', '/abgleich/jetzt')).status, 403);
   const a = await rufe('gf', 'GET', '/abgleich');
   assert.equal(a.status, 200);
-  assert.equal(a.daten.belege[0].grund, 'Tour ohne Fahrzeug');
+  assert.equal(a.daten.offen[0].grund, 'Tour ohne Fahrzeug');
   const vorher = abgleichLaeufe;
   assert.equal((await rufe('gf', 'POST', '/abgleich/jetzt')).status, 200);
   assert.equal(abgleichLaeufe, vorher + 1);
-  assert.equal((await rufe('gf', 'GET', '/einstellungen')).daten.geraete[0].kennung, 'L1');
+  const e = (await rufe('gf', 'GET', '/einstellungen')).daten;
+  assert.equal(e.geraete[0].kennung, 'L1');
+  assert.equal(e.fahrzeuge[0].fahrzeug, 'RO-DR 103');
   assert.equal((await rufe('gf', 'PUT', '/einstellungen/buchen_ab', { wert: '2026-12-15T07:30' })).status, 200);
   assert.equal(gespeichert.buchen_ab, '2026-12-15 07:30:00');
 });

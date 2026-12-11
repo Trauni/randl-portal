@@ -122,6 +122,7 @@ Alles in Abschnitt 4 stimmt mit dem Code bei `29d0b06` überein, bis auf diese P
 | `zelt_objekte` | **keine Migration im Repo**; die Tabelle wird nur von `src/routes/api/zeltverleih/objekte.js` gelesen und geschrieben | vor PR 10 die Spalten am echten Server nachsehen lassen (Klaus), nichts annehmen |
 | `stammNeuAusLexware.js` | liegt unter `src/services/` (nicht `src/utils/`) | nur Pfadangabe |
 | BV-Beleg und Lagerort | `fahrer_beleg.geraet_id` ist Pflicht; `fahrer_geraet.rolle` kennt seit #516 auch `lager` (korrigiert mit PR 2, in PR 0 übersehen) | Zuordnung Gerät → Lagerort über `lager_ort.geraet_id` (wie in 6.2 geplant), ohne Zuordnung `standard_lager_id`; die Auswahl in den Einstellungen zeigt Geräte mit Rolle `lager` |
+| Rückladung „laut `rechneBestand()`“ (6.3) | `rechneBestand()` kappt voll und Leergut auf mindestens 0 (mehr geliefert als geladen ergibt 0, nicht minus) | Rückladung ungekappt aus denselben Zeilen wie das Journal (Ladung + Zuladung + Lieferscheine der Tour), damit das Fahrzeug nach dem Büro-Check sicher auf null steht; weicht sie von `rechneBestand()` ab, steht das als Hinweis am Tour-Abgleich (PR 3) |
 | Rentman `FESTE_STATUS` | `[3, 4, 5, 6, 1001, 1002, 1003]`, enthält also „Retour“ (6) | bestätigt die eigene engere Liste für PR 11 (3, 4, 5) |
 | `gas_artikel.gruppe_id` | hat einen Fremdschlüssel **von** `gas_artikel` auf `artikel_gruppe` | unkritisch; Regel 5 verbietet nur Fremdschlüssel **auf** `gas_artikel` |
 
