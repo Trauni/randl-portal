@@ -14,9 +14,9 @@ const SCHALTER_TEXT = {
   standard_lager_id: ['Standard-Lager', 'Lager für Reservierungen und den Lagerverkauf am Tablet.'],
   buchen_auto: ['Automatisch buchen', 'Lieferscheine, Barverkäufe und Touren der Fahrer-App buchen sich jede Minute selbst ins Journal.'],
   buchen_ab: ['Buchen ab', 'Belege ab diesem Zeitpunkt (Uhrzeit am Gerät) werden gebucht, ältere nie. Leer = nichts buchen. Am besten der Zeitpunkt der Anfangsinventur.'],
-  reservieren_auto: ['Automatisch reservieren', 'Reservierungen aus Bestellungen und Touren.', 'kommt mit Schritt 4'],
+  reservieren_auto: ['Automatisch reservieren', 'Offene Shop-Bestellungen (am Standard-Lager) und Stopps geplanter Touren (am Lager der Ladebasis) reservieren sich alle 5 Minuten selbst. Aus: diese Reservierungen werden aufgehoben, von Hand bleibt.'],
   warnen: ['Warnen bei Minderbestand', 'Mitteilung, wenn ein Artikel unter den Mindestbestand fällt.', 'kommt mit Schritt 5'],
-  vorlauf_tage: ['Vorlauf Lieferrhythmus', 'Tage vor dem Liefertermin, ab denen reserviert wird.', 'kommt mit Schritt 4'],
+  vorlauf_tage: ['Vorlauf Lieferrhythmus', 'Tage vor dem Liefertermin, ab denen reserviert wird.', 'wartet auf Entscheidung zum Lieferrhythmus'],
   nicht_gas_artikel: ['Artikel anderer Bereiche', 'Lexware-Artikel von Zeltverleih und Maschinenbau in den Stamm übernehmen.', 'kommt mit Schritt 9'],
 };
 

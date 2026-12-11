@@ -214,6 +214,7 @@ export default function Sidebar({ user }) {
             <NavItem to="/gashandel/artikel/liste" icon="products" label="Artikel" collapsed={collapsed}/>
             <NavItem to="/wawi/bestand" icon="products" label="Bestände" collapsed={collapsed}/>
             <NavItem to="/wawi/buchungen" icon="documents" label="Buchungen" collapsed={collapsed}/>
+            <NavItem to="/wawi/reservierungen" icon="calendar" label="Reservierungen" collapsed={collapsed}/>
             {can('lager.einstellungen') && <NavItem to="/wawi/einstellungen" icon="products" label="Einstellungen" collapsed={collapsed}/>}
           </NavSection>
         )}

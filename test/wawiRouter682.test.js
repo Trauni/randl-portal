@@ -6,7 +6,7 @@ const R = require('../src/utils/wawiRegeln');
 const { hasArea } = require('../src/utils/permissions');
 const { erstelleWawiRouter } = require('../src/routes/api/wawi');
 
-let gespeichert; let orte; let journal; let aus; let abgleichLaeufe = 0;
+let gespeichert; let orte; let journal; let aus; let abgleichLaeufe = 0; const handReserviert = [];
 const artikel = {
   7801100: { id: 1, artikel_nr: '7801100', bezeichnung: 'Propan 11 kg', typ: 'F', pfand_artikel_nr: '7801200', bestand_fuehren: null },
   7801200: { id: 2, artikel_nr: '7801200', bezeichnung: 'Pfand 11 kg', typ: 'P', bestand_fuehren: null },
@@ -24,7 +24,7 @@ const store = {
   async ortUebersicht() { return {}; },
   async ortNachId(id) { return orte[id] || null; },
   async artikelMitBestand() { return Object.values(artikel); },
-  async bestand() { return []; },
+  async bestand() { return [{ artikel_id: 1, artikel_nr: '7801100', typ: 'F', voll: 5, leer: 2, stueck: 0 }, { artikel_id: 2, artikel_nr: '7801200', typ: 'P', voll: 0, leer: 4, stueck: 0 }]; },
   async buche(e, user, { vorschau } = {}) {
     let zeilen;
     if (e.art === 'inventur') ({ zeilen } = R.inventurZeilen({ ort: orte[e.lagerOrtId], gezaehlt: e.gezaehlt }, artikel, R.sollKarte(summen([e.lagerOrtId]))));
@@ -68,7 +68,15 @@ before(async () => {
     offene: async () => ({ offen: [{ quelle: 'beleg', quelle_ref: 'LS-T1-1', stand: 'uebersprungen', grund: 'Tour ohne Fahrzeug' }], zahlen: { beleg: { gebucht: 3, uebersprungen: 1 } } }),
     einLauf: async () => { abgleichLaeufe++; return { geprueft: 0 }; },
   };
-  app.use('/api/wawi', erstelleWawiRouter({ store, abgleich, darf: (req, r) => hasArea(req.session.user.role, req.session.user.accessTags, r) }));
+  const reservierung = {
+    reserviertAmOrt: async () => new Map([[1, 7], [2, 1]]),
+    liste: async () => ({ zeilen: [{ id: 1, gedeckt: false, verfuegbar: 2 }], zahlen: { nichtGedeckt: 1 } }),
+    status: () => ({ laeuft: false }),
+    einLauf: async () => ({ neu: 0 }),
+    legeAn: async (e) => { handReserviert.push(e); return { id: 9 }; },
+    hebeAuf: async (id) => ({ ok: true, id }),
+  };
+  app.use('/api/wawi', erstelleWawiRouter({ store, abgleich, reservierung, darf: (req, r) => hasArea(req.session.user.role, req.session.user.accessTags, r) }));
   await new Promise((r) => { server = app.listen(0, '127.0.0.1', r); });
   basis = `http://127.0.0.1:${server.address().port}/api/wawi`;
 });
@@ -173,4 +181,22 @@ test('Abgleich: Stand und Lauf nur mit lager.einstellungen, Einstellungen liefer
   assert.equal(e.fahrzeuge[0].fahrzeug, 'RO-DR 103');
   assert.equal((await rufe('gf', 'PUT', '/einstellungen/buchen_ab', { wert: '2026-12-15T07:30' })).status, 200);
   assert.equal(gespeichert.buchen_ab, '2026-12-15 07:30:00');
+});
+
+test('Reservierungen: lesen alle, von Hand und aufheben nur mit lager.buchen; Bestand mit reserviert und verfügbar', async () => {
+  const l = await rufe('mitarbeiter', 'GET', '/reservierungen');
+  assert.equal(l.status, 200);
+  assert.equal(l.daten.zeilen[0].gedeckt, false);
+  assert.equal(l.daten.automatisch, false);
+  assert.equal((await rufe('mitarbeiter', 'POST', '/reservierungen', { artikel_nr: '7801100', menge: 1, lager_ort_id: 10 })).status, 403);
+  assert.equal((await rufe('mitarbeiter', 'POST', '/reservierungen/jetzt')).status, 403);
+  assert.equal((await rufe('zelt', 'POST', '/reservierungen', { artikel_nr: '7801100', menge: 1, lager_ort_id: 10 })).status, 201);
+  assert.equal(handReserviert.length, 1);
+  assert.equal((await rufe('gashandel', 'POST', '/reservierungen/9/aufheben')).status, 200);
+  const b = await rufe('mitarbeiter', 'GET', '/bestand?ort=10');
+  assert.deepEqual(b.daten.zeilen.map((z) => [z.artikel_nr, z.reserviert, z.verfuegbar]), [['7801100', 7, -2], ['7801200', 1, 3]]);
+  gespeichert.aktiv = '0';
+  assert.equal((await rufe('gf', 'GET', '/reservierungen')).status, 409);
+  gespeichert.aktiv = '1';
+  assert.equal((await rufe('gf', 'PUT', '/einstellungen/reservieren_auto', { wert: '1' })).status, 200);
 });

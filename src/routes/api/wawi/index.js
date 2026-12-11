@@ -4,7 +4,7 @@
  *   GET   /status                    { aktiv, aus, rechte }       immer, auch ausgeschaltet (für das Menü)
  *   GET   /orte                      Lagerorte mit Zählstand
  *   GET   /artikel                   Artikel, die Bestand führen (Auswahl beim Buchen)
- *   GET   /bestand?ort=ID            Bestand je Artikel an einem Ort
+ *   GET   /bestand?ort=ID            Bestand je Artikel an einem Ort, mit reserviert und verfügbar (PR 4)
  *   POST  /buchungen/vorschau        was eine Buchung bewirkt, ohne zu schreiben
  *   POST  /buchungen                 buchen (lager.buchen, Inventur: lager.inventur)
  *   GET   /journal                   Filter: von, bis, artikel, ort, quelle (hand|auto), art, limit, offset
@@ -14,6 +14,10 @@
  *   POST  /orte, PATCH /orte/:id     Lagerorte anlegen und ändern            (lager.einstellungen)
  *   GET   /abgleich                  Stand des Abgleichlaufs, nicht gebuchte Belege und Touren (lager.einstellungen)
  *   POST  /abgleich/jetzt            einen Lauf sofort starten               (lager.einstellungen)
+ *   GET   /reservierungen            offene Reservierungen mit Deckung, Zähler
+ *   POST  /reservierungen            von Hand reservieren                    (lager.buchen)
+ *   POST  /reservierungen/:id/aufheben  Reservierung von Hand aufheben       (lager.buchen)
+ *   POST  /reservierungen/jetzt      Reservierungen aktualisieren (Shop höchstens alle 5 Minuten) (lager.buchen)
  *
  * Ist der Schalter „aktiv“ aus (oder WAWI_AUS=1), antworten alle Seiten außer Status und Einstellungen mit 409.
  */
@@ -36,9 +40,10 @@ const sicher = (fn) => async (req, res) => {
 /**
  * store: Schnittstelle wie services/wawiLager.js
  * abgleich: Schnittstelle wie services/wawiAbgleich.js (status, offene, einLauf)
+ * reservierung: Schnittstelle wie services/wawiReservierung.js (liste, reserviertAmOrt, legeAn, hebeAuf, einLauf, status)
  * darf(req, recht): Recht der angemeldeten Person
  */
-function erstelleWawiRouter({ store, abgleich, darf }) {
+function erstelleWawiRouter({ store, abgleich, reservierung, darf }) {
   const router = express.Router();
 
   const recht = (r) => (req, res, next) => (darf(req, r) ? next() : res.status(403).json({ error: 'Keine Berechtigung' }));
@@ -69,7 +74,15 @@ function erstelleWawiRouter({ store, abgleich, darf }) {
     if (!Number.isInteger(id)) throw new WawiFehler('Lagerort fehlt');
     const ort = await store.ortNachId(id);
     if (!ort) return res.status(404).json({ error: 'Lagerort nicht gefunden' });
-    res.json({ ort: { ...ort, aktiv: !!ort.aktiv }, zeilen: await store.bestand(id) });
+    const [zeilen, reserviert] = await Promise.all([store.bestand(id), reservierung.reserviertAmOrt(id)]);
+    res.json({
+      ort: { ...ort, aktiv: !!ort.aktiv },
+      zeilen: zeilen.map((z) => {
+        const r = reserviert.get(Number(z.artikel_id)) || 0;
+        const basis = z.typ === 'F' ? z.voll : z.typ === 'P' ? z.leer : z.stueck;
+        return { ...z, reserviert: r, verfuegbar: Math.round((basis - r) * 100) / 100 };
+      }),
+    });
   }));
 
   const rechtFuerArt = (art) => (art === 'inventur' ? 'lager.inventur' : 'lager.buchen');
@@ -113,6 +126,24 @@ function erstelleWawiRouter({ store, abgleich, darf }) {
 
   router.post('/abgleich/jetzt', recht('lager.einstellungen'), sicher(async (req, res) => {
     res.json(await abgleich.einLauf());
+  }));
+
+  router.get('/reservierungen', aktiv, sicher(async (req, res) => {
+    const ort = /^\d+$/.test(String(req.query.ort || '')) ? Number(req.query.ort) : null;
+    const [l, s] = [await reservierung.liste({ ortId: ort }), await store.schalter()];
+    res.json({ ...l, lauf: reservierung.status(), automatisch: s.werte.reservieren_auto === '1' });
+  }));
+
+  router.post('/reservierungen/jetzt', aktiv, recht('lager.buchen'), sicher(async (req, res) => {
+    res.json(await reservierung.einLauf());
+  }));
+
+  router.post('/reservierungen', aktiv, recht('lager.buchen'), sicher(async (req, res) => {
+    res.status(201).json(await reservierung.legeAn(req.body || {}, benutzer(req)));
+  }));
+
+  router.post('/reservierungen/:id/aufheben', aktiv, recht('lager.buchen'), sicher(async (req, res) => {
+    res.json(await reservierung.hebeAuf(req.params.id, benutzer(req)));
   }));
 
   router.put('/einstellungen/:schluessel', recht('lager.einstellungen'), sicher(async (req, res) => {
