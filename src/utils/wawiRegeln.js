@@ -46,7 +46,12 @@ const ARTEN_HAND = {
   abgang: { name: 'Abgang', recht: 'lager.buchen' },
   umlagerung: { name: 'Umlagerung', recht: 'lager.buchen' },
   inventur: { name: 'Inventur', recht: 'lager.inventur' },
+  eigenverbrauch: { name: 'Eigenverbrauch', recht: 'lager.entnahme' }, // PR 6
+  schwund: { name: 'Schwund und Defekt', recht: 'lager.buchen' }, // PR 6
 };
+
+/** Bereiche, denen ein Eigenverbrauch zugerechnet wird (HANDOFF 7, Eigenverbrauch am Handy). */
+const BEREICHE = { zeltverleih: 'Zeltverleih', maschinenbau: 'Maschinenbau', gashandel: 'Gashandel', verwaltung: 'Verwaltung' };
 
 class WawiFehler extends Error {
   constructor(meldung) { super(meldung); this.status = 400; }
@@ -115,19 +120,27 @@ function zeilenAusBuchung(eingabe, artikel, orte, { fuellenOrtId = null } = {}) 
     if (!a) throw new WawiFehler(`${wo}: Artikel ${p.artikelNr || '(leer)'} gibt es nicht im Stamm`);
     if (!fuehrtBestand(a)) throw new WawiFehler(`${wo}: ${a.artikel_nr} führt keinen Bestand`);
     const m1 = menge(p.menge1, `${wo}, ${a.typ === 'F' ? 'voll' : 'Menge'}`);
-    const m2 = a.typ === 'F' ? menge(p.menge2, `${wo}, Leergut`) : 0;
+    // Schwund: menge2 = „davon defekt“, bei jedem Typ; sonst Leergut, nur bei Füllungen
+    const m2 = art === 'schwund' ? menge(p.menge2, `${wo}, davon defekt`) : a.typ === 'F' ? menge(p.menge2, `${wo}, Leergut`) : 0;
     if (!m1 && !m2) throw new WawiFehler(`${wo}: keine Menge`);
+    if (art === 'schwund' && !m1) throw new WawiFehler(`${wo}: Menge fehlt`);
+    if (art === 'schwund' && m2 > m1) throw new WawiFehler(`${wo}: „davon defekt“ ist größer als die Menge`);
     // Füllung: voll an ihr selbst, Leergut am Pfandartikel. Pfandartikel: nur leer. Sonst Stück.
     const z1 = a.typ === 'F' ? 'voll' : a.typ === 'P' ? 'leer' : 'stueck';
-    const l = a.typ === 'F' && m2 ? leerArtikel(a) : null;
+    const l = a.typ === 'F' && m2 && art !== 'schwund' ? leerArtikel(a) : null;
 
     if (art === 'eingang') {
       // voll plus am Lager; mitgegebenes Leergut minus am Lager und plus „beim Füllen“
       plus(a, lager.id, z1, m1);
       if (l) { plus(l, lager.id, 'leer', -m2); plus(l, fuellenOrtId, 'leer', m2); }
-    } else if (art === 'abgang') {
+    } else if (art === 'abgang' || art === 'eigenverbrauch') {
+      // Eigenverbrauch wie ein Abgang: voll entnommen minus, zurückgestelltes Leergut plus
       plus(a, lager.id, z1, -m1);
       if (l) plus(l, lager.id, 'leer', m2);
+    } else if (art === 'schwund') {
+      // zwei Zeilen, damit im Journal Schwund und Defekt getrennt stehen
+      plus(a, lager.id, z1, -(m1 - m2));
+      if (m2) { plus(a, lager.id, z1, -m2); zeilen[zeilen.length - 1].defekt = true; }
     } else if (art === 'umlagerung') {
       // Ware geht von → nach, Leergut kommt nach → von zurück
       plus(a, von.id, z1, -m1); plus(a, nach.id, z1, m1);
@@ -291,7 +304,32 @@ const csvFeld = (v) => {
   const t = v == null ? '' : String(v);
   return /[";\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
 };
-function journalAlsCsv(zeilen) {
+/**
+ * Einstand einer Zeile in Cent (Betrag, positiv) aus der Preisgruppe des Artikels (gas_ek_preis):
+ * Basis kg: Preis je kg × kg_fuellung × Menge; Basis Füllung: Preis × Menge. Ohne Gruppe oder Preis: null.
+ * preise: [{ ek_gruppe, gueltig_ab: 'YYYY-MM-DD', preis_netto, preisbasis }]; tag: 'YYYY-MM-DD'.
+ * Ein eigener Einkaufspreis je Artikel (artikel_ek_preis) kommt mit PR 8.
+ */
+function einstandCent(a, mengeBetrag, preise, tag) {
+  if (!a || !a.ek_gruppe || !mengeBetrag) return null;
+  let best = null;
+  for (const p of preise || []) {
+    if (p.ek_gruppe !== a.ek_gruppe || p.gueltig_ab > tag) continue;
+    if (!best || p.gueltig_ab > best.gueltig_ab) best = p;
+  }
+  if (!best) return null;
+  const preis = Number(best.preis_netto);
+  if (!Number.isFinite(preis) || preis <= 0) return null;
+  let euro;
+  if (best.preisbasis === 'kg') {
+    const kg = Number(a.kg_fuellung);
+    if (!Number.isFinite(kg) || kg <= 0) return null;
+    euro = preis * kg * Math.abs(mengeBetrag);
+  } else euro = preis * Math.abs(mengeBetrag);
+  return Math.round(euro * 100);
+}
+
+function journalAlsCsv(zeilen, { einstand = false } = {}) {
   const zwei = (n) => String(n).padStart(2, '0');
   // Ortszeit des Servers, wie die Datenbank sie liefert
   const datum = (d) => {
@@ -300,13 +338,16 @@ function journalAlsCsv(zeilen) {
     return `${t.getFullYear()}-${zwei(t.getMonth() + 1)}-${zwei(t.getDate())} ${zwei(t.getHours())}:${zwei(t.getMinutes())}`;
   };
   const reihen = zeilen.map((z) => [datum(z.gebucht_am), datum(z.wirksam_am), z.art, z.artikel_nr, z.bezeichnung, z.zustand,
-    String(Number(z.menge)).replace('.', ','), z.lager_ort_name, z.quelle, z.quelle_ref, z.kunde_nr, z.grund, z.von_name]);
-  return [CSV_KOPF, ...reihen].map((r) => r.map(csvFeld).join(';')).join('\r\n') + '\r\n';
+    String(Number(z.menge)).replace('.', ','), z.lager_ort_name, z.quelle, z.quelle_ref, z.kunde_nr, z.grund, z.von_name,
+    BEREICHE[z.bereich] || z.bereich || '', z.zweck || '',
+    ...(einstand ? [z.einstand_cent == null ? '' : (z.einstand_cent / 100).toFixed(2).replace('.', ',')] : [])]);
+  const kopf = [...CSV_KOPF, 'Bereich', 'Zweck', ...(einstand ? ['Einstand netto €'] : [])];
+  return [kopf, ...reihen].map((r) => r.map(csvFeld).join(';')).join('\r\n') + '\r\n';
 }
 
 module.exports = {
   fuehrtBestand, leergutArtikelNr, zustaendeVon, hatBestand, brauchtZaehlung,
   zeilenAusBuchung, inventurZeilen, sollKarte, bestandDanach, menge,
   SCHALTER, SCHALTER_AENDERBAR, pruefeSchalter, pruefeBuchenAb, wirksameSchalter, pruefeOrt, ortSchluessel,
-  journalAlsCsv, ARTEN_HAND, ORT_ARTEN, WawiFehler, TYPEN_MIT_BESTAND,
+  journalAlsCsv, ARTEN_HAND, BEREICHE, einstandCent, ORT_ARTEN, WawiFehler, TYPEN_MIT_BESTAND,
 };

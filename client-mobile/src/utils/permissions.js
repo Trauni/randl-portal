@@ -8,10 +8,11 @@ export const ALL_AREAS = [
   'dashboard', 'profil', 'urlaub.eigen', 'zeit.eigen', 'notizen',
   'gashandel', 'hr.urlaubskalender', 'hr.zeitauswertung', 'hr.mitarbeiter',
   'it', 'content', 'metallarbeiten.vorgaenge',
+  'lager.entnahme', // #682 PR 6: Eigenverbrauch (Entnahme), alle Mitarbeiter – wie src/utils/permissions.js
 ]
 
 export const ROLE_AREAS = {
-  mitarbeiter: ['dashboard', 'profil', 'urlaub.eigen', 'zeit.eigen', 'notizen'],
+  mitarbeiter: ['dashboard', 'profil', 'urlaub.eigen', 'zeit.eigen', 'notizen', 'lager.entnahme'],
   freelancer:  ['dashboard', 'profil', 'urlaub.eigen', 'zeit.eigen', 'notizen'],
   extern:      [],
 }

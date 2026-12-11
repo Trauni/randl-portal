@@ -6,9 +6,10 @@
  *   GET   /artikel                   Artikel, die Bestand führen (Auswahl beim Buchen)
  *   GET   /bestand?ort=ID            Bestand je Artikel an einem Ort, mit reserviert und verfügbar (PR 4)
  *   POST  /buchungen/vorschau        was eine Buchung bewirkt, ohne zu schreiben
- *   POST  /buchungen                 buchen (lager.buchen, Inventur: lager.inventur)
+ *   POST  /buchungen                 buchen (lager.buchen; Inventur: lager.inventur; Eigenverbrauch: lager.entnahme)
  *   GET   /journal                   Filter: von, bis, artikel, ort, quelle (hand|auto), art, limit, offset
- *   GET   /journal.csv               dasselbe als CSV
+ *   GET   /journal.csv               dasselbe als CSV (Filter auch bereich; Einstand nur mit artikel.einkauf)
+ *   GET   /entnahme?bereich=         Bereiche und „oft entnommen“ für den Eigenverbrauch (lager.entnahme, PR 6)
  *   GET   /einstellungen             Schalter und Lagerorte                  (lager.einstellungen)
  *   PUT   /einstellungen/:schluessel { wert }                                (lager.einstellungen)
  *   POST  /orte, PATCH /orte/:id     Lagerorte anlegen und ändern            (lager.einstellungen)
@@ -26,7 +27,7 @@
  * Ist der Schalter „aktiv“ aus (oder WAWI_AUS=1), antworten alle Seiten außer Status und Einstellungen mit 409.
  */
 const express = require('express');
-const { WawiFehler, journalAlsCsv, SCHALTER, SCHALTER_AENDERBAR } = require('../../../utils/wawiRegeln');
+const { WawiFehler, journalAlsCsv, SCHALTER, SCHALTER_AENDERBAR, ARTEN_HAND, BEREICHE } = require('../../../utils/wawiRegeln');
 
 const benutzer = (req) => {
   const u = req.session?.user || {};
@@ -64,7 +65,11 @@ function erstelleWawiRouter({ store, abgleich, reservierung, warnung, darf }) {
 
   router.get('/status', sicher(async (req, res) => {
     const s = await store.schalter();
-    res.json({ aktiv: s.aktiv, aus: s.aus, rechte: { buchen: darf(req, 'lager.buchen'), inventur: darf(req, 'lager.inventur'), einstellungen: darf(req, 'lager.einstellungen'), artikelBearbeiten: darf(req, 'artikel.bearbeiten') } });
+    res.json({
+      aktiv: s.aktiv, aus: s.aus,
+      rechte: { buchen: darf(req, 'lager.buchen'), inventur: darf(req, 'lager.inventur'), einstellungen: darf(req, 'lager.einstellungen'), artikelBearbeiten: darf(req, 'artikel.bearbeiten'), entnahme: darf(req, 'lager.entnahme'), einkauf: darf(req, 'artikel.einkauf') },
+      standardLagerId: s.standard_lager_id ? Number(s.standard_lager_id) : null,
+    });
   }));
 
   router.get('/orte', aktiv, sicher(async (req, res) => {
@@ -91,7 +96,8 @@ function erstelleWawiRouter({ store, abgleich, reservierung, warnung, darf }) {
     });
   }));
 
-  const rechtFuerArt = (art) => (art === 'inventur' ? 'lager.inventur' : 'lager.buchen');
+  // Eigenverbrauch: lager.entnahme (alle Mitarbeiter), Inventur: lager.inventur, sonst lager.buchen
+  const rechtFuerArt = (art) => ARTEN_HAND[art]?.recht || 'lager.buchen';
 
   router.post('/buchungen/vorschau', aktiv, sicher(async (req, res) => {
     if (!darf(req, rechtFuerArt(req.body?.art))) return res.status(403).json({ error: 'Keine Berechtigung' });
@@ -105,15 +111,26 @@ function erstelleWawiRouter({ store, abgleich, reservierung, warnung, darf }) {
     res.status(201).json(r);
   }));
 
-  const filter = (q) => ({ von: q.von, bis: q.bis, artikel: q.artikel, ortId: q.ort, quelle: q.quelle, art: q.art, limit: q.limit, offset: q.offset });
+  const filter = (q) => ({ von: q.von, bis: q.bis, artikel: q.artikel, ortId: q.ort, quelle: q.quelle, art: q.art, bereich: q.bereich, limit: q.limit, offset: q.offset });
+  // Einstand ist ein Einkaufswert: nur mit artikel.einkauf (CLAUDE.md: Einkaufspreise sind intern)
+  const ohneEinstand = (req, zeilen) => (darf(req, 'artikel.einkauf') ? zeilen : zeilen.map(({ einstand_cent, ...z }) => z));
 
-  router.get('/journal', aktiv, sicher(async (req, res) => res.json(await store.journal(filter(req.query)))));
+  router.get('/journal', aktiv, sicher(async (req, res) => {
+    const r = await store.journal(filter(req.query));
+    res.json({ ...r, zeilen: ohneEinstand(req, r.zeilen) });
+  }));
 
   router.get('/journal.csv', aktiv, sicher(async (req, res) => {
     const { zeilen } = await store.journal({ ...filter(req.query), limit: 20000, offset: 0 }, { maxLimit: 20000 });
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="lagerjournal-${new Date().toISOString().slice(0, 10)}.csv"`);
-    res.send('﻿' + journalAlsCsv(zeilen));
+    res.send('﻿' + journalAlsCsv(ohneEinstand(req, zeilen), { einstand: darf(req, 'artikel.einkauf') }));
+  }));
+
+  // Eigenverbrauch am Handy (PR 6): Bereiche und „oft entnommen von <Bereich>“
+  router.get('/entnahme', aktiv, recht('lager.entnahme'), sicher(async (req, res) => {
+    const bereich = String(req.query.bereich || '');
+    res.json({ bereiche: BEREICHE, oft: BEREICHE[bereich] ? await store.oftEntnommen(bereich) : [] });
   }));
 
   router.get('/einstellungen', recht('lager.einstellungen'), sicher(async (req, res) => {

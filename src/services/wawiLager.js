@@ -86,7 +86,7 @@ async function aendereOrt(id, eingabe) {
   return ortNachId(alt.id);
 }
 
-const ARTIKEL_SPALTEN = 'id, artikel_nr, bezeichnung, typ, gasart, pfand_artikel_nr, kaufflasche_artikel_nr, bestand_fuehren, aktiv';
+const ARTIKEL_SPALTEN = 'id, artikel_nr, bezeichnung, typ, gasart, pfand_artikel_nr, kaufflasche_artikel_nr, bestand_fuehren, aktiv, ek_gruppe, kg_fuellung';
 
 /** Alle Stamm-Artikel als Karte nach Nummer (für die Regeln). */
 async function artikelKarte(conn = getPool()) {
@@ -180,9 +180,33 @@ function kopfSpalten(e) {
   }
   if (e.art === 'abgang') return { quelle: 'hand', quelle_ref: text(e.beleg, 60), kunde_nr: text(e.kunde, 20), grund: text(e.anlass, 200) };
   if (e.art === 'umlagerung') return { quelle: 'hand', quelle_ref: null, kunde_nr: null, grund: text(e.anlass, 200) };
+  if (e.art === 'eigenverbrauch') {
+    const bereich = String(e.bereich || '').trim();
+    if (!R.BEREICHE[bereich]) throw new R.WawiFehler(`Für welchen Bereich? ${Object.values(R.BEREICHE).join(', ')}`);
+    const von = text(e.entnommenVon, 120);
+    return { quelle: 'hand', quelle_ref: null, kunde_nr: null, bereich, zweck: text(e.zweck, 200), grund: von ? `entnommen von ${von}` : null };
+  }
+  if (e.art === 'schwund') {
+    const grund = text(e.grund, 180);
+    if (!grund) throw new R.WawiFehler('Grund fehlt (zum Beispiel „Ventil defekt“ oder „nach Fest nicht zurück“)');
+    return { quelle: 'hand', quelle_ref: text(e.projekt, 60), kunde_nr: null, grund };
+  }
   const von = text(e.gezaehltVon, 120);
   return { quelle: 'inventur', quelle_ref: null, kunde_nr: null, grund: von ? `gezählt von ${von}` : null };
 }
+
+/** Einkaufspreise je Preisgruppe (nur lesen), für den Einstand. */
+async function ekPreise(conn) {
+  const [rows] = await conn.query("SELECT ek_gruppe, DATE_FORMAT(gueltig_ab,'%Y-%m-%d') AS gueltig_ab, preis_netto, preisbasis FROM gas_ek_preis");
+  return rows;
+}
+
+const wirksamTag = (d) => {
+  if (typeof d === 'string') return d.slice(0, 10);
+  const t = new Date(d);
+  const zwei = (n) => String(n).padStart(2, '0');
+  return `${t.getFullYear()}-${zwei(t.getMonth() + 1)}-${zwei(t.getDate())}`;
+};
 
 /**
  * Buchung rechnen und (ohne vorschau) schreiben.
@@ -225,12 +249,18 @@ async function buche(eingabe, user = {}, { vorschau = false, jetzt = new Date() 
 
     const vorgangId = crypto.randomUUID();
     const vonName = user.fullName || user.username || null;
+    // Einstand (PR 6): an den Abgangszeilen von Eigenverbrauch und Schwund, wenn ein Einkaufspreis bekannt ist
+    const mitEinstand = e.art === 'eigenverbrauch' || e.art === 'schwund';
+    const preise = mitEinstand ? await ekPreise(conn) : [];
+    const tag = wirksamTag(wirksam);
+    const einstand = (z) => (mitEinstand && z.menge < 0 && z.zustand !== 'leer' ? R.einstandCent(artikel[z.artikelNr], -z.menge, preise, tag) : null);
+    const grund = (z) => (e.art === 'schwund' ? `${z.defekt ? 'Defekt' : 'Schwund'}: ${kopf.grund}` : kopf.grund);
     if (zeilen.length) {
       await conn.query(
         `INSERT INTO lager_bewegung (vorgang_id, wirksam_am, art, artikel_id, artikel_nr, lager_ort_id, zustand, menge,
-           kunde_nr, quelle, quelle_ref, grund, von_id, von_name) VALUES ?`,
+           kunde_nr, quelle, quelle_ref, bereich, zweck, grund, einstand_cent, von_id, von_name) VALUES ?`,
         [zeilen.map((z) => [vorgangId, wirksam, e.art, z.artikelId, z.artikelNr, z.lagerOrtId, z.zustand, z.menge,
-          kopf.kunde_nr, kopf.quelle, kopf.quelle_ref, kopf.grund, user.id || null, vonName])]);
+          kopf.kunde_nr, kopf.quelle, kopf.quelle_ref, kopf.bereich || null, kopf.zweck || null, grund(z), einstand(z), user.id || null, vonName])]);
     }
     if (e.art === 'inventur') {
       await conn.query('UPDATE lager_ort SET gezaehlt_am = ?, gezaehlt_von = ? WHERE id = ?', [wirksam, vonName, Number(e.lagerOrtId)]);
@@ -260,18 +290,35 @@ async function journal(filter = {}, { maxLimit = 500 } = {}) {
   if (filter.quelle === 'hand') wo.push("b.quelle IN ('hand','inventur')");
   else if (filter.quelle === 'auto') wo.push("b.quelle IN ('beleg','tour')");
   if (filter.art && /^[a-z]+$/.test(filter.art)) { wo.push('b.art = ?'); werte.push(filter.art); }
+  if (filter.bereich && R.BEREICHE[filter.bereich]) { wo.push('b.bereich = ?'); werte.push(filter.bereich); }
   const limit = Math.min(Math.max(Number(filter.limit) || 100, 1), maxLimit);
   const offset = Math.max(Number(filter.offset) || 0, 0);
   const where = wo.length ? `WHERE ${wo.join(' AND ')}` : '';
   const [rows] = await getPool().query(
     `SELECT b.id, b.vorgang_id, b.gebucht_am, b.wirksam_am, b.art, b.artikel_nr, a.bezeichnung, a.typ, a.gasart, b.zustand, b.menge,
-            b.lager_ort_id, o.name AS lager_ort_name, b.quelle, b.quelle_ref, b.kunde_nr, b.grund, b.von_name
+            b.lager_ort_id, o.name AS lager_ort_name, b.quelle, b.quelle_ref, b.kunde_nr, b.grund, b.von_name,
+            b.bereich, b.zweck, b.einstand_cent
        FROM lager_bewegung b LEFT JOIN gas_artikel a ON a.id = b.artikel_id LEFT JOIN lager_ort o ON o.id = b.lager_ort_id
       ${where} ORDER BY b.id DESC LIMIT ? OFFSET ?`, [...werte, limit + 1, offset]);
   return { zeilen: rows.slice(0, limit).map((r) => ({ ...r, menge: Number(r.menge) })), mehr: rows.length > limit };
 }
 
+/**
+ * „Oft entnommen von <Bereich>“ (PR 6): Artikel, die der Bereich in den letzten 180 Tagen am häufigsten
+ * als Eigenverbrauch entnommen hat, nach Zahl der Entnahmen.
+ */
+async function oftEntnommen(bereich, limit = 8) {
+  if (!R.BEREICHE[bereich]) throw new R.WawiFehler('Bereich unbekannt');
+  const [rows] = await getPool().query(
+    `SELECT b.artikel_nr, COUNT(DISTINCT b.vorgang_id) AS entnahmen
+       FROM lager_bewegung b
+      WHERE b.art = 'eigenverbrauch' AND b.bereich = ? AND b.menge < 0 AND b.wirksam_am >= NOW() - INTERVAL 180 DAY
+      GROUP BY b.artikel_nr ORDER BY entnahmen DESC, b.artikel_nr LIMIT ?`, [bereich, limit]);
+  return rows.map((r) => ({ artikel_nr: r.artikel_nr, entnahmen: Number(r.entnahmen) }));
+}
+
 module.exports = {
+  oftEntnommen,
   schalter, schalterGespeichert, setzeSchalter, orte, ortNachId, legeOrtAn, aendereOrt,
   artikelMitBestand, artikelKarte, bestand, ortUebersicht, buche, journal, wirksamAm, ausGeschaltet, geraete, fahrzeugTexte,
 };

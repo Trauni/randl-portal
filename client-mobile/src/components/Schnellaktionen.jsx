@@ -1,17 +1,29 @@
-import { ShoppingCart, UserPlus, Plane, Clock, NotebookPen, ClipboardList } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ShoppingCart, UserPlus, Plane, Clock, NotebookPen, ClipboardList, PackageMinus } from 'lucide-react'
 
 // Die häufigsten Wege vom Startbildschirm aus, nur mit passender Berechtigung
 const AKTIONEN = [
   { key: 'bestellung', label: 'Bestellung erfassen', area: 'gashandel', icon: ShoppingCart },
   { key: 'kunden', label: 'Neuer Kunde', area: 'gashandel', icon: UserPlus },
   { key: 'widmann-bestand', label: 'Widmann zählen', area: 'gashandel', icon: ClipboardList },
+  { key: 'entnahme', label: 'Entnahme', area: 'lager.entnahme', icon: PackageMinus, wawi: true }, // #682 PR 6, nur wenn die Warenwirtschaft an ist
   { key: 'urlaub', label: 'Urlaub', area: 'urlaub.eigen', icon: Plane },
   { key: 'zeit', label: 'Zeiterfassung', area: 'zeit.eigen', icon: Clock },
   { key: 'notizen', label: 'Notizen', area: 'notizen', icon: NotebookPen },
 ]
 
 export default function Schnellaktionen({ hasArea, onNavigate }) {
-  const sichtbar = AKTIONEN.filter((a) => hasArea(a.area))
+  // Warenwirtschaft an? Nur fragen, wenn die Person entnehmen darf; Fehler = Kachel ausblenden
+  const [wawi, setWawi] = useState(false)
+  const fragWawi = hasArea('lager.entnahme')
+  useEffect(() => {
+    if (!fragWawi) return
+    fetch('/api/wawi/status', { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s) => setWawi(!!(s && s.aktiv && s.rechte?.entnahme)))
+      .catch(() => setWawi(false))
+  }, [fragWawi])
+  const sichtbar = AKTIONEN.filter((a) => hasArea(a.area) && (!a.wawi || wawi))
   if (sichtbar.length === 0) return null
   return (
     <div className="aktionen-grid">
