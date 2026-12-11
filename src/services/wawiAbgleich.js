@@ -237,6 +237,7 @@ async function einLauf(opts = {}) {
     const r = await laufAlles(opts);
     letzterLauf = { am: new Date(), ...r, dauerMs: Date.now() - start };
     if (r.belege?.gebucht || r.belege?.fehler || r.touren?.gebucht || r.touren?.fehler) console.log('[WaWi-Abgleich]', JSON.stringify(r));
+    if (r.belege?.gebucht || r.touren?.gebucht) require('./wawiWarnung').pruefeBald();   // Minderbestand (PR 5)
     return letzterLauf;
   } catch (err) {
     console.error('[WaWi-Abgleich] Lauf fehlgeschlagen:', err.message);

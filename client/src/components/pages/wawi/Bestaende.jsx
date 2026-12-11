@@ -56,7 +56,7 @@ export default function Bestaende() {
         <div className="ui-chips" role="group" aria-label="Lagerort">
           {orte.map((o) => (
             <button key={o.id} type="button" className="ui-chip" aria-pressed={o.id === ortId} onClick={() => setParams({ ort: String(o.id) })}>
-              {o.name}{o.gezaehlt_am ? <span>{o.artikel}</span> : <span>nicht gezählt</span>}
+              {o.name}{o.gezaehlt_am ? <span>{o.artikel}</span> : <span>nicht gezählt</span>}{o.warnungen > 0 && <span style={{ color: 'var(--err-fg)' }} title="Warnungen">⚠ {o.warnungen}</span>}
             </button>
           ))}
           {!orte.length && <span className="ui-table-sub">Noch kein Lagerort. Lagerorte legt die Geschäftsführung unter Warenwirtschaft → Einstellungen an.</span>}
@@ -85,9 +85,9 @@ export default function Bestaende() {
           </div>
           <div style={{ overflowX: 'auto' }}>
             <table className="ui-table">
-              <thead><tr><th>Artikel</th><th style={{ textAlign: 'right' }}>Voll</th><th style={{ textAlign: 'right' }}>Leergut</th><th style={{ textAlign: 'right' }}>Stück</th><th style={{ textAlign: 'right' }}>Reserviert</th><th style={{ textAlign: 'right' }} title="Voll (Pfandartikel: Leergut, sonst Stück) minus reserviert">Verfügbar</th><th>Stand</th><th>Letzte Buchung</th></tr></thead>
+              <thead><tr><th>Artikel</th><th style={{ textAlign: 'right' }}>Voll</th><th style={{ textAlign: 'right' }}>Leergut</th><th style={{ textAlign: 'right' }}>Stück</th><th style={{ textAlign: 'right' }}>Reserviert</th><th style={{ textAlign: 'right' }} title="Voll (Pfandartikel: Leergut, sonst Stück) minus reserviert">Verfügbar</th><th style={{ textAlign: 'right' }}>Mindest</th><th style={{ textAlign: 'right' }}>Melde</th><th>Stand</th><th>Letzte Buchung</th></tr></thead>
               <tbody>
-                {!daten && <tr><td colSpan={8} style={{ color: 'var(--text3)', padding: 20 }}>Lade …</td></tr>}
+                {!daten && <tr><td colSpan={10} style={{ color: 'var(--text3)', padding: 20 }}>Lade …</td></tr>}
                 {zeilen.map((z) => {
                   const negativ = z.voll < 0 || z.leer < 0 || z.stueck < 0;
                   return (
@@ -103,12 +103,17 @@ export default function Bestaende() {
                       <td style={{ textAlign: 'right' }}><Menge n={z.stueck} /></td>
                       <td style={{ textAlign: 'right' }}>{z.reserviert ? <Link to={`/wawi/reservierungen?ort=${ortId}`}>{zahl(z.reserviert)}</Link> : <span style={{ color: 'var(--text3)' }}>–</span>}</td>
                       <td style={{ textAlign: 'right', fontWeight: 600, color: z.verfuegbar < 0 ? 'var(--err-fg)' : undefined }}>{zahl(z.verfuegbar)}</td>
-                      <td>{negativ ? <Tag tone="err">unter null</Tag> : z.verfuegbar < 0 ? <Tag tone="warn">nicht gedeckt</Tag> : <Tag tone="ok">in Ordnung</Tag>}</td>
+                      <td style={{ textAlign: 'right' }} className="ui-table-sub">{z.mindest ?? '–'}</td>
+                      <td style={{ textAlign: 'right' }} className="ui-table-sub">{z.melde ?? '–'}</td>
+                      <td>{negativ ? <Tag tone="err">unter null</Tag>
+                        : z.stufe === 'mindest' ? <Tag tone="err">{zahl(z.mindest - z.verfuegbar)} unter Mindest</Tag>
+                        : z.stufe === 'melde' ? <Tag tone="warn">Meldebestand</Tag>
+                        : z.verfuegbar < 0 ? <Tag tone="warn">nicht gedeckt</Tag> : <Tag tone="ok">in Ordnung</Tag>}</td>
                       <td className="ui-table-sub">{datumZeit(z.letzte)}</td>
                     </tr>
                   );
                 })}
-                {daten && !zeilen.length && <tr><td colSpan={8} style={{ textAlign: 'center', color: 'var(--text3)', padding: 24 }}>{daten.zeilen.length ? 'Kein Artikel passt zur Suche.' : 'Hier liegt nichts.'}</td></tr>}
+                {daten && !zeilen.length && <tr><td colSpan={10} style={{ textAlign: 'center', color: 'var(--text3)', padding: 24 }}>{daten.zeilen.length ? 'Kein Artikel passt zur Suche.' : 'Hier liegt nichts.'}</td></tr>}
               </tbody>
             </table>
           </div>

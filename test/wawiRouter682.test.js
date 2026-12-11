@@ -6,7 +6,7 @@ const R = require('../src/utils/wawiRegeln');
 const { hasArea } = require('../src/utils/permissions');
 const { erstelleWawiRouter } = require('../src/routes/api/wawi');
 
-let gespeichert; let orte; let journal; let aus; let abgleichLaeufe = 0; const handReserviert = [];
+let gespeichert; let orte; let journal; let aus; let abgleichLaeufe = 0; const handReserviert = []; let pruefungen = 0; const gesetzteSchwellen = [];
 const artikel = {
   7801100: { id: 1, artikel_nr: '7801100', bezeichnung: 'Propan 11 kg', typ: 'F', pfand_artikel_nr: '7801200', bestand_fuehren: null },
   7801200: { id: 2, artikel_nr: '7801200', bezeichnung: 'Pfand 11 kg', typ: 'P', bestand_fuehren: null },
@@ -76,7 +76,16 @@ before(async () => {
     legeAn: async (e) => { handReserviert.push(e); return { id: 9 }; },
     hebeAuf: async (id) => ({ ok: true, id }),
   };
-  app.use('/api/wawi', erstelleWawiRouter({ store, abgleich, reservierung, darf: (req, r) => hasArea(req.session.user.role, req.session.user.accessTags, r) }));
+  const warnung = {
+    pruefeBald: () => { pruefungen++; },
+    fuerOrt: async () => new Map([[1, { mindest: 5, melde: 10, stufe: 'mindest' }]]),
+    warnungenJeOrt: async () => ({ 10: 2 }),
+    uebersicht: async ({ darfEinstellungen }) => ({ kennzahlen: {}, zuErledigen: [{ key: 'abgleich', link: darfEinstellungen ? '/wawi/einstellungen?tab=abgleich' : null }] }),
+    pflege: async (liste) => { if (liste !== 'leergewicht') throw new R.WawiFehler('Unbekannte Liste'); return [{ artikel_nr: '7801100' }]; },
+    schwellen: async (ort) => ({ ort: { id: ort }, gruppen: [], artikel: [] }),
+    setzeSchwelle: async (e) => { gesetzteSchwellen.push(e); return { ok: true }; },
+  };
+  app.use('/api/wawi', erstelleWawiRouter({ store, abgleich, reservierung, warnung, darf: (req, r) => hasArea(req.session.user.role, req.session.user.accessTags, r) }));
   await new Promise((r) => { server = app.listen(0, '127.0.0.1', r); });
   basis = `http://127.0.0.1:${server.address().port}/api/wawi`;
 });
@@ -127,7 +136,7 @@ test('Einstellungen nur mit lager.einstellungen', async () => {
   assert.equal((await rufe('gashandel', 'GET', '/einstellungen')).status, 403);
   assert.equal((await rufe('gashandel', 'PUT', '/einstellungen/aktiv', { wert: '0' })).status, 403);
   assert.equal((await rufe('gashandel', 'POST', '/orte', { name: 'X', art: 'lager' })).status, 403);
-  assert.equal((await rufe('gf', 'PUT', '/einstellungen/warnen', { wert: '1' })).status, 400);
+  assert.equal((await rufe('gf', 'PUT', '/einstellungen/vorlauf_tage', { wert: '3' })).status, 400);
   const neu = await rufe('gf', 'POST', '/orte', { name: 'Fahrzeug 1', art: 'fahrzeug', fahrzeug: 'RO-XX 1' });
   assert.equal(neu.status, 201);
   assert.equal(neu.daten.aktiv, true);
@@ -199,4 +208,25 @@ test('Reservierungen: lesen alle, von Hand und aufheben nur mit lager.buchen; Be
   assert.equal((await rufe('gf', 'GET', '/reservierungen')).status, 409);
   gespeichert.aktiv = '1';
   assert.equal((await rufe('gf', 'PUT', '/einstellungen/reservieren_auto', { wert: '1' })).status, 200);
+});
+
+test('Warnungen: Übersicht, Pflegeliste, Schwellen nur mit lager.einstellungen; Prüfung nach Buchung und Reservierung', async () => {
+  const u = await rufe('mitarbeiter', 'GET', '/uebersicht');
+  assert.equal(u.status, 200);
+  assert.equal(u.daten.zuErledigen[0].link, null, 'ohne Einstellungsrecht kein Link zum Abgleich');
+  assert.equal((await rufe('gf', 'GET', '/uebersicht')).daten.zuErledigen[0].link, '/wawi/einstellungen?tab=abgleich');
+  assert.equal((await rufe('mitarbeiter', 'GET', '/pflege?liste=leergewicht')).daten.artikel[0].artikel_nr, '7801100');
+  assert.equal((await rufe('mitarbeiter', 'GET', '/pflege?liste=quatsch')).status, 400);
+  assert.equal((await rufe('gashandel', 'GET', '/schwellen?ort=10')).status, 403);
+  assert.equal((await rufe('gf', 'GET', '/schwellen?ort=10')).status, 200);
+  assert.equal((await rufe('gf', 'PUT', '/schwellen', { artikel_id: 1, lager_ort_id: 10, mindest: 5 })).status, 200);
+  assert.equal(gesetzteSchwellen.length, 1);
+  const b = await rufe('mitarbeiter', 'GET', '/bestand?ort=10');
+  assert.deepEqual([b.daten.zeilen[0].mindest, b.daten.zeilen[0].stufe], [5, 'mindest']);
+  assert.equal((await rufe('mitarbeiter', 'GET', '/orte')).daten.orte.find((o) => o.id === 10).warnungen, 2);
+  const vorher = pruefungen;
+  await rufe('zelt', 'POST', '/reservierungen', { artikel_nr: '7801100', menge: 1, lager_ort_id: 10 });
+  assert.equal(pruefungen, vorher + 1);
+  assert.equal((await rufe('gf', 'PUT', '/einstellungen/warnen', { wert: '1' })).status, 200);
+  assert.equal((await rufe('gashandel', 'GET', '/status')).daten.rechte.artikelBearbeiten, true);
 });

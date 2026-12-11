@@ -15,6 +15,7 @@ const ARTEN = {
   urlaub_antrag:       { label: 'Neue Urlaubsanträge',        inbox: true, push: true },
   urlaub_entscheidung: { label: 'Entscheidung zu meinem Antrag', inbox: true, push: true },
   bestellung_neu:      { label: 'Neue Bestellungen',          inbox: true, push: true },
+  lager_minderbestand: { label: 'Lager: Melde- und Mindestbestand', inbox: true, push: true }, // #682 PR 5, nur mit Schalter warnen
 };
 
 const artVorhanden = (art) => Object.prototype.hasOwnProperty.call(ARTEN, art);

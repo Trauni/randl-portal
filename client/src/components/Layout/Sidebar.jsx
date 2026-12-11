@@ -36,9 +36,9 @@ const ICONS = {
 };
 
 // count: optionale Zahl (z. B. offene Belege), wird nur ab 1 angezeigt
-function NavItem({ to, icon, label, collapsed, count }) {
+function NavItem({ to, icon, label, collapsed, count, end }) {
   return (
-    <NavLink to={to} className={({isActive})=>`nav-item${isActive?' nav-item--active':''}${collapsed?' nav-item--collapsed':''}`} title={collapsed ? (count ? `${label} (${count})` : label) : undefined}>
+    <NavLink to={to} end={end} className={({isActive})=>`nav-item${isActive?' nav-item--active':''}${collapsed?' nav-item--collapsed':''}`} title={collapsed ? (count ? `${label} (${count})` : label) : undefined}>
       <span className="nav-icon"><Icon d={ICONS[icon]||ICONS.dashboard}/></span>
       {!collapsed && <span className="nav-label">{label}</span>}
       {!collapsed && count > 0 && <span className="nav-count">{count}</span>}
@@ -211,6 +211,7 @@ export default function Sidebar({ user }) {
 
         {showWawi && (
           <NavSection id="artikel" label="Warenwirtschaft" offen={!!sections.artikel} onToggle={toggleSection} collapsed={collapsed}>
+            <NavItem to="/wawi" end icon="dashboard" label="Übersicht" collapsed={collapsed}/>
             <NavItem to="/gashandel/artikel/liste" icon="products" label="Artikel" collapsed={collapsed}/>
             <NavItem to="/wawi/bestand" icon="products" label="Bestände" collapsed={collapsed}/>
             <NavItem to="/wawi/buchungen" icon="documents" label="Buchungen" collapsed={collapsed}/>

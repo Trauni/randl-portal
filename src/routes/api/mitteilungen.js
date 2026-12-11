@@ -8,7 +8,7 @@ const { hasArea } = require('../../utils/permissions');
 const router = express.Router();
 router.use(requireAuth);
 
-const ARTEN_BEREICH = { urlaub_antrag: 'hr.urlaubskalender', urlaub_entscheidung: null, bestellung_neu: 'gashandel' };
+const ARTEN_BEREICH = { urlaub_antrag: 'hr.urlaubskalender', urlaub_entscheidung: null, bestellung_neu: 'gashandel', lager_minderbestand: 'lager.buchen' };
 
 async function eigeneId(req) {
   const [rows] = await db.getPool().execute('SELECT id FROM employees WHERE authentik_uid = ?', [req.session.user.authentikUid]);

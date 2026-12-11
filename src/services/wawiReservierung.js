@@ -146,6 +146,7 @@ async function einLauf(opts = {}) {
     const r = await lauf(opts);
     letzterLauf = { am: new Date(), ...r };
     if (r.neu || r.beendet || r.verfallen) console.log('[WaWi-Reservierung]', JSON.stringify(r));
+    if (r.neu || r.geaendert || r.beendet || r.verfallen) require('./wawiWarnung').pruefeBald();   // verfügbar hat sich geändert (PR 5)
     return letzterLauf;
   } catch (err) {
     console.error('[WaWi-Reservierung] Lauf fehlgeschlagen:', err.message);
