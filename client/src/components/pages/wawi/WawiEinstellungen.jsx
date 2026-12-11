@@ -12,7 +12,7 @@ const lab = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 14, co
 const SCHALTER_TEXT = {
   aktiv: ['Warenwirtschaft sichtbar', 'Menü „Warenwirtschaft“ statt „Artikel“, Bestände und Buchungen.'],
   standard_lager_id: ['Standard-Lager', 'Lager für Reservierungen und den Lagerverkauf am Tablet.'],
-  buchen_auto: ['Automatisch buchen', 'Lieferscheine und Barverkäufe der Fahrer-App buchen sich jede Minute selbst ins Journal (Touren folgen mit Schritt 3).'],
+  buchen_auto: ['Automatisch buchen', 'Lieferscheine, Barverkäufe und Touren der Fahrer-App buchen sich jede Minute selbst ins Journal.'],
   buchen_ab: ['Buchen ab', 'Belege ab diesem Zeitpunkt (Uhrzeit am Gerät) werden gebucht, ältere nie. Leer = nichts buchen. Am besten der Zeitpunkt der Anfangsinventur.'],
   reservieren_auto: ['Automatisch reservieren', 'Reservierungen aus Bestellungen und Touren.', 'kommt mit Schritt 4'],
   warnen: ['Warnen bei Minderbestand', 'Mitteilung, wenn ein Artikel unter den Mindestbestand fällt.', 'kommt mit Schritt 5'],
@@ -83,6 +83,8 @@ function SchalterTab({ daten, onGeaendert }) {
 }
 
 const leererOrt = { name: '', art: 'lager', fahrzeug: '' };
+// wie fahrzeugSchluessel() im Server: Leerzeichen, Bindestriche, Groß-/Kleinschreibung zählen nicht
+const fzSchluessel = (t) => String(t || '').toUpperCase().replace(/[^A-Z0-9ÄÖÜ]/g, '');
 
 function OrteTab({ daten, onGeaendert }) {
   const [neu, setNeu] = useState(leererOrt);
@@ -99,6 +101,8 @@ function OrteTab({ daten, onGeaendert }) {
     setBearbeite(null);
   });
   const umschalten = (o) => ausfuehren(() => wawi(`/orte/${o.id}`, 'PATCH', { aktiv: !o.aktiv }));
+  const zugeordnet = new Set(daten.orte.filter((o) => o.fahrzeug).map((o) => fzSchluessel(o.fahrzeug)));
+  const ohneOrt = (daten.fahrzeuge || []).filter((f) => !zugeordnet.has(fzSchluessel(f.fahrzeug)));
   const artWahl = (wert, setze, ohneZaehler = true) => (
     <select className="form-select" value={wert} onChange={(e) => setze(e.target.value)}>
       {Object.entries(ORT_ART).filter(([k]) => !ohneZaehler || k !== 'zaehler').map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -109,7 +113,7 @@ function OrteTab({ daten, onGeaendert }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <p style={{ margin: 0, fontSize: 15, color: 'var(--text2)', maxWidth: 820 }}>
         Lager, Außenlager und Fahrzeuge haben einen eigenen Bestand und brauchen eine Anfangsinventur. Lieferanten (Ladebasen bei Tyczka und Drachengas) haben keinen Bestand: Wer dort lädt, lagert vom Lieferanten um.
-        Einem Fahrzeug den Text geben, der in der Tour als Fahrzeug steht (zum Beispiel „RO-DR 101“, Leerzeichen und Bindestriche zählen nicht): Lieferscheine dieser Tour buchen auf das Fahrzeug. Dem Lager, an dem das Lager-Tablet steht, das Tablet zuordnen: Barverkäufe buchen dort, ohne Zuordnung auf das Standard-Lager. Nicht mehr genutzte Orte deaktivieren, nicht löschen.
+        Einem Fahrzeug den Text geben, der in der Tour als Fahrzeug steht (zum Beispiel „RO-DR 101“, Leerzeichen und Bindestriche zählen nicht): Ladung und Zuladung der Tour kommen von ihrer Ladebasis auf das Fahrzeug, Lieferscheine buchen vom Fahrzeug ab, nach dem Büro-Check geht der Rest zurück zur Ladebasis. Dem Lager, an dem das Lager-Tablet steht, das Tablet zuordnen: Barverkäufe buchen dort, ohne Zuordnung auf das Standard-Lager. Nicht mehr genutzte Orte deaktivieren, nicht löschen.
       </p>
       {fehler && <div className="alert alert-error" role="alert">✗ {fehler}</div>}
 
@@ -120,6 +124,19 @@ function OrteTab({ daten, onGeaendert }) {
           <label style={lab}>Fahrzeug wie in der Tour<input className="form-input" disabled={neu.art !== 'fahrzeug'} value={neu.fahrzeug} onChange={(e) => setNeu((n) => ({ ...n, fahrzeug: e.target.value }))} placeholder="RO-DR 101" /></label>
           <button className="btn btn-primary" disabled={!neu.name.trim()} onClick={anlegen}>Anlegen</button>
         </div>
+        {ohneOrt.length > 0 && (
+          <div className="ui-panel-body" style={{ borderTop: '1px solid var(--border, #e5e5e5)' }}>
+            <div className="ui-table-sub" style={{ marginBottom: 8 }}>Fahrzeuge aus den Touren der letzten 60 Tage ohne Lagerort (deren Touren und Lieferscheine werden nicht gebucht). Antippen übernimmt sie ins Formular:</div>
+            <div className="ui-chips">
+              {ohneOrt.map((f) => (
+                <button key={f.fahrzeug} type="button" className="ui-chip" aria-pressed={neu.fahrzeug === f.fahrzeug}
+                  onClick={() => setNeu({ name: `Fahrzeug ${f.fahrzeug}`, art: 'fahrzeug', fahrzeug: f.fahrzeug })}>
+                  {f.fahrzeug} · {f.touren} {f.touren === 1 ? 'Tour' : 'Touren'}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </Panel>
 
       <Panel>
@@ -166,7 +183,9 @@ function OrteTab({ daten, onGeaendert }) {
   );
 }
 
-const STAND = { teilweise: ['warn', 'teilweise'], uebersprungen: ['warn', 'übersprungen'], fehler: ['err', 'Fehler'] };
+const STAND = { gebucht: ['mute', 'Hinweis'], teilweise: ['warn', 'teilweise'], uebersprungen: ['warn', 'übersprungen'], fehler: ['err', 'Fehler'] };
+const zahlText = (z) => `${z.gebucht} gebucht, ${z.teilweise} teilweise, ${z.uebersprungen} übersprungen, ${z.fehler} mit Fehler`;
+const laufText = (r) => (r ? `${r.geprueft} geprüft, ${r.gebucht} gebucht (${r.zeilen} Zeilen), ${r.uebersprungen} übersprungen, ${r.fehler} Fehler` : '–');
 
 function AbgleichTab() {
   const [daten, setDaten] = useState(null);
@@ -183,30 +202,32 @@ function AbgleichTab() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <p style={{ margin: 0, fontSize: 15, color: 'var(--text2)', maxWidth: 820 }}>
-        Der Abgleich bucht jede Minute die Lieferscheine und Barverkäufe der Fahrer-App ins Journal, höchstens 50 auf einmal. Gebucht wird immer nur der Unterschied zwischen Beleg und Journal:
-        Korrekturen aus dem Büro und Stornos gleichen sich so von selbst aus. Fehlt eine Zuordnung (Fahrzeug, Lager-Tablet, Anfangsinventur), bleibt der Beleg liegen und wird alle 10 Minuten erneut versucht.
+        Der Abgleich bucht jede Minute Lieferscheine, Barverkäufe und Touren der Fahrer-App ins Journal (höchstens 50 Belege und 20 Touren auf einmal).
+        Touren: Ladung ab „unterwegs“ und Zuladungen von der Ladebasis aufs Fahrzeug, nach dem Büro-Check „Fahrzeug abgeladen“ der Rest zurück zur Ladebasis.
+        Gebucht wird immer nur der Unterschied zwischen Quelle und Journal: Korrekturen, Stornos und ein gelöschter Büro-Check gleichen sich so von selbst aus.
+        Fehlt eine Zuordnung (Fahrzeug, Ladebasis, Lager-Tablet, Anfangsinventur), bleibt die Quelle liegen und wird alle 10 Minuten erneut versucht.
       </p>
       {fehler && <div className="alert alert-error" role="alert">✗ {fehler}</div>}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
         <span>Letzter Lauf: {!l ? 'noch keiner seit dem Neustart' : l.aus ? `${datumZeit(l.am)}, ausgeschaltet` : l.fehlgeschlagen ? <span style={{ color: 'var(--err-fg)' }}>{datumZeit(l.am)}, fehlgeschlagen: {l.fehlgeschlagen}</span>
-          : `${datumZeit(l.am)}: ${l.geprueft} geprüft, ${l.gebucht} gebucht (${l.zeilen} Zeilen), ${l.uebersprungen} übersprungen, ${l.fehler} Fehler`}</span>
+          : `${datumZeit(l.am)}: Belege ${laufText(l.belege)}; Touren ${laufText(l.touren)}`}</span>
         <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={jetzt}>{busy ? 'Läuft …' : 'Jetzt abgleichen'}</button>
       </div>
-      <div className="ui-table-sub">Belege bisher: {daten.zahlen.gebucht} gebucht, {daten.zahlen.teilweise} teilweise, {daten.zahlen.uebersprungen} übersprungen, {daten.zahlen.fehler} mit Fehler.</div>
-      <Panel title="Nicht oder nur teilweise gebucht">
+      <div className="ui-table-sub">Belege bisher: {zahlText(daten.zahlen.beleg)}. Touren bisher: {zahlText(daten.zahlen.tour)}.</div>
+      <Panel title="Nicht oder nur teilweise gebucht, Hinweise">
         <div style={{ overflowX: 'auto' }}>
           <table className="ui-table">
-            <thead><tr><th>Beleg</th><th>Stand</th><th>Grund</th><th>Geprüft</th></tr></thead>
+            <thead><tr><th>Quelle</th><th>Stand</th><th>Grund</th><th>Geprüft</th></tr></thead>
             <tbody>
-              {daten.belege.map((b) => (
-                <tr key={b.ls_nummer}>
-                  <td style={{ fontWeight: 600 }}>{b.ls_nummer}</td>
+              {daten.offen.map((b) => (
+                <tr key={`${b.quelle}-${b.quelle_ref}`}>
+                  <td style={{ fontWeight: 600 }}>{b.quelle === 'tour' ? `Tour ${b.quelle_ref}` : b.quelle_ref}</td>
                   <td><Tag tone={STAND[b.stand]?.[0]}>{STAND[b.stand]?.[1] || b.stand}</Tag></td>
                   <td>{b.grund}</td>
                   <td className="ui-table-sub">{datumZeit(b.geprueft_am)}</td>
                 </tr>
               ))}
-              {!daten.belege.length && <tr><td colSpan={4} style={{ textAlign: 'center', color: 'var(--text3)', padding: 20 }}>Alles gebucht.</td></tr>}
+              {!daten.offen.length && <tr><td colSpan={4} style={{ textAlign: 'center', color: 'var(--text3)', padding: 20 }}>Alles gebucht.</td></tr>}
             </tbody>
           </table>
         </div>

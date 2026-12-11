@@ -100,6 +100,15 @@ async function geraete() {
   return rows.map((g) => ({ id: g.id, kennung: g.kennung, rolle: g.rolle, bezeichnung: g.bezeichnung, gesperrt: !!g.gesperrt_am }));
 }
 
+/** Fahrzeugtexte der Touren der letzten 60 Tage, nur lesen: für „Fahrzeug als Lagerort anlegen“ (#682 PR 3). */
+async function fahrzeugTexte() {
+  const [rows] = await getPool().query(
+    `SELECT fahrzeug, COUNT(*) AS touren, MAX(datum) AS zuletzt FROM fahrer_tour
+      WHERE fahrzeug IS NOT NULL AND TRIM(fahrzeug) <> '' AND datum >= CURDATE() - INTERVAL 60 DAY
+      GROUP BY fahrzeug ORDER BY touren DESC, fahrzeug`);
+  return rows.map((r) => ({ fahrzeug: r.fahrzeug, touren: Number(r.touren), zuletzt: r.zuletzt }));
+}
+
 /** Artikel, die Bestand führen, für die Auswahl beim Buchen. */
 async function artikelMitBestand() {
   const karte = await artikelKarte();
@@ -264,5 +273,5 @@ async function journal(filter = {}, { maxLimit = 500 } = {}) {
 
 module.exports = {
   schalter, schalterGespeichert, setzeSchalter, orte, ortNachId, legeOrtAn, aendereOrt,
-  artikelMitBestand, artikelKarte, bestand, ortUebersicht, buche, journal, wirksamAm, ausGeschaltet, geraete,
+  artikelMitBestand, artikelKarte, bestand, ortUebersicht, buche, journal, wirksamAm, ausGeschaltet, geraete, fahrzeugTexte,
 };

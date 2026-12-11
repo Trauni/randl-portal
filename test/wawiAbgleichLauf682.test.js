@@ -16,7 +16,8 @@ function antwort(sql, werte) {
   sqlLog.push(s);
   if (/^(INSERT|UPDATE|DELETE|REPLACE)\b[^]*\bfahrer_/i.test(s)) throw new Error('schreibt in Fahrer-Tabelle!');
   if (s.startsWith('SELECT schluessel, wert FROM wawi_einstellung')) return [Object.entries(db.schalter).map(([schluessel, wert]) => ({ schluessel, wert }))];
-  if (s.includes('FROM fahrer_beleg b')) {
+  if (s.includes('FROM fahrer_tour t LEFT JOIN lager_abgleich')) return [[]];   // Touren: eigener Test (wawiTourLauf682)
+  if (s.includes('FROM fahrer_beleg b LEFT JOIN fahrer_tour t')) {
     const [ab, , limit] = werte;
     const kand = db.belege.filter((b) => b.erstellt_am >= ab).filter((b) => {
       const a = db.abgleich.get(b.ls_nummer);
@@ -46,7 +47,7 @@ function antwort(sql, werte) {
     return [{}];
   }
   if (s.startsWith('INSERT INTO lager_abgleich')) {
-    const [ref, fingerabdruck, stand, grund, zeilen] = werte;
+    const [, ref, fingerabdruck, stand, grund, zeilen] = werte;
     db.abgleich.set(ref, { fingerabdruck, stand, grund, zeilen });
     return [{}];
   }
