@@ -214,9 +214,10 @@ const SCHALTER = {
   vorlauf_tage: { standard: '7', art: 'zahl' },
   nicht_gas_artikel: { standard: '0', art: 'janein' },
   widmann_neu: { standard: '0', art: 'janein' }, // PR 7: alte Widmann-Seite und -Kachel leiten auf die Inventur um
+  flaschenkonto: { standard: '0', art: 'janein' }, // #685: Flaschenkonto je Kunde zeigen; aus = ausgeblendet, gebucht wird trotzdem
 };
 // Auf der Seite änderbar; die übrigen kommen mit dem PR, der sie benutzt (buchen_auto, buchen_ab seit PR 2)
-const SCHALTER_AENDERBAR = new Set(['aktiv', 'standard_lager_id', 'buchen_auto', 'buchen_ab', 'reservieren_auto', 'warnen', 'widmann_neu', 'nur_fuer']);
+const SCHALTER_AENDERBAR = new Set(['aktiv', 'standard_lager_id', 'buchen_auto', 'buchen_ab', 'reservieren_auto', 'warnen', 'widmann_neu', 'nur_fuer', 'flaschenkonto']);
 
 /** Zeitpunkt für „buchen_ab“ aus der Eingabe: leer, oder JJJJ-MM-TT HH:MM (auch mit T dazwischen). */
 function pruefeBuchenAb(wert) {
