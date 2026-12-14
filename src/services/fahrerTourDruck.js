@@ -125,6 +125,8 @@ tr.summe td { border-top: 2px solid #000; border-bottom: none; background: none 
 @media print { .blatt .logo { top: 0; } }
 .haken { display: inline-block; width: 14px; height: 14px; border: 1.5px solid #000; vertical-align: middle; }
 .hinweis { font-style: italic; }
+.kunde tr.infozeile td { background: #fff; }
+.kunde td.info { font-size: 10.5pt; }
 .fuss { margin-top: 10px; font-size: 9pt; color: #333; }
 thead { display: table-header-group; }
 @media print { .leiste { display: none; } .blatt { padding: 0; } }
@@ -157,24 +159,31 @@ function druckHtml(d, { gedruckt = new Date() } = {}) {
 </section>`;
 
   const kunden = d.kunden.map((k) => {
-    const links = [esc(k.kundeNr), k.barzahler ? '<span class="bar">Barzahler</span>' : '', k.lieferzeit ? esc(k.lieferzeit) : ''].filter(Boolean);
-    const mitte = [`<b>${esc(k.name)}</b>`, ...k.adresse.map(esc)];
-    const zeilen = Math.max(links.length, mitte.length, k.positionen.length, 1);
+    // Weiße Zeile direkt unter der Kundennummer (wie SER): BARZAHLER, Lieferzeit und Lieferhinweis, über
+    // KundenNr., Name und Telefon. Die Positionen laufen rechts daneben weiter. Ohne Angaben entfällt die Zeile.
+    const info = [
+      k.barzahler ? '<span class="bar">Barzahler</span>' : '',
+      k.lieferzeit ? `<b>${esc(k.lieferzeit)}</b>` : '',
+      k.hinweise ? `<span class="hinweis"><b>Lieferhinweis:</b> ${esc(k.hinweise)}</span>` : '',
+    ].filter(Boolean).join(' ');
+    const pos = (p) => `<td>${p ? esc(p.bezeichnung) : ''}</td>`
+      + `<td class="r">${p ? `<b>${ganz(p.voll)}</b>` : ''}</td>`
+      + `<td class="r">${p ? ganz(p.leer) : ''}</td>`
+      + `<td class="r">${p ? (p.voll ? kg(p.brutto) : '') : ''}</td>`;
+    // Zeile 0: Name; dann die Infozeile (falls vorhanden); dann die Adresszeilen
+    const zeilenLinks = [{ nr: true, mitte: `<b>${esc(k.name)}</b>` }];
+    if (info) zeilenLinks.push({ info });
+    for (const a of k.adresse) zeilenLinks.push({ mitte: esc(a) });
+    const zeilen = Math.max(zeilenLinks.length, k.positionen.length, 1);
     let rows = '';
     for (let i = 0; i < zeilen; i++) {
-      const p = k.positionen[i];
-      rows += `<tr class="${i % 2 ? '' : 'band'}">`
-        + `<td>${i === 0 ? '<span class="haken"></span>' : ''}</td>`
-        + `<td class="r">${i === 0 ? `<b>${k.nr}</b>` : ''}</td>`
-        + `<td>${links[i] || ''}</td>`
-        + `<td>${mitte[i] || ''}</td>`
-        + `<td>${i === 0 && k.telefon ? esc(k.telefon) : ''}</td>`
-        + `<td>${p ? esc(p.bezeichnung) : ''}</td>`
-        + `<td class="r">${p ? `<b>${ganz(p.voll)}</b>` : ''}</td>`
-        + `<td class="r">${p ? ganz(p.leer) : ''}</td>`
-        + `<td class="r">${p ? (p.voll ? kg(p.brutto) : '') : ''}</td></tr>`;
+      const z = zeilenLinks[i] || {};
+      const links = z.info
+        ? `<td></td><td></td><td colspan="3" class="info">${z.info}</td>`
+        : `<td>${z.nr ? '<span class="haken"></span>' : ''}</td><td class="r">${z.nr ? `<b>${k.nr}</b>` : ''}</td>`
+          + `<td>${z.nr ? esc(k.kundeNr) : ''}</td><td>${z.mitte || ''}</td><td>${z.nr && k.telefon ? esc(k.telefon) : ''}</td>`;
+      rows += `<tr class="${z.info ? 'infozeile' : (i % 2 ? '' : 'band')}">${links}${pos(k.positionen[i])}</tr>`;
     }
-    if (k.hinweise) rows += `<tr><td></td><td></td><td></td><td colspan="6" class="hinweis">Hinweis: ${esc(k.hinweise)}</td></tr>`;
     // Feste Spaltenbreiten, damit alle Kundenblöcke untereinander gleich stehen
     return `<table class="kunde"><colgroup><col style="width:26px"><col style="width:30px"><col style="width:110px"><col style="width:30%"><col style="width:135px"><col><col style="width:46px"><col style="width:46px"><col style="width:72px"></colgroup>
       <thead><tr><th></th><th class="r">Nr.</th><th>KundenNr.</th><th>Name</th><th>Telefon</th><th>Bezeichnung</th><th class="r">voll</th><th class="r">leer</th><th class="r">brutto kg</th></tr></thead>
