@@ -31,6 +31,7 @@ import WawiReservierungen from './components/pages/wawi/Reservierungen';
 import WawiUebersicht from './components/pages/wawi/Uebersicht';
 import WawiPflege from './components/pages/wawi/Pflege';
 import WawiInventur from './components/pages/wawi/Inventur';
+import WawiBestellvorschlag from './components/pages/wawi/Bestellvorschlag';
 import { CmsEditorPage } from './components/pages/content/CmsEditor'
 import { InhalteWebsite, InhalteShop, AlterSeitenLink } from './components/pages/content/InhalteZentrale'
 import InhalteUebersicht from './components/pages/content/InhalteUebersicht'
@@ -117,6 +118,7 @@ function AppRoutes() {
         <Route path="wawi/pflege" element={hasArea('artikel.lesen') ? <WawiPflege /> : <Navigate to="/dashboard" replace />} />
         <Route path="wawi/bestand" element={hasArea('artikel.lesen') ? <WawiBestaende /> : <Navigate to="/dashboard" replace />} />
         <Route path="wawi/buchungen" element={hasArea('artikel.lesen') ? <WawiBuchungen /> : <Navigate to="/dashboard" replace />} />
+        <Route path="wawi/bestellvorschlag" element={hasArea('artikel.lesen') ? <WawiBestellvorschlag /> : <Navigate to="/dashboard" replace />} />
         <Route path="wawi/reservierungen" element={hasArea('artikel.lesen') ? <WawiReservierungen /> : <Navigate to="/dashboard" replace />} />
         <Route path="wawi/einstellungen" element={hasArea('lager.einstellungen') ? <WawiEinstellungen /> : <Navigate to="/dashboard" replace />} />
         <Route path="gashandel/einkaufspreise" element={<EinkaufspreiseWeiter />} />

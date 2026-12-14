@@ -21,7 +21,7 @@ import { useWawiStatus, wawi } from '../wawi/wawiApi';
 const TYPEN = { F: 'Füllung', P: 'Pfand / Leergut', S: 'Nutzung', V: 'Provision', Z: 'Zubehör', D: 'Dienstleistung / Versand' };
 
 // Gasart gibt es nur bei Füllungen (eine Kappe hat keine)
-const felderStamm = (typ, wawi) => [FELD.bezeichnung, FELD.typ, ...(typ === 'F' ? [FELD.gasart] : []), FELD.mwst_satz, FELD.shop_sichtbar, FELD.aktiv, ...(wawi ? [FELD.bestand_fuehren] : [])];
+const felderStamm = (typ, wawi) => [FELD.bezeichnung, FELD.typ, ...(typ === 'F' ? [FELD.gasart] : []), FELD.mwst_satz, FELD.shop_sichtbar, FELD.aktiv, ...(wawi ? [FELD.bestand_fuehren, FELD.lieferant_id] : [])];
 const FELDER_FLASCHEN = [FELD.pfand_artikel_nr, FELD.kaufflasche_artikel_nr];
 // Leergewicht nur an der Flasche (Pfand, Nutzung); eine Füllung nimmt das ihrer Flasche (#682)
 const felderAdr = (typ) => [FELD.un_nr, FELD.gefahrklasse, FELD.bezadr, FELD.ggvs_faktor, FELD.fuellgewicht_kg, ...(typ === 'F' ? [] : [FELD.leergewicht_kg]), FELD.fuellmenge, FELD.fuellmenge_einheit];

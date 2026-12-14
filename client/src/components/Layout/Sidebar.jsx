@@ -218,6 +218,7 @@ export default function Sidebar({ user }) {
             <NavItem to="/wawi/buchungen" icon="documents" label="Buchungen" collapsed={collapsed}/>
             <NavItem to="/wawi/inventur" icon="checklist" label="Inventur" collapsed={collapsed}/>
             <NavItem to="/wawi/reservierungen" icon="calendar" label="Reservierungen" collapsed={collapsed}/>
+            <NavItem to="/wawi/bestellvorschlag" icon="checklist" label="Bestellvorschlag" collapsed={collapsed}/>
             {can('lager.einstellungen') && <NavItem to="/wawi/einstellungen" icon="products" label="Einstellungen" collapsed={collapsed}/>}
           </NavSection>
         )}

@@ -144,6 +144,7 @@ function verbinde({ stamm, lexware = [], ser = [], lexwareVerfuegbar = true }) {
       // Warenwirtschaft (#682): gespeicherte Entscheidung (leer = nach Typ) und was daraus folgt
       bestand_fuehren: a && a.bestand_fuehren != null ? Number(a.bestand_fuehren) : null,
       fuehrt_bestand: a ? fuehrtBestand(a) : false,
+      lieferant_id: a?.lieferant_id ?? null, lieferant_name: a?.lieferant_name ?? null,   // Hauptlieferant (#682)
       shop_status: shopStatus,
       shop_abweichend: shopAbweichend,
     };

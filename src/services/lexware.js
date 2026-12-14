@@ -220,6 +220,19 @@ function createClient({
     return alle;
   }
 
+  /** Alle Kontakte mit Rolle Lieferant (#682, Warenwirtschaft), nur lesen. */
+  async function listVendors({ size = SEITE_MAX } = {}) {
+    const alle = [];
+    for (let page = 0; page < SEITEN_LIMIT; page++) {
+      const data = await apiCall('GET', `/contacts?vendor=true&page=${page}&size=${size}`);
+      const inhalt = data?.content || [];
+      alle.push(...inhalt);
+      if (data?.last === true || inhalt.length < size) break;
+      if (data?.totalPages != null && page + 1 >= data.totalPages) break;
+    }
+    return alle;
+  }
+
   const getArticle = (id) => apiCall('GET', `/articles/${encodeURIComponent(id)}`);
 
   /**
@@ -250,7 +263,7 @@ function createClient({
    */
   const createArticle = (payload) => apiCall('POST', '/articles', payload);
 
-  return { apiCall, createArticle, getArticle, updateArticle, getContact, searchContacts, updateContactNote, listVouchers, getVoucher, getVoucherFile, createVoucher, listArticles };
+  return { apiCall, createArticle, getArticle, updateArticle, getContact, searchContacts, updateContactNote, listVouchers, getVoucher, getVoucherFile, createVoucher, listArticles, listVendors };
 }
 
 module.exports = { ...createClient(), createClient, LexwareError, BASE_URL, BELEG_PFADE, datum };

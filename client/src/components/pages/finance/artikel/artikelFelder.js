@@ -26,13 +26,14 @@ export const FELD = {
   ek_gruppe: ['ek_gruppe', 'Preisgruppe Einkauf', 'ekgruppe', 'für den Rohertrag'],
   // #682 Warenwirtschaft: leer = nach Typ (Füllung, Pfand, Nutzung, Zubehör ja; Dienstleistung, Provision nein)
   bestand_fuehren: ['bestand_fuehren', 'Bestand führen', 'select:1,0', 'leer = nach Typ, wie in Warenwirtschaft → Einstellungen „Bestand führen je Typ“. Ohne Bestand keine Buchung, keine Warnung; Pfand ohne Bestand: Leergut wird nicht gezählt'],
+  lieferant_id: ['lieferant_id', 'Lieferant', 'lieferant', 'Hauptlieferant aus Lexware, für den Bestellvorschlag (Warenwirtschaft → Bestellvorschlag). Liste: Einstellungen → Lieferanten'],
 };
 
 // Felder der Mehrfachbearbeitung (wie auf der Artikelstamm-Seite, dazu Gasart und Preisgruppe)
 export const EDIT_FELDER = [
   FELD.typ, FELD.un_nr, FELD.gefahrklasse, FELD.ggvs_faktor, FELD.preis_netto_cent, FELD.mwst_satz, FELD.fuellgewicht_kg,
   FELD.leergewicht_kg, FELD.fuellmenge, FELD.fuellmenge_einheit, FELD.bezadr, FELD.pfand_artikel_nr, FELD.kaufflasche_artikel_nr,
-  FELD.gasart, FELD.ek_gruppe, FELD.shop_sichtbar, FELD.aktiv, FELD.bestand_fuehren,
+  FELD.gasart, FELD.ek_gruppe, FELD.shop_sichtbar, FELD.aktiv, FELD.bestand_fuehren, FELD.lieferant_id,
 ];
 
 // Beschriftung der Auswahlwerte 1/0 je Feld

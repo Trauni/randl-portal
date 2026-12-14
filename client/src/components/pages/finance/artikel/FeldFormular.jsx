@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react';
 import { GASARTEN, EK_GRUPPEN, JA_NEIN } from './artikelFelder';
+import { useLieferanten } from '../../wawi/wawiApi';
 
 // Startwert eines Feldes als Text für das Formular
 const startwert = (artikel, feld) => {
@@ -26,6 +27,8 @@ export default function FeldFormular({ artikel, felder, alle, canEdit, onGespeic
   const geaendert = felder.filter(([f]) => eingabe[f] !== start[f]).map(([f]) => f);
   const pfandListe = useMemo(() => alle.filter((a) => a.typ === 'P' && a.aktiv), [alle]);
   const kaufListe = useMemo(() => alle.filter((a) => a.typ === 'S' && a.aktiv), [alle]);
+  const lieferanten = useLieferanten(felder.some(([, , t]) => t === 'lieferant'));
+  const lieferantName = (id) => lieferanten.find((l) => String(l.id) === id)?.name || artikel.lieferant_name || id;
 
   const speichern = async () => {
     const werte = Object.fromEntries(geaendert.map((f) => [f, eingabe[f]]));
@@ -48,12 +51,20 @@ export default function FeldFormular({ artikel, felder, alle, canEdit, onGespeic
     const fehltWert = wert === '' && ['un_nr', 'gefahrklasse', 'ggvs_faktor', 'fuellgewicht_kg'].includes(f);
     const cls = `form-select${fehltWert ? ' ui-miss' : ''}`;
     let eingabeFeld;
-    if (!canEdit) eingabeFeld = <b>{wert === '' ? (f === 'shop_sichtbar' ? 'nicht gesetzt' : f === 'bestand_fuehren' ? 'nach Typ' : '–') : (JA_NEIN[f] ? JA_NEIN[f][wert] : wert)}</b>;
+    if (!canEdit && typ === 'lieferant') eingabeFeld = <b>{wert === '' ? '–' : lieferantName(wert)}</b>;
+    else if (!canEdit) eingabeFeld = <b>{wert === '' ? (f === 'shop_sichtbar' ? 'nicht gesetzt' : f === 'bestand_fuehren' ? 'nach Typ' : '–') : (JA_NEIN[f] ? JA_NEIN[f][wert] : wert)}</b>;
     else if (typ === 'pfand' || typ === 'kauf') {
       eingabeFeld = (
         <select id={`f-${f}`} className={cls} value={wert} onChange={(e) => set(e.target.value)}>
           <option value="">– keiner –</option>
           {(typ === 'kauf' ? kaufListe : pfandListe).map((p) => <option key={p.artikel_nr} value={p.artikel_nr}>{p.artikel_nr} {p.bezeichnung}</option>)}
+        </select>
+      );
+    } else if (typ === 'lieferant') {
+      eingabeFeld = (
+        <select id={`f-${f}`} className={cls} value={wert} onChange={(e) => set(e.target.value)}>
+          <option value="">– keiner –</option>
+          {lieferanten.filter((l) => l.aktiv || String(l.id) === wert).map((l) => <option key={l.id} value={l.id}>{l.name}{l.nummer ? ` (${l.nummer})` : ''}</option>)}
         </select>
       );
     } else if (typ === 'gasart') {

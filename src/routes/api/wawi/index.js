@@ -24,6 +24,10 @@
  *   GET   /einstellungen             Schalter und Lagerorte                  (lager.einstellungen)
  *   PUT   /einstellungen/:schluessel { wert }                                (lager.einstellungen)
  *   POST  /orte, PATCH /orte/:id     Lagerorte anlegen und ändern            (lager.einstellungen)
+ *   DELETE /orte/:id?nach=ID|verwerfen  Lagerort ohne Buchungen löschen, Mindestbestände ziehen um (lager.einstellungen)
+ *   GET   /lieferanten               Lieferanten aus Lexware mit Zahl der Artikel
+ *   POST  /lieferanten/abgleich      Lieferanten aus Lexware holen (nur lesen) (lager.einstellungen)
+ *   GET   /bestellvorschlag?lieferant=ID  fehlende Mengen über alle eigenen Lager (lager.buchen)
  *   GET   /abgleich                  Stand des Abgleichlaufs, nicht gebuchte Belege und Touren (lager.einstellungen)
  *   POST  /abgleich/jetzt            einen Lauf sofort starten               (lager.einstellungen)
  *   GET   /reservierungen            offene Reservierungen mit Deckung, Zähler
@@ -66,7 +70,7 @@ const sicher = (fn) => async (req, res) => {
  * warnung: Schnittstelle wie services/wawiWarnung.js (pruefeBald, fuerOrt, warnungenJeOrt, uebersicht, pflege, schwellen, setzeSchwelle)
  * darf(req, recht): Recht der angemeldeten Person
  */
-function erstelleWawiRouter({ store, abgleich, reservierung, warnung, widmann, artikel, bild, darf }) {
+function erstelleWawiRouter({ store, abgleich, reservierung, warnung, widmann, artikel, bild, einkauf, darf }) {
   const router = express.Router();
 
   const recht = (r) => (req, res, next) => (darf(req, r) ? next() : res.status(403).json({ error: 'Keine Berechtigung' }));
@@ -351,6 +355,15 @@ function erstelleWawiRouter({ store, abgleich, reservierung, warnung, widmann, a
     if (!o) return res.status(404).json({ error: 'Lagerort nicht gefunden' });
     res.json({ ...o, aktiv: !!o.aktiv });
   }));
+
+  router.delete('/orte/:id', recht('lager.einstellungen'), sicher(async (req, res) => {
+    res.json(await einkauf.loescheOrt(Number(req.params.id), req.query.nach || null));
+  }));
+
+  // Lieferanten (aus Lexware, nur gelesen) und Bestellvorschlag
+  router.get('/lieferanten', aktiv, sicher(async (req, res) => res.json({ lieferanten: await einkauf.lieferanten() })));
+  router.post('/lieferanten/abgleich', recht('lager.einstellungen'), sicher(async (req, res) => res.json(await einkauf.abgleichen())));
+  router.get('/bestellvorschlag', aktiv, recht('lager.buchen'), sicher(async (req, res) => res.json(await einkauf.vorschlag(req.query.lieferant))));
 
   return router;
 }

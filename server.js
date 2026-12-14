@@ -157,6 +157,7 @@ app.use('/api/wawi', requireArea('artikel.lesen'), require('./src/routes/api/waw
   widmann: require('./src/services/wawiWidmann'),
   artikel: require('./src/services/wawiArtikel'),
   bild: require('./src/services/wawiArtikelBild'),
+  einkauf: require('./src/services/wawiEinkauf'),
   darf: (req, recht) => require('./src/utils/permissions').hasArea(req.session.user.role, req.session.user.accessTags, recht),
 }));
 app.use('/api/content/cms',    requireArea('content'), contentCmsRouter);

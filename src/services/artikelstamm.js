@@ -136,6 +136,10 @@ async function aendere(nummern, eingabe, user = {}) {
       const [k] = await conn.query('SELECT 1 FROM gas_artikel WHERE artikel_nr = ?', [werte.kaufflasche_artikel_nr]);
       if (!k.length) throw fehler400(`Nutzung ${werte.kaufflasche_artikel_nr} gibt es nicht`);
     }
+    if (werte.lieferant_id) {
+      const [l] = await conn.query('SELECT 1 FROM lieferant WHERE id = ?', [werte.lieferant_id]);
+      if (!l.length) throw fehler400('Lieferant gibt es nicht; zuerst in Warenwirtschaft → Einstellungen → Lieferanten aus Lexware abgleichen');
+    }
     const spalten = Object.keys(werte);
     // Spalten, die für die Regeln (Typ, Gasart, Pfand/Nutzung) gebraucht werden, immer mitlesen
     const gelesen = [...new Set([...spalten, ...SPALTEN_REGELN])];

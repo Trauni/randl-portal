@@ -15,6 +15,18 @@ export async function wawi(pfad, methode = 'GET', body) {
 
 export const STATUS_EVENT = 'wawi-status-geaendert';
 
+// Lieferanten aus Lexware (#682) für Auswahlfelder; leer, solange die Warenwirtschaft aus ist
+export function useLieferanten(an = true) {
+  const [liste, setListe] = useState([]);
+  useEffect(() => {
+    if (!an) return undefined;
+    let weg = false;
+    wawi('/lieferanten').then((d) => { if (!weg) setListe(d.lieferanten || []); }).catch(() => {});
+    return () => { weg = true; };
+  }, [an]);
+  return liste;
+}
+
 /** { aktiv, aus, rechte } oder null, solange er lädt. Ohne Recht artikel.lesen oder bei Fehler: aus. */
 export function useWawiStatus(erlaubt = true) {
   const [status, setStatus] = useState(null);
