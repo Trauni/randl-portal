@@ -110,13 +110,19 @@ th { background: #000; color: #fff; text-align: left; padding: 2px 6px; font-wei
 td { padding: 2px 6px; vertical-align: top; }
 .r { text-align: right; }
 .f { font-weight: bold; font-size: 11pt; }
-tbody.zeilen tr:nth-child(odd) td { background: #e6f4e6; }
-tr.summe td { border-top: 1.5px solid #000; background: none !important; }
-.kunde { break-inside: avoid; page-break-inside: avoid; margin-bottom: 8px; table-layout: fixed; }
-.kunde td { overflow-wrap: anywhere; }
-.kunde td { background: none; }
-.kunde tr.band td { background: #e6f4e6; }
-.bar { color: #d00; font-weight: bold; }
+/* Schwarz-weiß-tauglich (#686): Linien trennen die Zeilen, die grauen Bänder sind nur Zugabe */
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+tbody.zeilen td { border-bottom: 0.75pt solid #777; }
+tbody.zeilen tr:nth-child(odd) td { background: #ececec; }
+tr.summe td { border-top: 2px solid #000; border-bottom: none; background: none !important; }
+.kunde { break-inside: avoid; page-break-inside: avoid; margin-bottom: 10px; table-layout: fixed; border-bottom: 2px solid #000; }
+.kunde td { overflow-wrap: anywhere; background: none; border-bottom: 0.5pt dotted #888; }
+.kunde tr:last-child td { border-bottom: none; }
+.kunde tr.band td { background: #ececec; }
+.bar { color: #c00; font-weight: bold; border: 1.5px solid #000; padding: 0 3px; text-transform: uppercase; font-size: 9pt; }
+.blatt { position: relative; }
+.logo { position: absolute; top: 0; right: 0; width: 16mm; height: 16mm; object-fit: contain; }
+@media print { .blatt .logo { top: 0; } }
 .haken { display: inline-block; width: 14px; height: 14px; border: 1.5px solid #000; vertical-align: middle; }
 .hinweis { font-style: italic; }
 .fuss { margin-top: 10px; font-size: 9pt; color: #333; }
@@ -126,7 +132,8 @@ thead { display: table-header-group; }
 
 function kopfHtml(titel, k) {
   const zeilen = [['Tour', k.bezeichnung], ['Datum', k.datum], ['Fahrer', k.fahrer], ['Fahrzeug', k.fahrzeug], ['Ladebasis', k.ladebasis]].filter(([, w]) => w);
-  return `<h1>${esc(titel)}</h1><div class="kopf">${zeilen.map(([l, w]) => `<span>${esc(l)}:</span><span>${esc(w)}</span>`).join('')}</div>`;
+  // Logo klein oben rechts, aus dem Portal (client/public/logo.png)
+  return `<img class="logo" src="/logo.png" alt=""><h1>${esc(titel)}</h1><div class="kopf">${zeilen.map(([l, w]) => `<span>${esc(l)}:</span><span>${esc(w)}</span>`).join('')}</div>`;
 }
 
 /** HTML-Seite zum Drucken (A4 quer). gedruckt: Zeitpunkt für den Fuß. */
