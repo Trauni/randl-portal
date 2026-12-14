@@ -2,7 +2,8 @@
  * Kundenstamm für die Geräte der Fahrer-App (#516 Lager, #612 Fahrer-Tablet und Notfall-Handy): alle Kunden aus der
  * Shop-API, seitenweise, ohne im Portal ausgeblendete (customer_exclusions). Kundennummer wie auf der Tour:
  * Lexware-Nummer, sonst SER-Nummer. Ohne Nummer kein Eintrag.
- * Barzahler (#660): Kunden, deren SER-Nummer in customer_barzahler steht (SER-Bezahltyp Q). Alle anderen sind
+ * Barzahler (#660): Kunden in customer_barzahler, über die Shop-Kunden-ID (Schalter im Kundenmodul) oder die alte
+ * SER-Nummer (Erstbefüllung aus SER, Bezahltyp Q). Alle anderen sind
  * Rechnungskunden. Ohne diese Liste bleibt das Feld weg (die Geräte bekommen dann null).
  * Kurzer Zwischenspeicher, damit nicht jeder Abruf von /heute den ganzen Stamm aus dem Shop zieht.
  *
@@ -17,9 +18,19 @@ const MAX_SEITEN = 40;
 const PUFFER_MS = 10 * 60 * 1000;
 
 /**
+ * Schlüssel einer Zeile aus customer_barzahler: SER-Nummer als Text, Shop-ID als „id:<id>“.
+ * @param {{ ser_nr?: string|null, kunde_id?: number|null }} r
+ */
+const barzahlerSchluessel = (r) => [r.ser_nr != null && String(r.ser_nr).trim() ? String(r.ser_nr).trim() : null, r.kunde_id != null ? `id:${r.kunde_id}` : null].filter(Boolean);
+
+/** Ist der Shop-Kunde c Barzahler? schluessel: Set aus barzahlerSchluessel. */
+const istBarzahler = (c, schluessel) => (c.id != null && schluessel.has(`id:${c.id}`))
+  || (c.customer_number != null && String(c.customer_number).trim() !== '' && schluessel.has(String(c.customer_number).trim()));
+
+/**
  * Kunde aus dem Shop → Eintrag für die App, oder null ohne Kundennummer.
  * @param {object} c
- * @param {Set<string>|null} [barzahler]  SER-Nummern der Barzahler; ohne Liste kein Feld „barzahler“
+ * @param {Set<string>|null} [barzahler]  Schlüssel der Barzahler (barzahlerSchluessel); ohne Liste kein Feld „barzahler“
  */
 function kundeFuerApp(c, barzahler = null) {
   const id = c.lexware_customer_number || c.customer_number || null;
@@ -31,8 +42,8 @@ function kundeFuerApp(c, barzahler = null) {
   const kunde = { id: String(id), name, adresse };
   // #686: Telefon nur für den A4-Ausdruck im Büro; die Geräte bekommen ihre Felder einzeln (touren.js), also ohne Telefon.
   if (c.phone) kunde.telefon = String(c.phone).trim();
-  // Immer über die SER-Nummer, auch wenn der Kunde auf der Tour schon unter seiner Lexware-Nummer läuft.
-  if (barzahler) kunde.barzahler = c.customer_number != null && barzahler.has(String(c.customer_number).trim());
+  // Über die Shop-ID oder die SER-Nummer, auch wenn der Kunde auf der Tour schon unter seiner Lexware-Nummer läuft.
+  if (barzahler) kunde.barzahler = istBarzahler(c, barzahler);
   return kunde;
 }
 
@@ -40,7 +51,7 @@ function kundeFuerApp(c, barzahler = null) {
  * @param {object} deps
  * @param {(pfad: string) => Promise<Response>} deps.shopFetch
  * @param {() => Promise<Set<string|number>>} [deps.ausgeblendet]  IDs aus customer_exclusions
- * @param {() => Promise<Iterable<string|number>>} [deps.barzahler]  SER-Nummern aus customer_barzahler (#660)
+ * @param {() => Promise<Iterable<string|number>>} [deps.barzahler]  Schlüssel aus customer_barzahler (#660, barzahlerSchluessel)
  * @param {() => number} [deps.uhr]
  * @returns {(() => Promise<object[]>) & { mitStand: () => Promise<{ stand: string, kunden: object[] }> }}
  */
@@ -84,6 +95,8 @@ function erstelleKundenstamm({ shopFetch, ausgeblendet = async () => new Set(), 
   }
 
   const holeKundenstamm = async () => (await aktuell()).kunden;
+  /** Nach einer Änderung im Portal (Barzahler-Schalter): beim nächsten Abruf neu laden. */
+  holeKundenstamm.vergiss = () => { puffer = null; };
   holeKundenstamm.mitStand = async () => {
     const p = await aktuell();
     return { stand: p.stand, kunden: p.kunden };
@@ -91,4 +104,4 @@ function erstelleKundenstamm({ shopFetch, ausgeblendet = async () => new Set(), 
   return holeKundenstamm;
 }
 
-module.exports = { erstelleKundenstamm, kundeFuerApp };
+module.exports = { erstelleKundenstamm, kundeFuerApp, barzahlerSchluessel, istBarzahler };

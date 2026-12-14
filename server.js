@@ -200,12 +200,14 @@ const holeKundenstamm = require('./src/services/fahrerKundenstamm').erstelleKund
     const [rows] = await require('./src/db').getPool().execute('SELECT customer_id FROM customer_exclusions');
     return new Set(rows.map((r) => r.customer_id));
   },
-  // #660: Barzahler (SER-Bezahltyp Q) über die SER-Kundennummer, alle anderen sind Rechnungskunden
+  // #660: Barzahler über Shop-ID (Schalter im Kundenmodul) oder alte SER-Nummer, alle anderen sind Rechnungskunden
   barzahler: async () => {
-    const [rows] = await require('./src/db').getPool().execute('SELECT ser_nr FROM customer_barzahler');
-    return rows.map((r) => r.ser_nr);
+    const [rows] = await require('./src/db').getPool().execute('SELECT ser_nr, kunde_id FROM customer_barzahler');
+    return rows.flatMap(require('./src/services/fahrerKundenstamm').barzahlerSchluessel);
   },
 });
+// #660: Nach dem Barzahler-Schalter im Kundenmodul sollen Geräte und A4-Ausdruck nicht 10 Minuten warten
+app.locals.kundenstammVergessen = holeKundenstamm.vergiss;
 app.use('/api/fahrer', require('cors')({ origin: ['https://localhost', 'capacitor://localhost'] }),
   require('./src/routes/api/fahrer/touren').erstelleTourRouter({
     store: require('./src/services/fahrerTouren'), requireFahrer: fahrer.requireFahrer, holeKundenstamm,
