@@ -39,3 +39,22 @@ test('Fahrer-App: leergewichtKg der Füllung kommt von ihrer Flasche', () => {
   assert.equal(nach.F5, 6);
   assert.equal(nach.FOHNE, null);
 });
+
+const { planeUmzug } = require('../src/utils/leergewichtUmzug');
+
+test('Umzug: Kaufflasche mit Typ F wird S; Leergewicht wandert an die Flasche, Abweichungen bleiben', () => {
+  const p = planeUmzug([
+    { artikel_nr: 'K1', bezeichnung: 'Kaufflasche 11', typ: 'F', leergewicht_kg: null },
+    { artikel_nr: 'F1', bezeichnung: 'Propan 11 Kauf', typ: 'F', kaufflasche_artikel_nr: 'K1', leergewicht_kg: '12.50' },
+    { artikel_nr: 'F1b', bezeichnung: 'Propan 11 Kauf Alt', typ: 'F', kaufflasche_artikel_nr: 'K1', leergewicht_kg: 12.5 },
+    { artikel_nr: 'P2', bezeichnung: 'Pfand Acetylen', typ: 'P', leergewicht_kg: 20 },
+    { artikel_nr: 'F2', bezeichnung: 'Acetylen 10', typ: 'F', pfand_artikel_nr: 'P2', leergewicht_kg: 19.2 },
+    { artikel_nr: 'P3', bezeichnung: 'Pfand 33', typ: 'P', leergewicht_kg: 35 },
+    { artikel_nr: 'F3', bezeichnung: 'Propan 33', typ: 'F', pfand_artikel_nr: 'P3', leergewicht_kg: 35 },
+    { artikel_nr: 'F4', bezeichnung: 'ohne Flasche', typ: 'F', leergewicht_kg: 9 },
+  ]);
+  assert.deepEqual(p.typNachS.map((z) => z.artikel_nr), ['K1']);
+  assert.deepEqual(p.flascheSetzen.map((z) => [z.artikel_nr, z.kg]), [['K1', 12.5]]);
+  assert.deepEqual(p.fuellungLeeren.map((z) => z.artikel_nr).sort(), ['F1', 'F1b', 'F3']);
+  assert.equal(p.melden.length, 2); // F2 weicht ab, F4 ohne Flasche
+});
