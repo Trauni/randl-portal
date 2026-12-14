@@ -16,7 +16,8 @@
  *   PATCH  /api/fahrer-touren/:id                    Kopfdaten (nur Entwurf)
  *   DELETE /api/fahrer-touren/:id                    nur leere oder stornierte Tour, und nur ohne Belege (#625)
  *   GET    /api/fahrer-touren/:id/ladeliste         Ladeliste: Flaschen, Menge, Punkte nach ADR 1.1.3.6, erwartetes Leergut (#607)
- *   GET    /api/fahrer-touren/:id/zuladungen        Vom Fahrer unterwegs zugeladene Ware (tour.zugeladen, #639)
+ *   GET    /api/fahrer-touren/:id/druck             Ausdruck DIN A4 quer (HTML): Ladeliste und Tourliste wie SER (#686)
+ *   GET    /api/fahrer-touren/:id/zuladungen       Vom Fahrer unterwegs zugeladene Ware (tour.zugeladen, #639)
  *   GET    /api/fahrer-touren/:id/bestand           Fahrzeugbestand: geladen, zugeladen, geliefert, voll und Leergut an Bord, ADR-Punkte (#639)
  *   POST   /api/fahrer-touren/:id/buero-check       Büro-Check an der beendeten Tour: Fahrzeug abgeladen, Tour erledigt (#639)
  *   GET    /api/fahrer-touren/:id/protokoll         Vorgangsprotokoll der Tour: Büro-Aktionen mit wer, wann, Begründung (#625)
@@ -35,6 +36,7 @@ const plan = require('../../../services/fahrerPlanung');
 const { rechneLadeliste, adrLuecken } = require('../../../services/fahrerLadeliste');
 const { zuladungenAnsicht } = require('../../../services/fahrerZuladungen');
 const { rechneBestand } = require('../../../services/fahrerBestand');
+const { druckDaten, druckHtml } = require('../../../services/fahrerTourDruck');
 const { sicher } = require('./index');
 
 const DATUM = /^\d{4}-\d{2}-\d{2}$/;
@@ -76,10 +78,11 @@ const stoppAnsicht = (s) => ({
  * @param {() => Promise<object[]>} deps.holeBestellungen  Bestellungen aus der Shop-API
  * @param {(q: string) => Promise<object[]>} [deps.sucheKunden]  Kundensuche in der Shop-API (nur lesen)
  * @param {(id: string) => Promise<object|null>} [deps.holeKunde]  Kundenzeile aus der Shop-API (nur lesen), für die Adresse
+ * @param {() => Promise<object[]>} [deps.holeKundenstamm]  Kundenstamm (services/fahrerKundenstamm.js), für Telefon und Barzahler im A4-Ausdruck
  * @param {boolean} [deps.erledigteAkzeptierte]  Testphase: erledigte, von SER akzeptierte Bestellungen bleiben wählbar
  * @param {() => number} [deps.uhr]       Millisekunden, für Tests
  */
-function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async () => [], holeKunde = async () => null, erledigteAkzeptierte = false, uhr = Date.now }) {
+function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async () => [], holeKunde = async () => null, holeKundenstamm = async () => [], erledigteAkzeptierte = false, uhr = Date.now }) {
   const istOffen = (b, belegt) => plan.istOffen(b, belegt, { erledigteAkzeptierte });
 
   // Adresse aus dem Kundenstamm nachladen, wenn die Bestellung keine eigene Lieferadresse hat. Kurz gemerkt, damit die Liste nicht je Aufruf alle Kunden holt.
@@ -246,6 +249,18 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
     const nummern = stoppListe.flatMap((s) => s.positionen.map((p) => p.artikelNr));
     const artikel = await store.artikelFuerLadeliste(nummern);
     res.json(rechneLadeliste(stoppListe.map((s) => ({ id: s.id, kundeName: s.kunde_name, positionen: s.positionen })), artikel));
+  }));
+
+  // #686: Tour als DIN-A4-Ausdruck (HTML zum Drucken): Ladeliste und Tourliste wie bisher aus SER.
+  // Telefon und Barzahler aus dem Kundenstamm; ist der Shop nicht erreichbar, druckt die Liste ohne diese beiden.
+  router.get('/:id/druck', sicher(async (req, res) => {
+    const t = await oder404(req.params.id);
+    const stoppListe = await store.stopps(t.id);
+    const artikel = await store.artikelFuerLadeliste(stoppListe.flatMap((s) => s.positionen.map((p) => p.artikelNr)));
+    let kunden = new Map();
+    try { kunden = new Map((await holeKundenstamm()).map((k) => [String(k.id), k])); } catch (err) { console.error(`[Tourplanung] Ausdruck ohne Kundenstamm: ${err.message}`); }
+    const adr = rechneLadeliste(stoppListe.map((s) => ({ id: s.id, kundeName: s.kunde_name, positionen: s.positionen })), artikel);
+    res.type('html').set('Cache-Control', 'no-store').send(druckHtml(druckDaten(t, stoppListe, artikel, kunden, adr), { gedruckt: new Date(uhr()) }));
   }));
 
   router.get('/:id/zuladungen', sicher(async (req, res) => {

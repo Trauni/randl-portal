@@ -138,7 +138,7 @@ beforeEach(() => {
 before(async () => {
   const app = express();
   app.use(express.json());
-  app.use('/api/fahrer-touren', erstellePlanungRouter({ store: ramStore, holeBestellungen: async () => bestellungen, holeKunde: async (id) => kundenStamm[id] || null, sucheKunden: async (q) => kundenTreffer.filter((c) => (c.name || '').toLowerCase().includes(q.toLowerCase())), uhr: () => Date.parse('2026-11-18T10:00:00Z') }));
+  app.use('/api/fahrer-touren', erstellePlanungRouter({ store: ramStore, holeBestellungen: async () => bestellungen, holeKunde: async (id) => kundenStamm[id] || null, holeKundenstamm: async () => [{ id: '10001', name: 'Gasthof Rosenheim', telefon: '08031-12345', barzahler: true }], sucheKunden: async (q) => kundenTreffer.filter((c) => (c.name || '').toLowerCase().includes(q.toLowerCase())), uhr: () => Date.parse('2026-11-18T10:00:00Z') }));
   await new Promise((r) => { server = app.listen(0, '127.0.0.1', r); });
   basis = `http://127.0.0.1:${server.address().port}/api/fahrer-touren`;
 });
@@ -429,6 +429,16 @@ test('Ladeliste (#607): Punkte, Leergut und Hinweis an offenen Bestellungen ohne
   assert.deepEqual(l.unvollstaendig, ['7801100']);
   assert.equal(l.leergutGesamt, 2);
   assert.equal((await rufe('GET', '/99999/ladeliste')).status, 404);
+  // #686: A4-Ausdruck als HTML mit Telefon und Barzahler aus dem Kundenstamm
+  const druck = await fetch(`${basis}/${t.id}/druck`);
+  assert.equal(druck.status, 200);
+  assert.match(druck.headers.get('content-type'), /text\/html/);
+  const html = await druck.text();
+  assert.match(html, /Ladeliste/);
+  assert.match(html, /Gasthof Rosenheim/);
+  assert.match(html, /08031-12345/);
+  assert.match(html, /class="bar">Barzahler/);
+  assert.equal((await fetch(`${basis}/99999/druck`)).status, 404);
   const offen = (await rufe('GET', '/offene-bestellungen')).daten;
   assert.deepEqual(offen[0].adrFehlt, ['7801100']);
 });
