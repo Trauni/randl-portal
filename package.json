@@ -1,6 +1,6 @@
 {
   "name": "randlweb-portal",
-  "version": "1.74.3",
+  "version": "1.75.0",
   "description": "Randl Mitarbeiterportal",
   "main": "server.js",
   "type": "commonjs",

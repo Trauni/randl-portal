@@ -55,8 +55,12 @@ export function vereinigungsflaeche(rects) {
 
 /** Liegt das Rechteck vollständig innerhalb der Zelte? Über eine Naht zweier Zelte hinweg zählt als drin. */
 export function imZelt(rect, zelte) {
-  const teile = zelte.map(z => {
-    const t = zeltRechteck(z);
+  return innerhalb(rect, zelte.map(zeltRechteck));
+}
+
+/** Liegt das Rechteck vollständig in der Vereinigung der Flächen (Zelte, Terrasse …)? */
+export function innerhalb(rect, flaechen) {
+  const teile = flaechen.map(t => {
     const x0 = Math.max(rect.x, t.x), y0 = Math.max(rect.y, t.y);
     const x1 = Math.min(rect.x + rect.w, t.x + t.w), y1 = Math.min(rect.y + rect.h, t.y + t.h);
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
@@ -80,7 +84,12 @@ export function beruehren(a, b) {
  * Zelte anliegen, wenn sie näher als EINRASTEN_M sind. Liefert { x, y }.
  */
 export function einrasten(zelt, andere, abstand = EINRASTEN_M) {
-  const R = zeltRechteck(zelt);
+  const v = einrastVersatz(zeltRechteck(zelt), andere.map(zeltRechteck), abstand);
+  return { x: r3(zelt.x + v.dx), y: r3(zelt.y + v.dy) };
+}
+
+/** Versatz { dx, dy }, mit dem Rechteck R an Kanten der anderen Rechtecke anliegt (0, wenn keine nah genug). */
+export function einrastVersatz(R, rects, abstand = EINRASTEN_M) {
   const besterVersatz = (eigene, fremde) => {
     let best = null;
     for (const e of eigene) for (const f of fremde) {
@@ -89,10 +98,9 @@ export function einrasten(zelt, andere, abstand = EINRASTEN_M) {
     }
     return best ?? 0;
   };
-  const rects = andere.map(zeltRechteck);
   const dx = besterVersatz([R.x, R.x + R.w], rects.flatMap(o => [o.x, o.x + o.w]));
   const dy = besterVersatz([R.y, R.y + R.h], rects.flatMap(o => [o.y, o.y + o.h]));
-  return { x: r3(zelt.x + dx), y: r3(zelt.y + dy) };
+  return { dx: r3(dx), dy: r3(dy) };
 }
 
 /** Umrandung aller Zelte { x, y, w, h }. */
@@ -159,5 +167,6 @@ export function zelteAusDaten(data, tentType, tentLen) {
     : [{ type: data?.tent?.type || tentType, len: Number(data?.tent?.len ?? tentLen), x: 0, y: 0, rot: 0 }];
   return liste
     .filter(z => TENTS[z.type])
-    .map(z => ({ type: z.type, len: Number(z.len), x: Number(z.x) || 0, y: Number(z.y) || 0, rot: z.rot ? 1 : 0 }));
+    .map(z => ({ type: z.type, len: Number(z.len), x: Number(z.x) || 0, y: Number(z.y) || 0, rot: z.rot ? 1 : 0,
+      boden: typeof z.boden === 'string' ? z.boden : 'keiner' }));
 }

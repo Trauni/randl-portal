@@ -49,7 +49,7 @@ test('Hinweise: übliche Kombination still, unübliche und zu viele Pagoden geme
 
 test('Alte Layouts mit nur einem Zelt laden als ein Zelt bei 0/0', async () => {
   const { zelteAusDaten } = await geo();
-  assert.deepStrictEqual(zelteAusDaten({ objs: [] }, 'gala', '12.00'), [{ type: 'gala', len: 12, x: 0, y: 0, rot: 0 }]);
+  assert.deepStrictEqual(zelteAusDaten({ objs: [] }, 'gala', '12.00'), [{ type: 'gala', len: 12, x: 0, y: 0, rot: 0, boden: 'keiner' }]);
   const neu = { tents: [{ type: 'wein', len: 21, x: 0, y: 0, rot: 0 }, { type: 'pagode', len: 6, x: 21, y: 0, rot: 1 }] };
   assert.strictEqual(zelteAusDaten(neu, 'wein', 21).length, 2);
   assert.deepStrictEqual(zelteKurz(JSON.stringify(neu), 'wein', 21), [{ type: 'wein', len: 21 }, { type: 'pagode', len: 6 }]);
