@@ -1,10 +1,10 @@
 /**
  * #617: Artikel aus dem Portal-Stamm in Lexware anlegen (nur wenn es die Nummer dort noch nicht gibt). Reine Planung, schreibt nichts.
- * Präfix nach Typ: P = PFAND-, Z und D = GZ-, F = RG-; für andere Typen mit ausdrücklichem praefix.
+ * Präfix nach Typ: P = PFAND-, S = NUTZUNG-, Z und D = GZ-, F = RG-; für andere Typen mit ausdrücklichem praefix.
  */
 const { ohnePraefix, praefixVon } = require('./lexwareArtikelAnalyse');
 
-const PRAEFIX_NACH_TYP = { P: 'PFAND', Z: 'GZ', D: 'GZ', F: 'RG' };
+const PRAEFIX_NACH_TYP = { P: 'PFAND', S: 'NUTZUNG', Z: 'GZ', D: 'GZ', F: 'RG' };
 const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
 /**

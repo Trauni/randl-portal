@@ -12,10 +12,11 @@ const { ohnePraefix, praefixVon, sparteVon } = require('../utils/lexwareArtikelA
 const NR_RE = /^[A-Za-z0-9_-]{1,16}$/;
 const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
-/** Typ nach Lexware-Präfix: GZ = Zubehör (Versand/Fracht = Dienstleistung), PFAND = Pfand, RG = Füllung. */
+/** Typ nach Lexware-Präfix: GZ = Zubehör (Versand/Fracht = Dienstleistung), PFAND = Pfand, NUTZUNG = Nutzung, RG = Füllung. */
 function typVon(praefix, titel) {
   if (praefix === 'GZ') return /versand|fracht/i.test(titel || '') ? 'D' : 'Z';
   if (praefix === 'PFAND') return 'P';
+  if (praefix === 'NUTZUNG') return 'S';
   if (praefix === 'RG') return 'F';
   return null;
 }

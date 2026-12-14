@@ -81,7 +81,7 @@ test('Interne Artikel-API: ohne Secret 503, falsches 401, richtiges liefert nur 
   assert.equal((await fetch(`${basis}/anderes`, { headers: { 'x-internal-artikel-secret': 'x'.repeat(40) } })).status, 404);
 });
 
-test('Neue Artikel: Pfand, Kaufflaschen und Provision starten ausgeblendet, Füllungen ohne Wert', () => {
+test('Neue Artikel: Pfand, Nutzungsflaschen und Provision starten ausgeblendet, Füllungen ohne Wert', () => {
   const { shopStandard } = require('../src/services/artikelstamm');
   assert.deepEqual(shopStandard({ typ: 'P' }), { shop_sichtbar: 0 });
   assert.deepEqual(shopStandard({ typ: 'S' }), { shop_sichtbar: 0 });

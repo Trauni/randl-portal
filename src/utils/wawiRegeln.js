@@ -8,7 +8,7 @@
  *   voll    an der Füllung (Typ F)
  *   leer    am Pfandartikel der Füllung, ohne Pfandartikel an der Füllung selbst (Regel #645 wie in der Ladeliste);
  *           ein Pfandartikel (Typ P) selbst hat nur „leer“
- *   stueck  alles ohne Flaschenkreislauf (Kaufflasche S, Zubehör Z, später Material und Mietartikel)
+ *   stueck  alles ohne Flaschenkreislauf (Nutzung S, Zubehör Z, später Material und Mietartikel)
  */
 
 // Typen mit Bestand, wenn am Artikel nichts entschieden ist. D und V nie, neue Typen erst nach Entscheidung.

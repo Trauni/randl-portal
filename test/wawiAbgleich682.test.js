@@ -63,7 +63,7 @@ test('LS: voll minus am Fahrzeug, Leergut plus am Fahrzeug (Pfandartikel), beim 
   ]);
 });
 
-test('LS mit Kaufflasche: Leergut an der Füllung selbst, auch beim Kunden; Füllung ohne Flasche nicht beim Kunden', () => {
+test('LS mit Nutzung: Leergut an der Füllung selbst, auch beim Kunden; Füllung ohne Flasche nicht beim Kunden', () => {
   const s = sollAusBeleg(ls(), [pos('T036', 2, 2), pos('GAS', 1, 0)], artikel, kontext);
   assert.deepEqual(kurz(s.zeilen), ['GAS@20 voll -1', 'T036@20 leer 2', 'T036@20 voll -2']);
 });

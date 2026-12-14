@@ -4,7 +4,7 @@
  *
  *   node scripts/lexware-artikel-anlegen.js 5920051 5920101 5920201               Vorschau, schreibt nichts
  *   node scripts/lexware-artikel-anlegen.js 5920051 5920101 5920201 --ja          legt in Lexware an
- *   node scripts/lexware-artikel-anlegen.js 2805400 --praefix GZ [--ja]           Präfix vorgeben (sonst nach Typ: P PFAND-, Z/D GZ-, F RG-)
+ *   node scripts/lexware-artikel-anlegen.js 2805400 --praefix GZ [--ja]           Präfix vorgeben (sonst nach Typ: P PFAND-, S NUTZUNG-, Z/D GZ-, F RG-)
  *
  * Danach `node scripts/stamm-aus-lexware.js --ja`: holt Lexware-ID, Einheit und Sparte ins Portal.
  */

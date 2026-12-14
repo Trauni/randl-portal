@@ -6,12 +6,12 @@
  *  - artikel_gruppe: die Sparten (Gashandel, Zeltverleih, Technik und Event, Maschinenbau)
  * Der Typ wird NICHT angefasst. Nichts geht nach Lexware, SER oder in den Shop.
  *
- * Zuordnung: Nummer ohne Präfix, nur für die Gas-Präfixe (RG, NRG, PFAND, GZ), damit keine Zelt-Nummer zufällig trifft.
+ * Zuordnung: Nummer ohne Präfix, nur für die Gas-Präfixe (RG, NRG, PFAND, NUTZUNG, GZ), damit keine Zelt-Nummer zufällig trifft.
  * Hat ein Stammartikel mehrere Lexware-Treffer, wird er übersprungen und gemeldet.
  */
 const { ohnePraefix, praefixVon, sparteVon, SPARTE_NACH_PRAEFIX } = require('../utils/lexwareArtikelAnalyse');
 
-const GAS_PRAEFIXE = new Set(['RG', 'NRG', 'PFAND', 'GZ']);
+const GAS_PRAEFIXE = new Set(['RG', 'NRG', 'PFAND', 'NUTZUNG', 'GZ']);
 const SPARTEN = ['Gashandel', 'Zeltverleih', 'Technik und Event', 'Maschinenbau'];
 const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 const parseJson = (v) => { try { return (typeof v === 'string' ? JSON.parse(v) : v) || {}; } catch { return {}; } };

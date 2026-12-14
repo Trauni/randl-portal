@@ -54,10 +54,10 @@ test('erwartetes Leergut: 17 Flaschen aus dem Pfandbezug', () => {
   assert.deepEqual(l.leergut.map((x) => [x.artikelNr, x.anzahl]), [['7801200', 8], ['7801301', 4], ['T022P', 3], ['T036P', 2]]);
 });
 
-test('Füllung gegen Füllung (#645): auch bei Kaufflasche kommt Leergut zurück, bestellte Menge geht vor', () => {
+test('Füllung gegen Füllung (#645): auch bei Nutzung kommt Leergut zurück, bestellte Menge geht vor', () => {
   const stamm = {
     C5: { artikel_nr: 'C5', bezeichnung: 'Camping 5 kg', ggvs_faktor: 3, fuellmenge: 5, kaufflasche_artikel_nr: 'C5K' },
-    C5K: { artikel_nr: 'C5K', bezeichnung: 'Kaufflasche Camping 5 kg', typ: 'S' },
+    C5K: { artikel_nr: 'C5K', bezeichnung: 'Nutzung Camping 5 kg', typ: 'S' },
     Z: { artikel_nr: 'Z', bezeichnung: 'Gasschlauch', typ: 'Z' },
   };
   const l = rechneLadeliste([

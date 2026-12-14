@@ -15,7 +15,7 @@ const stamm = {
 };
 const such = (nr) => stamm[nr];
 
-test('Leergewicht: Flasche hat ihr eigenes, Füllung nimmt das ihrer Pfand- oder Kaufflasche', () => {
+test('Leergewicht: Flasche hat ihr eigenes, Füllung nimmt das ihrer Pfand- oder Nutzungsflasche', () => {
   assert.equal(leergewichtFuer(stamm.P11, such), 12.5);
   assert.equal(leergewichtFuer(stamm.F11, such), 12.5);
   assert.equal(leergewichtFuer(stamm.F5, such), 6);
@@ -42,9 +42,9 @@ test('Fahrer-App: leergewichtKg der Füllung kommt von ihrer Flasche', () => {
 
 const { planeUmzug } = require('../src/utils/leergewichtUmzug');
 
-test('Umzug: Kaufflasche mit Typ F wird S; Leergewicht wandert an die Flasche, Abweichungen bleiben', () => {
+test('Umzug: Nutzung mit Typ F wird S; Leergewicht wandert an die Flasche, Abweichungen bleiben', () => {
   const p = planeUmzug([
-    { artikel_nr: 'K1', bezeichnung: 'Kaufflasche 11', typ: 'F', leergewicht_kg: null },
+    { artikel_nr: 'K1', bezeichnung: 'Nutzung 11', typ: 'F', leergewicht_kg: null },
     { artikel_nr: 'F1', bezeichnung: 'Propan 11 Kauf', typ: 'F', kaufflasche_artikel_nr: 'K1', leergewicht_kg: '12.50' },
     { artikel_nr: 'F1b', bezeichnung: 'Propan 11 Kauf Alt', typ: 'F', kaufflasche_artikel_nr: 'K1', leergewicht_kg: 12.5 },
     { artikel_nr: 'P2', bezeichnung: 'Pfand Acetylen', typ: 'P', leergewicht_kg: 20 },
@@ -57,4 +57,14 @@ test('Umzug: Kaufflasche mit Typ F wird S; Leergewicht wandert an die Flasche, A
   assert.deepEqual(p.flascheSetzen.map((z) => [z.artikel_nr, z.kg]), [['K1', 12.5]]);
   assert.deepEqual(p.fuellungLeeren.map((z) => z.artikel_nr).sort(), ['F1', 'F1b', 'F3']);
   assert.equal(p.melden.length, 2); // F2 weicht ab, F4 ohne Flasche
+});
+
+test('NUTZUNG-Präfix: Artikelliste, Stamm-Zuordnung und Typ beim Neuanlegen (#682)', () => {
+  const { alsListenArtikel } = require('../src/services/lexwareAlle');
+  const { typVon } = require('../src/services/stammNeuAusLexware');
+  const { sparteVon } = require('../src/utils/lexwareArtikelAnalyse');
+  assert.deepEqual(alsListenArtikel([{ id: 'a', articleNumber: 'NUTZUNG-2801000', title: 'Camping Leergut 5 kg' }]).map((a) => a.articleNumber), ['NUTZUNG-2801000']);
+  assert.equal(typVon('NUTZUNG', 'x'), 'S');
+  assert.equal(sparteVon('NUTZUNG'), 'Gashandel');
+  assert.equal(require('../src/utils/artikelListe').stammNr('NUTZUNG-2801000'), '2801000');
 });

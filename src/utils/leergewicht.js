@@ -1,8 +1,8 @@
 /**
  * Leergewicht (Tara) für Gewichtsrechnungen (#682, Feedback zur Pflegeliste).
  *
- * Gepflegt wird es nur an der Flasche: an Pfand (P) und Kaufflasche (S). Eine Füllung (F) ist nur der Inhalt einer
- * Flasche; ihr Leergewicht ist das ihrer verknüpften Pfandflasche, sonst ihrer Kaufflasche. Hat sie keine, lässt sich
+ * Gepflegt wird es nur an der Flasche: an Pfand (P) und Nutzung (S). Eine Füllung (F) ist nur der Inhalt einer
+ * Flasche; ihr Leergewicht ist das ihrer verknüpften Pfandflasche, sonst ihrer Nutzung. Hat sie keine, lässt sich
  * kein Gesamtgewicht rechnen (null).
  *
  * Übergang: Die Werte aus #572 (Mail Widmann) stehen zum Teil noch an Füllungen. Hat die verknüpfte Flasche noch kein

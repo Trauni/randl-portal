@@ -8,7 +8,7 @@
  *  - Es zählt die Füllmenge aus dem Stamm (bei verdichteten Gasen ist das nach ADR der Fassungsraum in Litern).
  *  - Leergut, das zurückkommt, ist in der Rechnung nicht enthalten.
  *  - Erwartetes Leergut (#614): bestellte Menge der Position (leergut), sonst Tausch 1:1 zur Vollmenge.
- *    Füllung gegen Füllung (#645, Entscheidung 26.11.2026): auch bei Füllungen mit Kaufflasche, wie im Shop und in
+ *    Füllung gegen Füllung (#645, Entscheidung 26.11.2026): auch bei Füllungen mit Nutzung, wie im Shop und in
  *    sollLeergut. Gezählt wird beim Pfandartikel, ohne Pfandartikel bei der Füllung selbst.
  *  - Positionen ohne Faktor oder Füllmenge zählen 0 Punkte und werden als "unvollständig" gemeldet; die Summe ist dann nur eine Untergrenze.
  */
@@ -40,7 +40,7 @@ function adrLuecken(artikelNummern, artikel) {
  */
 /**
  * Füllung gegen Füllung (#645): Leergut kommt bei jeder Füllung mit Flasche zurück, also mit Pfandflasche oder mit
- * Kaufflasche. Schlüssel ist der Pfandartikel; eine Füllung mit Kaufflasche hat keinen, dann die Füllung selbst.
+ * Nutzung. Schlüssel ist der Pfandartikel; eine Füllung mit Nutzung hat keinen, dann die Füllung selbst.
  */
 function erwartetesLeergut(p, a, menge, artikel, leergut) {
   if (!a?.pfand_artikel_nr && !a?.kaufflasche_artikel_nr) return;

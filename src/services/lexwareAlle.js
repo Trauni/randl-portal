@@ -1,6 +1,6 @@
 /**
  * #617: Alle Lexware-Artikel für die Artikelliste, direkt aus Lexware (eine Anfrage je 250 Artikel) mit kurzem Zwischenspeicher.
- * Damit sieht die Liste auch PFAND- und GZ-Artikel, die der Shop-Cache (nur RG-/NRG-) nicht kennt.
+ * Damit sieht die Liste auch PFAND-, NUTZUNG- und GZ-Artikel, die der Shop-Cache (nur RG-/NRG-) nicht kennt.
  */
 const lexware = require('./lexware');
 
@@ -18,10 +18,10 @@ async function ladeAlleLexware({ jetzt = Date.now(), laden = () => lexware.listA
 /** Für Tests und nach Änderungen in Lexware. */
 const vergesse = () => { speicher = { zeit: 0, artikel: null, lauf: null }; };
 
-/** PFAND- und GZ-Artikel in der Form, die die Artikelliste von loadGasArticles kennt (ohne Preis-Tool). */
+/** PFAND-, NUTZUNG- und GZ-Artikel in der Form, die die Artikelliste von loadGasArticles kennt (ohne Preis-Tool). */
 function alsListenArtikel(artikel) {
   return (artikel || [])
-    .filter((a) => !a.archived && /^(PFAND|GZ)-/i.test(String(a.articleNumber || '').trim()))
+    .filter((a) => !a.archived && /^(PFAND|NUTZUNG|GZ)-/i.test(String(a.articleNumber || '').trim()))
     .map((a) => ({
       id: a.id, articleNumber: String(a.articleNumber).trim(), name: a.title || '', netPrice: a.price?.netPrice ?? null,
       tags: String(a.note || '').split('\n').map((s) => s.trim()).filter(Boolean), content: null, einheit: a.unitName || null, preisTool: false,

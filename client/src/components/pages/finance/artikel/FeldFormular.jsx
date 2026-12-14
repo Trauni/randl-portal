@@ -14,7 +14,7 @@ const startwert = (artikel, feld) => {
 
 /**
  * Formular für einige Felder eines Artikels. Gespeichert werden nur geänderte Felder (POST /artikelstamm/aendern).
- * Leeres Feld = Wert löschen. felder: Einträge aus artikelFelder.js. alle: komplette Liste (für Pfand und Kaufflasche).
+ * Leeres Feld = Wert löschen. felder: Einträge aus artikelFelder.js. alle: komplette Liste (für Pfand und Nutzung).
  */
 export default function FeldFormular({ artikel, felder, alle, canEdit, onGespeichert }) {
   const start = useMemo(() => Object.fromEntries(felder.map(([f]) => [f, startwert(artikel, f)])), [artikel, felder]);
@@ -42,7 +42,7 @@ export default function FeldFormular({ artikel, felder, alle, canEdit, onGespeic
 
   const feld = ([f, label, typ, hinweis]) => {
     const wert = eingabe[f];
-    // Eine Füllung hat Pfandflasche ODER Kaufflasche: wer die eine wählt, löst die andere (Eingabe wird dabei geleert)
+    // Eine Füllung hat Pfandflasche ODER Nutzung: wer die eine wählt, löst die andere (Eingabe wird dabei geleert)
     const gegen = f === 'pfand_artikel_nr' ? 'kaufflasche_artikel_nr' : f === 'kaufflasche_artikel_nr' ? 'pfand_artikel_nr' : null;
     const set = (v) => setEingabe((e) => ({ ...e, [f]: v, ...(gegen && v !== '' ? { [gegen]: '' } : {}) }));
     const fehltWert = wert === '' && ['un_nr', 'gefahrklasse', 'ggvs_faktor', 'fuellgewicht_kg'].includes(f);

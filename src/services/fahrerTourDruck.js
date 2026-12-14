@@ -6,10 +6,10 @@
  * Lieferzeit, Hinweise und Positionen mit voll, leer, brutto kg. Ein Kästchen zum Abhaken je Kunde.
  *
  * Gewichte aus dem Artikelstamm: netto = Füllgewicht, brutto = Füllgewicht + Leergewicht (Tara) der Flasche, je voller
- * Flasche. Eine Füllung nimmt das Leergewicht ihrer Pfand- oder Kaufflasche (utils/leergewicht.js).
+ * Flasche. Eine Füllung nimmt das Leergewicht ihrer Pfand- oder Nutzungsflasche (utils/leergewicht.js).
  * Fehlt eine Angabe, steht „–“, und die Summe bekommt ein Sternchen (nur bekannte Gewichte).
  * Leergut wie in der Fahrer-App (#613, #614, #645): bestellte Leergut-Menge, sonst Füllung gegen Füllung bei Artikeln
- * mit Pfand- oder Kaufflasche und bei Pfand. Zubehör (Z) und Kaufflasche (S) haben kein Leergut.
+ * mit Pfand- oder Nutzungsflasche und bei Pfand. Zubehör (Z) und Nutzung (S) haben kein Leergut.
  */
 
 const { leergewichtFuer } = require('../utils/leergewicht');

@@ -10,8 +10,8 @@
 
 const { fuehrtBestand } = require('./wawiRegeln');
 
-// Nummer ohne Lexware-Präfix (RG-, NRG-, PFAND-, GZ-) = Schlüssel im Stamm
-const stammNr = (nr) => String(nr || '').trim().replace(/^(N?RG|PFAND|GZ)-/i, '');
+// Nummer ohne Lexware-Präfix (RG-, NRG-, PFAND-, NUTZUNG-, GZ-) = Schlüssel im Stamm
+const stammNr = (nr) => String(nr || '').trim().replace(/^(N?RG|PFAND|NUTZUNG|GZ)-/i, '');
 const imShopNachPraefix = (nr) => /^N?RG-/i.test(String(nr || ''));
 const leer = (v) => v == null || v === '';
 const cent = (euro) => (euro == null ? null : Math.round(Number(euro) * 100));
@@ -24,8 +24,8 @@ function luecken(a) {
   if (leer(a.gefahrklasse)) fehlt.push('Gefahrzettel');
   if (leer(a.befoerderungskategorie) && leer(a.ggvs_faktor)) fehlt.push('Beförderungskategorie');
   if (leer(a.fuellgewicht_kg)) fehlt.push('Gewicht');
-  // Pfandflasche (Leergut kommt zurück) oder Kaufflasche (wird mitverkauft): eine Füllung hat das eine oder das andere
-  if (leer(a.pfand_artikel_nr) && leer(a.kaufflasche_artikel_nr)) fehlt.push('Pfand- oder Kaufflasche');
+  // Pfandflasche (Leergut kommt zurück) oder Nutzung (wird mitverkauft): eine Füllung hat das eine oder das andere
+  if (leer(a.pfand_artikel_nr) && leer(a.kaufflasche_artikel_nr)) fehlt.push('Pfand- oder Nutzungsflasche');
   return fehlt;
 }
 
@@ -64,7 +64,7 @@ function lexwareInfo(l) {
   return {
     id: l.id, nummer: l.articleNumber, name: l.name, tags: l.tags || [],
     netto_cent: cent(l.netPrice), inhalt: l.content || null,
-    // Der Shop kennt nur RG- (sichtbar) und NRG- (ausgeblendet); PFAND-, GZ- haben dort kein Kennzeichen
+    // Der Shop kennt nur RG- (sichtbar) und NRG- (ausgeblendet); PFAND-, NUTZUNG-, GZ- haben dort kein Kennzeichen
     shop: !imShopNachPraefix(l.articleNumber) ? null : String(l.articleNumber).toUpperCase().startsWith('NRG-') ? 'ausgeblendet' : 'sichtbar',
     einheit: l.einheit ?? null,
     preisTool: l.preisTool !== false,   // das Preis-Tool (Lexware + Portal) gilt nur für die Gasfüllungen RG-/NRG-

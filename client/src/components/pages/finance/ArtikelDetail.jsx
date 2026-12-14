@@ -18,12 +18,12 @@ import { useWawiStatus, wawi } from '../wawi/wawiApi';
 // Stammdaten, Flaschen, ADR und Gewicht, Preis (mit Preisprotokoll), Einkauf (nur artikel.einkauf), Verlauf.
 // #682 PR 8: Bilder, Bestand (nur mit Warenwirtschaft), eigener Einkaufspreis im Reiter Einkauf, Lagerbewegungen im Verlauf.
 
-const TYPEN = { F: 'Füllung', P: 'Pfand / Leergut', S: 'Kaufflasche (Steuer/Nutzung)', V: 'Provision', Z: 'Zubehör', D: 'Dienstleistung / Versand' };
+const TYPEN = { F: 'Füllung', P: 'Pfand / Leergut', S: 'Nutzung', V: 'Provision', Z: 'Zubehör', D: 'Dienstleistung / Versand' };
 
 // Gasart gibt es nur bei Füllungen (eine Kappe hat keine)
 const felderStamm = (typ, wawi) => [FELD.bezeichnung, FELD.typ, ...(typ === 'F' ? [FELD.gasart] : []), FELD.mwst_satz, FELD.shop_sichtbar, FELD.aktiv, ...(wawi ? [FELD.bestand_fuehren] : [])];
 const FELDER_FLASCHEN = [FELD.pfand_artikel_nr, FELD.kaufflasche_artikel_nr];
-// Leergewicht nur an der Flasche (Pfand, Kaufflasche); eine Füllung nimmt das ihrer Flasche (#682)
+// Leergewicht nur an der Flasche (Pfand, Nutzung); eine Füllung nimmt das ihrer Flasche (#682)
 const felderAdr = (typ) => [FELD.un_nr, FELD.gefahrklasse, FELD.bezadr, FELD.ggvs_faktor, FELD.fuellgewicht_kg, ...(typ === 'F' ? [] : [FELD.leergewicht_kg]), FELD.fuellmenge, FELD.fuellmenge_einheit];
 
 const Haken = ({ ok }) => (ok === 'ok'
@@ -135,16 +135,16 @@ export default function ArtikelDetail() {
               <>
                 <div className="ui-feld"><span>Artikelnummer</span><b style={{ fontSize: 17 }}>{artikel.artikel_nr}</b><span className="ui-table-sub">Schlüssel, entspricht SER, ohne Präfix</span></div>
                 <div className="ui-feld"><span>Lexware-Kennzeichen</span><span>{artikel.lexware ? <><Tag tone={artikel.lexware.shop === 'sichtbar' ? 'ok' : 'mute'}>{artikel.lexware.nummer.split('-')[0]}-</Tag>{artikel.shop_abweichend && <> <Tag tone="warn">weicht vom Portal ab</Tag></>}</> : '–'}</span><span className="ui-table-sub">Der Shop folgt heute noch diesem Präfix, nicht dem Schalter unten.</span></div>
-                <div className="ui-feld"><span>Sparte</span><b>{artikel.sparte || '–'}</b><span className="ui-table-sub">aus dem Lexware-Präfix (RG, PFAND, GZ = Gashandel)</span></div>
+                <div className="ui-feld"><span>Sparte</span><b>{artikel.sparte || '–'}</b><span className="ui-table-sub">aus dem Lexware-Präfix (RG, PFAND, NUTZUNG, GZ = Gashandel)</span></div>
                 <div className="ui-feld"><span>Einheit</span><b>{artikel.einheit || '–'}</b><span className="ui-table-sub">wie in Lexware</span></div>
                 {imStamm ? formular(felderStamm(artikel.typ, wawiAktiv), `stamm-${artikel.typ}-${wawiAktiv}`) : <div className="ui-feld"><span>Bezeichnung</span><span>{artikel.bezeichnung}</span><span className="ui-table-sub">aus Lexware</span></div>}
               </>
             )}
             {tab === 'flaschen' && (
               <>
-                <p className="ui-table-sub" style={{ margin: '14px 0' }}>Eine Füllung hat <b>entweder</b> eine Pfandflasche (das Leergut kommt zurück) <b>oder</b> eine Kaufflasche (die Flasche wird mitverkauft), nie beides. Aus dem Bezug weiß die Fahrer-App, welches Leergut zurückkommt, und der Shop blendet Pfand aus.</p>
+                <p className="ui-table-sub" style={{ margin: '14px 0' }}>Eine Füllung hat <b>entweder</b> eine Pfandflasche (das Leergut kommt zurück) <b>oder</b> eine Nutzungsflasche (kein Leergut, die Flasche bleibt beim Kunden), nie beides. Aus dem Bezug weiß die Fahrer-App, welches Leergut zurückkommt, und der Shop blendet Pfand aus.</p>
                 {!imStamm ? <p>Nur für Artikel im Stamm.</p>
-                  : artikel.typ !== 'F' ? <p style={{ margin: '14px 0' }}>Pfand- und Kaufflaschen gibt es nur bei Füllungen. Dieser Artikel ist keine Füllung (Typ ändern im Reiter Stammdaten).</p>
+                  : artikel.typ !== 'F' ? <p style={{ margin: '14px 0' }}>Pfand- und Nutzungsflaschen gibt es nur bei Füllungen. Dieser Artikel ist keine Füllung (Typ ändern im Reiter Stammdaten).</p>
                   : formular(FELDER_FLASCHEN, 'flaschen')}
               </>
             )}

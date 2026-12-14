@@ -81,7 +81,7 @@ test('Empfänger nach Sparte, Text der Mitteilung', () => {
   assert.equal(t.text, 'Propan 11 kg · Hemhof: verfügbar 3 (Mindest 5)');
 });
 
-test('Pflege: Pfand- und Kaufflaschen ohne Leergewicht; Füllungen brauchen keins; 0 gilt als gepflegt', () => {
+test('Pflege: Pfand- und Nutzungsflaschen ohne Leergewicht; Füllungen brauchen keins; 0 gilt als gepflegt', () => {
   assert.equal(W.fehltLeergewicht({ aktiv: 1, typ: 'P', leergewicht_kg: null }), true);
   assert.equal(W.fehltLeergewicht({ aktiv: 1, typ: 'S', leergewicht_kg: null }), true);
   assert.equal(W.fehltLeergewicht({ aktiv: 1, typ: 'F', leergewicht_kg: null }), false);

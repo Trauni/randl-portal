@@ -12,10 +12,10 @@ const parseJson = v => (typeof v === 'string' ? JSON.parse(v) : v) || {};
 // Paletten und Kappen zählen in der Gas-Auswertung (#460) nicht als Flasche
 const zaehltAlsFlasche = w => (w.typ === 'F' && !/palette|kappe/i.test(w.bezeichnung || '') ? 1 : 0);
 
-// Spalten, die die Regeln (Typ, Gasart, Pfand- oder Kaufflasche) für den Endzustand brauchen
+// Spalten, die die Regeln (Typ, Gasart, Pfand- oder Nutzungsflasche) für den Endzustand brauchen
 const SPALTEN_REGELN = ['typ', 'bezeichnung', 'gasart', 'kategorie', 'kg_fuellung', 'pfand_artikel_nr', 'kaufflasche_artikel_nr', 'ek_gruppe', 'shop_sichtbar', 'zaehlt_als_flasche'];
 
-// #610: Pfand, Kaufflaschen und Provision sind im Shop standardmäßig ausgeblendet; Füllungen bleiben ohne Wert (dann gilt das Lexware-Präfix)
+// #610: Pfand, Nutzungsflaschen und Provision sind im Shop standardmäßig ausgeblendet; Füllungen bleiben ohne Wert (dann gilt das Lexware-Präfix)
 const shopStandard = w => (w.typ && w.typ !== 'F' ? { shop_sichtbar: 0 } : {});
 
 async function ladeBestand(db = getPool()) {
@@ -44,7 +44,7 @@ function zusammenfassung(parsed, plan) {
   };
 }
 
-/** Bewusst gelöschte Artikel aus dem Export nehmen; Verweise auf sie (Pfand, Kaufflasche) leeren. */
+/** Bewusst gelöschte Artikel aus dem Export nehmen; Verweise auf sie (Pfand, Nutzung) leeren. */
 async function ohneGeloeschte(parsed, db) {
   const [rows] = await db.query('SELECT artikel_nr FROM gas_artikel_geloescht');
   const weg = new Set(rows.map(r => r.artikel_nr));
@@ -134,10 +134,10 @@ async function aendere(nummern, eingabe, user = {}) {
     }
     if (werte.kaufflasche_artikel_nr) {
       const [k] = await conn.query('SELECT 1 FROM gas_artikel WHERE artikel_nr = ?', [werte.kaufflasche_artikel_nr]);
-      if (!k.length) throw fehler400(`Kaufflasche ${werte.kaufflasche_artikel_nr} gibt es nicht`);
+      if (!k.length) throw fehler400(`Nutzung ${werte.kaufflasche_artikel_nr} gibt es nicht`);
     }
     const spalten = Object.keys(werte);
-    // Spalten, die für die Regeln (Typ, Gasart, Pfand/Kaufflasche) gebraucht werden, immer mitlesen
+    // Spalten, die für die Regeln (Typ, Gasart, Pfand/Nutzung) gebraucht werden, immer mitlesen
     const gelesen = [...new Set([...spalten, ...SPALTEN_REGELN])];
     const [rows] = await conn.query(
       `SELECT artikel_nr, feld_stand, ${gelesen.join(', ')} FROM gas_artikel WHERE artikel_nr IN (?) FOR UPDATE`, [nummern]);
@@ -148,7 +148,7 @@ async function aendere(nummern, eingabe, user = {}) {
     const jetzt = new Date().toISOString();
     let geaendert = 0;
     for (const r of rows) {
-      // Je Artikel können Folgeänderungen dazukommen (Typwechsel zur Nicht-Füllung leert Gasart, Pfand- und Kaufflasche ...)
+      // Je Artikel können Folgeänderungen dazukommen (Typwechsel zur Nicht-Füllung leert Gasart, Pfand- und Nutzungsflasche ...)
       const w = { ...werte, ...loeseGegenflasche(werte, r) };
       if ('typ' in werte) {
         Object.assign(w, folgenAusTypwechsel(werte.typ, r), werte);
@@ -205,7 +205,7 @@ async function sperrgruende(conn, nummern) {
     const [rows] = await conn.query(`SELECT DISTINCT artikel_nr FROM ${tabelle} WHERE artikel_nr IN (?)`, [nummern]);
     rows.forEach(r => gruende.get(r.artikel_nr)?.push(text));
   }
-  // Verweise anderer Artikel (Pfand, Kaufflasche) – egal, wer löscht: bleibt der Verweiser stehen, bleibt auch das Ziel
+  // Verweise anderer Artikel (Pfand, Nutzung) – egal, wer löscht: bleibt der Verweiser stehen, bleibt auch das Ziel
   const freiVonVerwendung = new Set([...gruende].filter(([, g]) => !g.length).map(([n]) => n));
   const [refs] = await conn.query(
     `SELECT artikel_nr, pfand_artikel_nr, kaufflasche_artikel_nr FROM gas_artikel
@@ -213,7 +213,7 @@ async function sperrgruende(conn, nummern) {
   for (const r of refs) {
     if (freiVonVerwendung.has(r.artikel_nr)) continue; // wird in diesem Lauf selbst gelöscht
     if (gruende.has(r.pfand_artikel_nr)) gruende.get(r.pfand_artikel_nr).push(`Pfandartikel von ${r.artikel_nr}`);
-    if (gruende.has(r.kaufflasche_artikel_nr)) gruende.get(r.kaufflasche_artikel_nr).push(`Kaufflasche von ${r.artikel_nr}`);
+    if (gruende.has(r.kaufflasche_artikel_nr)) gruende.get(r.kaufflasche_artikel_nr).push(`Nutzung von ${r.artikel_nr}`);
   }
   return gruende;
 }

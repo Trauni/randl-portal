@@ -73,7 +73,7 @@ test('Abgleich: unveränderte Artikel und Artikel nur im Portal', () => {
   assert.deepEqual(plan.nurImPortal, ['XYZ']);
 });
 
-test('Kaufflasche: steuer_produkt_id wird zur Kaufflaschen-Zuordnung, Provision bleibt außen vor', () => {
+test('Nutzung: steuer_produkt_id wird zur Nutzungsflaschen-Zuordnung, Provision bleibt außen vor', () => {
   const kopf = 'id;versorger_id;typ;nr;name;preis;pfand_produkt_id;steuer_produkt_id;provision_produkt_id;active;history_discriminator;geloescht';
   const buf = Buffer.from([kopf,
     '1;318;F;7801100;11-kg Brenngas Camping;2926;;2;3;True;C;False',
@@ -86,7 +86,7 @@ test('Kaufflasche: steuer_produkt_id wird zur Kaufflaschen-Zuordnung, Provision 
   assert.equal(f.pfand_artikel_nr, null);
 });
 
-test('Abgleich: Kaufflasche wird bei schon importiertem Artikel nachgetragen', () => {
+test('Abgleich: Nutzung wird bei schon importiertem Artikel nachgetragen', () => {
   const kopf = 'id;versorger_id;typ;nr;name;preis;steuer_produkt_id;active;history_discriminator;geloescht';
   const { artikel } = leseArtikelExport(Buffer.from([kopf,
     '1;318;F;7801100;11-kg Brenngas Camping;2926;2;True;C;False', '2;318;S;2801100;11-kg Camping/Flasche;4201;;True;C;False'].join('\r\n')));

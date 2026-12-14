@@ -19,7 +19,7 @@ router.get('/', async (req, res) => {
     let lexware = []; let cachedAt = null; let lexwareFehler = null;
     try {
       ({ articles: lexware, cachedAt } = await loadGasArticles());
-      // PFAND- und GZ-Artikel direkt aus Lexware dazu; fällt das aus, bleibt die Liste wie bisher (RG/NRG)
+      // PFAND-, NUTZUNG- und GZ-Artikel direkt aus Lexware dazu; fällt das aus, bleibt die Liste wie bisher (RG/NRG)
       try { lexware = [...lexware, ...alsListenArtikel(await ladeAlleLexware())]; } catch (e) { console.error('[Artikelliste] Lexware (alle Artikel):', e.message); }
     }
     catch (err) {

@@ -7,7 +7,7 @@ const { GRUPPEN: EK_GRUPPEN } = require('../services/gasEkPreise');
 const { GASART_REIHENFOLGE } = require('../services/gasStamm');
 
 const TYPEN = ['F', 'P', 'S', 'V', 'Z', 'D'];
-const TYP_NAME = { F: 'Füllung', P: 'Pfand/Leergut', S: 'Steuer/Nutzung (Kaufflasche)', V: 'Provision', Z: 'Zubehör', D: 'Dienstleistung/Versand' };
+const TYP_NAME = { F: 'Füllung', P: 'Pfand/Leergut', S: 'Nutzung', V: 'Provision', Z: 'Zubehör', D: 'Dienstleistung/Versand' };
 
 const KATEGORIE_ZU_FAKTOR = { 50: 1, 3: 2, 1: 3 };
 const leer = v => v === null || v === undefined || (typeof v === 'string' && v.trim() === '');
@@ -68,7 +68,7 @@ function pruefeAenderung(eingabe) {
   return { werte, fehler };
 }
 
-/** Nur Füllungen haben Gasart, Pfand-/Kaufflasche und Einkaufs-Preisgruppe. */
+/** Nur Füllungen haben Gasart, Pfand-/Nutzungsflasche und Einkaufs-Preisgruppe. */
 const NUR_FUELLUNG = ['gasart', 'kategorie', 'kg_fuellung', 'pfand_artikel_nr', 'kaufflasche_artikel_nr', 'ek_gruppe'];
 
 /**
@@ -84,7 +84,7 @@ function folgenAusTypwechsel(neuerTyp, zeile) {
 }
 
 /**
- * Pfandflasche und Kaufflasche schließen sich aus. Wer eine der beiden setzt, löst die andere am Artikel automatisch
+ * Pfandflasche und Nutzung schließen sich aus. Wer eine der beiden setzt, löst die andere am Artikel automatisch
  * (statt mit einem Fehler abzubrechen). Gibt die zusätzlichen Änderungen zurück, z. B. { kaufflasche_artikel_nr: null }.
  */
 function loeseGegenflasche(werte, zeile) {
@@ -100,8 +100,8 @@ function pruefeZustand(nr, z) {
   const keineFuellung = z.typ && z.typ !== 'F';
   if (keineFuellung && !leer(z.gasart)) fehler.push(`${nr}: ${TYP_NAME[z.typ] || z.typ} hat keine Gasart (nur Füllungen)`);
   if (keineFuellung && !leer(z.pfand_artikel_nr)) fehler.push(`${nr}: ${TYP_NAME[z.typ] || z.typ} hat keine Pfandflasche (nur Füllungen)`);
-  if (keineFuellung && !leer(z.kaufflasche_artikel_nr)) fehler.push(`${nr}: ${TYP_NAME[z.typ] || z.typ} hat keine Kaufflasche (nur Füllungen)`);
-  if (!leer(z.pfand_artikel_nr) && !leer(z.kaufflasche_artikel_nr)) fehler.push(`${nr}: Pfandflasche und Kaufflasche schließen sich aus, eine Füllung hat entweder oder`);
+  if (keineFuellung && !leer(z.kaufflasche_artikel_nr)) fehler.push(`${nr}: ${TYP_NAME[z.typ] || z.typ} hat keine Nutzung (nur Füllungen)`);
+  if (!leer(z.pfand_artikel_nr) && !leer(z.kaufflasche_artikel_nr)) fehler.push(`${nr}: Pfandflasche und Nutzung schließen sich aus, eine Füllung hat entweder oder`);
   return fehler;
 }
 
