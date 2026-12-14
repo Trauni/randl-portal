@@ -394,6 +394,8 @@ Nach Stufe A ist die Warenwirtschaft für den Gashandel benutzbar. **Hier anhalt
 
 ### Stufe B: Artikel für alle Bereiche
 
+PR 9 Teil a und b: Ergebnis in `docs/warenwirtschaft/PR9-VORPRUEFUNG.md` (14.12.2026), Rückfragen an Klaus stehen dort.
+
 | PR | Inhalt | Fertig, wenn |
 |---|---|---|
 | **9** | **Vorab-Prüfung, noch kein Verhalten ändern:** (a) jede Stelle auflisten, die `gas_artikel` liest (Stand heute 25 Dateien unter `src/`), und je Stelle festhalten, was passiert, wenn dort ein Zelt- oder Metallartikel auftaucht (Fahrer-App, Lager-Tablet, Ladeliste, SER-Export, Preis-Tool, Artikel-Import). (b) Die Lexware-Artikel der Präfixe `RZ`, `RT`, `RM` ansehen, nur lesend über `ladeAlleLexware()` und `scripts/lexware-artikel-analyse.js`, und vorschlagen, welcher Typ zu welchen Artikeln passt. Vorgesehen sind `K` Zelt (ein Artikel, kein Bestand) und `M` Mietartikel (Einzelware); für Maschinenbau erst ansehen, was in Lexware steht, dann vorschlagen. Beides als Tabelle in den PR. Danach, **nur mit Klaus' Ja:** Spalte `sichtbar_fahrer_app` (additiv, leer = wie bisher) und die eine Bedingung in `artikel()` in `fahrerTouren.js`, mit Tests, dass sich für bestehende Artikel nichts ändert. Neue Typen, Schalter `nicht_gas_artikel` | beide Tabellen liegen vor; mit Schalter aus kommt kein Artikel der neuen Typen in den Stamm; neue Typen erreichen nie App, SER oder Preis-Tool (Tests) |
