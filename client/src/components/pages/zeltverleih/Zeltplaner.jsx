@@ -224,6 +224,23 @@ export default function Zeltplaner() {
     });
   }
 
+  // Objekte, deren Mittelpunkt auf der Fläche liegt (wandern mit, wenn die Fläche bewegt oder gedreht wird)
+  function objsAuf(f) {
+    return engine.objs.filter((o) => {
+      const d = dims(o), cx = o.x + d.w / 2, cy = o.y + d.h / 2;
+      return cx > f.x && cx < f.x + f.w && cy > f.y && cy < f.y + f.h;
+    });
+  }
+  function flaecheDrehen(uid) {
+    const f = engine.flaechen.find((x) => x.uid === uid);
+    const cx = f.x + f.w / 2, cy = f.y + f.h / 2;
+    objsAuf(f).forEach((o) => {
+      const d = dims(o), ox = o.x + d.w / 2, oy = o.y + d.h / 2;
+      const nx = cx - (oy - cy), ny = cy + (ox - cx);
+      o.x = round2(nx - d.h / 2); o.y = round2(ny - d.w / 2); o.rot = o.rot ? 0 : 1;
+    });
+    aendereFlaeche(uid, { x: round2(cx - f.h / 2), y: round2(cy - f.w / 2), w: f.h, h: f.w });
+  }
   function flaechenIn(t) {
     const R = zeltRechteck(t);
     return engine.flaechen.filter((f) => {
@@ -470,7 +487,8 @@ export default function Zeltplaner() {
       if (flg) {
         const f = engine.flaechen.find((x) => x.uid === flg.uid);
         engine.flAktiv = f.uid;
-        engine.flDrag = { uid: f.uid, art: flg.art, ox: p.x, oy: p.y, x: f.x, y: f.y, w: f.w, h: f.h };
+        engine.flDrag = { uid: f.uid, art: flg.art, ox: p.x, oy: p.y, x: f.x, y: f.y, w: f.w, h: f.h,
+          objs: flg.art === 'reiter' ? objsAuf(f).map((o) => ({ o, x: o.x, y: o.y })) : [] };
         cv.setPointerCapture(e.pointerId);
         cv.style.cursor = flg.art === 'ecke' ? 'nwse-resize' : 'grabbing';
         syncFlaechen(); draw();
@@ -534,6 +552,8 @@ export default function Zeltplaner() {
             pos = { x: round2(pos.x + v.dx), y: round2(pos.y + v.dy) };
           }
           f.x = pos.x; f.y = pos.y;
+          const mx = pos.x - fd.x, my = pos.y - fd.y;
+          fd.objs.forEach((s) => { s.o.x = round2(s.x + mx); s.o.y = round2(s.y + my); });
         }
         draw();
         return;
@@ -1214,7 +1234,7 @@ export default function Zeltplaner() {
                     <button type="button" className="btn btn-primary btn-sm" onClick={zeltAnbauen}>+ Anbauen</button>
                   </span>
                 </Feld>
-                <p className="ui-hint">Zelte am Reiter mit dem Namen ziehen. Kanten rasten an anderen Zelten ein, mit <b>Shift</b> ohne Einrasten. Objekte im Zelt wandern mit.</p>
+                <p className="ui-hint">Zelte am Reiter mit dem Namen ziehen. Kanten rasten an anderen Zelten ein, mit <b>Shift</b> ohne Einrasten. Objekte und Flächen im Zelt wandern mit.</p>
               </div>
             </div>
           </Panel>
@@ -1267,12 +1287,12 @@ export default function Zeltplaner() {
                     </Feld>
                   </div>
                   <div className="ui-aktionen" style={{ gap: 6 }}>
-                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => aendereFlaeche(flAktiv.uid, { w: flAktiv.h, h: flAktiv.w })}>Drehen</button>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => flaecheDrehen(flAktiv.uid)}>Drehen</button>
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => flaecheEntfernen(flAktiv.uid)}>Fläche entfernen</button>
                   </div>
                 </div>
               )}
-              <p className="ui-hint">Flächen am Reiter ziehen, an der roten Ecke unten rechts die Größe ändern; Kanten rasten an Zelten ein, mit <b>Shift</b> frei. Objekte auf einer Fläche gelten als „drin“. Gleicher Boden wird in der Stückliste zusammengezählt.</p>
+              <p className="ui-hint">Flächen am Reiter ziehen, an der roten Ecke unten rechts die Größe ändern; Kanten rasten an Zelten ein, mit <b>Shift</b> frei. Objekte auf der Fläche wandern und drehen mit und gelten als „drin“. Gleicher Boden wird in der Stückliste zusammengezählt.</p>
             </div>
           </Panel>
 
