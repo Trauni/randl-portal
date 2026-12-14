@@ -67,7 +67,10 @@ test('HTML: A4 quer, beide Blätter, Barzahler rot, Text escaped, Drucken ohne I
   assert.doesNotMatch(html, /onclick=/);
   assert.match(html, /ADR-Punkte \(1\.1\.3\.6\): <b>66<\/b> von 1\.000/);
   assert.match(html, /Gewicht unvollständig/);
-  assert.match(html, /Hinweis: Hintereingang/);
+  // Infozeile direkt unter der Kundennummer: Lieferzeit und Lieferhinweis (Kunde 1), BARZAHLER (Kunde 2)
+  assert.match(html, /class="infozeile"><td><\/td><td><\/td><td colspan="3" class="info"><b>bis 11:00 Uhr<\/b> <span class="hinweis"><b>Lieferhinweis:<\/b> Hintereingang<\/span>/);
+  assert.match(html, /class="info"><span class="bar">Barzahler<\/span><\/td>/);
+  assert.equal((html.match(/class="infozeile"/g) || []).length, 2, 'Kunde 3 ohne Angaben: keine Infozeile');
   assert.match(html, /47,0/);
 });
 
