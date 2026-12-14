@@ -11,6 +11,10 @@
 //    utils/zeltGeometrie.js (getestet in test/zeltplanerAnbau.test.js).
 //  - Gespeicherte Referenzen sehen alle mit Zeltplaner; löschen dürfen Ersteller und GF.
 //  - Neuer Look (#609): Bausteine, Farben aus den Variablen, funktioniert auch dunkel.
+//  - Böden und Beschriftungen (#609): Bodenart je Zelt, freie Flächen (Tanzfläche, Bühne,
+//    Terrasse …) mit eigenem Boden, Beschriftung je Objekt und Durchnummerieren der Auswahl.
+//    Flächen zieht man wie Zelte an ihrem Reiter, die Ecke unten rechts ändert die Größe.
+//    Rechenteil in utils/zeltBoden.js (getestet in test/zeltplanerBoden.test.js).
 //
 // Geometrie gegen den Regressionstest (BookStack Seite 189) nachgerechnet, mit einem Zelt bei 0/0:
 //   Galazelt 12×6 m  → 80 Sitzplätze / 0,90 m² pro Sitzplatz / 47 % Belegung
@@ -27,15 +31,56 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Panel } from '../../ui';
 import { Seitenkopf, Meldung } from '../content/bausteine';
 import {
-  TENTS, zeltRechteck, vereinigungsflaeche, imZelt, einrasten, umriss, anbauPosition,
+  TENTS, zeltRechteck, vereinigungsflaeche, innerhalb, einrasten, einrastVersatz, umriss, anbauPosition,
   zelteText, zeltHinweise, zelteAusDaten,
 } from '../../../utils/zeltGeometrie';
+import {
+  BOEDEN, FLAECHEN_VORLAGEN, bodenArt, flaechenAusDaten, bodenMengen, nummerierFolge, schriftAuf,
+} from '../../../utils/zeltBoden';
 
 const SNAP = 0.1;
 const PAD = 34;
 const GRIFF_H = 22; // Höhe der Griffleiste (Reiter über der oberen Zeltkante) in Pixeln
+const FL_H = 20;    // Höhe des Reiters einer freien Fläche (innen an der oberen Kante) in Pixeln
+const ECKE = 10;    // Griff zum Größe-Ändern einer gewählten Fläche, Kantenlänge in Pixeln
+const FL_MIN = 0.5; // kleinste Flächenseite in Metern
 
 const round2 = (v) => Math.round(v * 1000) / 1000;
+const m2 = (v) => v.toLocaleString('de-DE', { maximumFractionDigits: 2 });
+const flRect = (f) => ({ x: f.x, y: f.y, w: f.w, h: f.h });
+
+// Dielen: feine Linien längs des Bodens, damit Holz als Holz erkennbar ist.
+function zeichneBoden(ctx, boden, X0, Y0, W, H, px, quer) {
+  const B = BOEDEN[boden];
+  if (!B || !B.farbe) return;
+  ctx.fillStyle = B.farbe;
+  ctx.fillRect(X0, Y0, W, H);
+  if (!B.dielen || px * 0.2 < 3) return;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(X0, Y0, W, H); ctx.clip();
+  ctx.strokeStyle = 'rgba(70,45,20,0.18)'; ctx.lineWidth = 1;
+  const schritt = px * 0.2; // 20-cm-Dielen
+  ctx.beginPath();
+  if (quer) for (let x = X0 + schritt; x < X0 + W; x += schritt) { ctx.moveTo(x, Y0); ctx.lineTo(x, Y0 + H); }
+  else for (let y = Y0 + schritt; y < Y0 + H; y += schritt) { ctx.moveTo(X0, y); ctx.lineTo(X0 + W, y); }
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Beschriftung mittig ins Objekt, so groß wie es passt; hochkant, wenn das Objekt hochkant steht.
+function beschrifte(ctx, text, cx, cy, W, H, farbe) {
+  const hoch = H > W * 1.3;
+  const laenge = (hoch ? H : W) - 6, dicke = (hoch ? W : H) - 2;
+  let gr = Math.min(16, Math.max(8, dicke * 0.6));
+  ctx.font = `700 ${gr}px system-ui`;
+  while (gr > 7 && ctx.measureText(text).width > laenge) { gr -= 1; ctx.font = `700 ${gr}px system-ui`; }
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (hoch) ctx.rotate(-Math.PI / 2);
+  ctx.fillStyle = farbe; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, 0, 0, Math.max(10, laenge));
+  ctx.restore();
+}
 
 // Farben: am Bildschirm aus den Portal-Variablen (hell/dunkel), beim PNG-Export immer hell.
 const HELL = { text1: '#2b2926', text2: '#6b6660', border: '#d9d4cb', raster: '#eae6df', r: '#cc1111', bg: '#ffffff', warn: '#b3521f' };
@@ -66,6 +111,13 @@ export default function Zeltplaner() {
   const [zelteUI, setZelteUI] = useState([]);         // Kopie von engine.tents für die Steuerelemente
   const [aktivUid, setAktivUid] = useState(null);
   const [anbauTyp, setAnbauTyp] = useState('pagode');
+  const [flaechenUI, setFlaechenUI] = useState([]);   // Kopie von engine.flaechen für die Steuerelemente
+  const [flAktivUid, setFlAktivUid] = useState(null);
+  const [flVorlage, setFlVorlage] = useState('tanz');
+  const [selLabel, setSelLabel] = useState('');
+  const [selCount, setSelCount] = useState(0);
+  const [nummerAb, setNummerAb] = useState(1);
+  const labelRef = useRef(null);
 
   const canvasRef = useRef(null);
   const scrollerRef = useRef(null);
@@ -74,9 +126,13 @@ export default function Zeltplaner() {
   // Mutable "Engine"-State wie die globalen Variablen im Original — bewusst NICHT über
   // React state, weil Drag/Zeichnen bei jedem Mausevent laufen muss.
   const engine = useRef({
-    tents: [{ uid: 1, type: 'gala', len: 12, x: 0, y: 0, rot: 0 }],
+    tents: [{ uid: 1, type: 'gala', len: 12, x: 0, y: 0, rot: 0, boden: 'keiner' }],
     aktiv: 1,
-    objs: [],       // {uid, defSlug, x, y, rot}
+    objs: [],       // {uid, defSlug, x, y, rot, label?}
+    flaechen: [],   // freie Flächen {uid, name, x, y, w, h, boden, rand}
+    flAktiv: null,  // uid der gewählten Fläche
+    flDrag: null,
+    flGriffe: [],   // Reiter und Eck-Griff der Flächen in Bildschirm-Pixeln {uid, art, X, Y, W, H}
     selection: [],  // Teilmenge von objs (per Referenz)
     drag: null,
     tentDrag: null,
@@ -121,6 +177,20 @@ export default function Zeltplaner() {
     setAktivUid(engine.aktiv);
   }
   const aktivesZelt = () => engine.tents.find((t) => t.uid === engine.aktiv) || engine.tents[0];
+  function syncFlaechen() {
+    setFlaechenUI(engine.flaechen.map((f) => ({ ...f })));
+    setFlAktivUid(engine.flAktiv);
+  }
+  // Umriss aller Zelte und Flächen: dort dürfen Objekte stehen (plus 1 m Rand).
+  function planUmriss() {
+    const U = umriss(engine.tents);
+    let x0 = U.x, y0 = U.y, x1 = U.x + U.w, y1 = U.y + U.h;
+    engine.flaechen.forEach((f) => {
+      x0 = Math.min(x0, f.x); y0 = Math.min(y0, f.y);
+      x1 = Math.max(x1, f.x + f.w); y1 = Math.max(y1, f.y + f.h);
+    });
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
 
   // ---- Geometrie-Helfer ---------------------------------------------------
   function dims(o) {
@@ -150,6 +220,31 @@ export default function Zeltplaner() {
     const R = zeltRechteck(t);
     return engine.objs.filter((o) => {
       const d = dims(o), cx = o.x + d.w / 2, cy = o.y + d.h / 2;
+      return cx > R.x && cx < R.x + R.w && cy > R.y && cy < R.y + R.h;
+    });
+  }
+
+  // Objekte, deren Mittelpunkt auf der Fläche liegt (wandern mit, wenn die Fläche bewegt oder gedreht wird)
+  function objsAuf(f) {
+    return engine.objs.filter((o) => {
+      const d = dims(o), cx = o.x + d.w / 2, cy = o.y + d.h / 2;
+      return cx > f.x && cx < f.x + f.w && cy > f.y && cy < f.y + f.h;
+    });
+  }
+  function flaecheDrehen(uid) {
+    const f = engine.flaechen.find((x) => x.uid === uid);
+    const cx = f.x + f.w / 2, cy = f.y + f.h / 2;
+    objsAuf(f).forEach((o) => {
+      const d = dims(o), ox = o.x + d.w / 2, oy = o.y + d.h / 2;
+      const nx = cx - (oy - cy), ny = cy + (ox - cx);
+      o.x = round2(nx - d.h / 2); o.y = round2(ny - d.w / 2); o.rot = o.rot ? 0 : 1;
+    });
+    aendereFlaeche(uid, { x: round2(cx - f.h / 2), y: round2(cy - f.w / 2), w: f.h, h: f.w });
+  }
+  function flaechenIn(t) {
+    const R = zeltRechteck(t);
+    return engine.flaechen.filter((f) => {
+      const cx = f.x + f.w / 2, cy = f.y + f.h / 2;
       return cx > R.x && cx < R.x + R.w && cy > R.y && cy < R.y + R.h;
     });
   }
@@ -195,6 +290,7 @@ export default function Zeltplaner() {
     const off = b.w + 0.1;
     const copies = engine.selection.map((o) => ({
       uid: engine.uid++, defSlug: o.defSlug, x: round2(o.x + off), y: o.y, rot: o.rot,
+      ...(o.label ? { label: o.label } : {}),
     }));
     engine.objs.push(...copies);
     engine.selection = copies;
@@ -209,8 +305,60 @@ export default function Zeltplaner() {
   function selectAllFn() { engine.selection = engine.objs.slice(); draw(); }
   function clearSelFn() { engine.selection = []; draw(); }
   function clearAllFn() {
-    if (engine.objs.length && !window.confirm('Alle Objekte aus dem Plan entfernen? Die Zelte bleiben stehen.')) return;
-    engine.objs = []; engine.selection = []; draw();
+    if ((engine.objs.length || engine.flaechen.length)
+      && !window.confirm('Alle Objekte und freien Flächen aus dem Plan entfernen? Die Zelte bleiben stehen.')) return;
+    engine.objs = []; engine.selection = [];
+    engine.flaechen = []; engine.flAktiv = null;
+    syncFlaechen(); draw();
+  }
+
+  // ---- Beschriftung und Nummerierung -------------------------------------
+  function setzeLabel(text) {
+    engine.selection.forEach((o) => {
+      if (text.trim()) o.label = text; else delete o.label;
+    });
+    draw();
+  }
+  function nummerieren() {
+    if (!engine.selection.length) { melde('Erst die Tische auswählen (Rahmen ziehen), dann nummerieren.', false); return; }
+    const start = Math.max(0, parseInt(nummerAb, 10) || 1);
+    const folge = nummerierFolge(engine.selection.map(rect));
+    folge.forEach((idx, n) => { engine.selection[idx].label = String(start + n); });
+    setNummerAb(start + folge.length);
+    draw();
+    melde(`${folge.length} Objekt(e) nummeriert: ${start} bis ${start + folge.length - 1}. Zeilenweise von links oben; einzelne Nummern kannst du danach überschreiben.`);
+  }
+
+  // ---- Freie Flächen ------------------------------------------------------
+  function flaecheAnlegen() {
+    const V = FLAECHEN_VORLAGEN[flVorlage];
+    let x, y;
+    if (V.aussen) {
+      const U = umriss(engine.tents);
+      x = U.x; y = round2(U.y + U.h);
+    } else {
+      const R = zeltRechteck(aktivesZelt());
+      x = round2(R.x + Math.max(0, (R.w - V.w) / 2)); y = round2(R.y + Math.max(0, (R.h - V.h) / 2));
+    }
+    const f = { uid: engine.uid++, name: V.name, x, y, w: V.w, h: V.h, boden: V.boden, rand: V.rand };
+    engine.flaechen = [...engine.flaechen, f];
+    engine.flAktiv = f.uid;
+    syncFlaechen(); draw();
+    melde(`${V.name} angelegt. Am Reiter ziehen, an der Ecke unten rechts die Größe ändern.`);
+  }
+  function aendereFlaeche(uid, aenderung) {
+    engine.flaechen = engine.flaechen.map((f) => (f.uid === uid ? { ...f, ...aenderung } : f));
+    syncFlaechen(); draw();
+  }
+  function waehleFlaeche(uid) { engine.flAktiv = uid; syncFlaechen(); draw(); }
+  function flaecheEntfernen(uid) {
+    engine.flaechen = engine.flaechen.filter((f) => f.uid !== uid);
+    if (engine.flAktiv === uid) engine.flAktiv = null;
+    syncFlaechen(); draw();
+  }
+  function bodenFuerAlle(boden) {
+    engine.tents = engine.tents.map((t) => ({ ...t, boden }));
+    syncZelte(); draw();
   }
 
   // ---- Tastatur (wie im Original) -----------------------------------------
@@ -245,7 +393,7 @@ export default function Zeltplaner() {
     aendereZelt(uid, { type, len });
   }
   function zeltAnbauen() {
-    const neu = { uid: engine.uid++, ...anbauPosition(engine.tents, anbauTyp, aktivesZelt()) };
+    const neu = { uid: engine.uid++, ...anbauPosition(engine.tents, anbauTyp, aktivesZelt()), boden: aktivesZelt().boden || 'keiner' };
     engine.tents = [...engine.tents, neu];
     engine.aktiv = neu.uid;
     syncZelte(); draw();
@@ -260,6 +408,14 @@ export default function Zeltplaner() {
       const nx = cx - (oy - cy), ny = cy + (ox - cx);
       o.x = round2(nx - d.h / 2); o.y = round2(ny - d.w / 2); o.rot = o.rot ? 0 : 1;
     });
+    const fl = flaechenIn(z);
+    engine.flaechen = engine.flaechen.map((f) => {
+      if (!fl.includes(f)) return f;
+      const fx = f.x + f.w / 2, fy = f.y + f.h / 2;
+      const nx = cx - (fy - cy), ny = cy + (fx - cx);
+      return { ...f, x: round2(nx - f.h / 2), y: round2(ny - f.w / 2), w: f.h, h: f.w };
+    });
+    if (fl.length) syncFlaechen();
     aendereZelt(uid, { rot: z.rot ? 0 : 1, x: round2(cx - R.h / 2), y: round2(cy - R.w / 2) });
   }
   function zeltEntfernen(uid) {
@@ -297,6 +453,11 @@ export default function Zeltplaner() {
     }
     return null;
   }
+  function flGriffAt(p) {
+    // Eck-Griffe zuerst, sie liegen auf der Fläche
+    const liste = [...engine.flGriffe].sort((a, b) => (a.art === 'ecke' ? -1 : 0) - (b.art === 'ecke' ? -1 : 0));
+    return liste.find((g) => p.sx >= g.X && p.sx <= g.X + g.W && p.sy >= g.Y && p.sy <= g.Y + g.H) || null;
+  }
   function zeltAt(p) {
     for (let i = engine.tents.length - 1; i >= 0; i--) {
       const R = zeltRechteck(engine.tents[i]);
@@ -316,10 +477,21 @@ export default function Zeltplaner() {
         const z = engine.tents.find((t) => t.uid === griff);
         engine.aktiv = griff;
         engine.tentDrag = { uid: griff, ox: p.x, oy: p.y, x: z.x, y: z.y,
-          objs: objsIn(z).map((o) => ({ o, x: o.x, y: o.y })) };
+          objs: [...objsIn(z), ...flaechenIn(z)].map((o) => ({ o, x: o.x, y: o.y })) };
         cv.setPointerCapture(e.pointerId);
         cv.style.cursor = 'grabbing';
         syncZelte(); draw();
+        return;
+      }
+      const flg = flGriffAt(p);
+      if (flg) {
+        const f = engine.flaechen.find((x) => x.uid === flg.uid);
+        engine.flAktiv = f.uid;
+        engine.flDrag = { uid: f.uid, art: flg.art, ox: p.x, oy: p.y, x: f.x, y: f.y, w: f.w, h: f.h,
+          objs: flg.art === 'reiter' ? objsAuf(f).map((o) => ({ o, x: o.x, y: o.y })) : [] };
+        cv.setPointerCapture(e.pointerId);
+        cv.style.cursor = flg.art === 'ecke' ? 'nwse-resize' : 'grabbing';
+        syncFlaechen(); draw();
         return;
       }
       const found = at(p), addMode = e.shiftKey || e.ctrlKey || e.metaKey;
@@ -339,6 +511,7 @@ export default function Zeltplaner() {
         const z = zeltAt(p);
         if (z !== null && z !== engine.aktiv) { engine.aktiv = z; syncZelte(); }
         if (!addMode) engine.selection = [];
+        if (engine.flAktiv !== null) { engine.flAktiv = null; syncFlaechen(); }
         engine.band = { x0: p.x, y0: p.y, x1: p.x, y1: p.y, addMode };
         cv.setPointerCapture(e.pointerId);
       }
@@ -360,15 +533,41 @@ export default function Zeltplaner() {
         draw();
         return;
       }
+      if (engine.flDrag) {
+        const fd = engine.flDrag;
+        const f = engine.flaechen.find((x) => x.uid === fd.uid);
+        let dx = p.x - fd.ox, dy = p.y - fd.oy;
+        if (!e.shiftKey) { dx = Math.round(dx / SNAP) * SNAP; dy = Math.round(dy / SNAP) * SNAP; }
+        const andere = [...engine.tents.map(zeltRechteck), ...engine.flaechen.filter((x) => x !== f).map(flRect)];
+        if (fd.art === 'ecke') {
+          f.w = round2(Math.max(FL_MIN, fd.w + dx)); f.h = round2(Math.max(FL_MIN, fd.h + dy));
+          if (!e.shiftKey) { // rechte/untere Kante rastet an Zeltkanten ein
+            const v = einrastVersatz({ x: f.x + f.w, y: f.y + f.h, w: 0, h: 0 }, andere, 0.3);
+            f.w = round2(Math.max(FL_MIN, f.w + v.dx)); f.h = round2(Math.max(FL_MIN, f.h + v.dy));
+          }
+        } else {
+          let pos = { x: round2(fd.x + dx), y: round2(fd.y + dy) };
+          if (!e.shiftKey) {
+            const v = einrastVersatz({ ...pos, w: f.w, h: f.h }, andere);
+            pos = { x: round2(pos.x + v.dx), y: round2(pos.y + v.dy) };
+          }
+          f.x = pos.x; f.y = pos.y;
+          const mx = pos.x - fd.x, my = pos.y - fd.y;
+          fd.objs.forEach((s) => { s.o.x = round2(s.x + mx); s.o.y = round2(s.y + my); });
+        }
+        draw();
+        return;
+      }
       if (engine.band) { engine.band.x1 = p.x; engine.band.y1 = p.y; draw(); return; }
       if (!engine.drag) {
-        cv.style.cursor = griffAt(p) !== null ? 'move' : 'grab';
+        const flg = flGriffAt(p);
+        cv.style.cursor = flg ? (flg.art === 'ecke' ? 'nwse-resize' : 'move') : griffAt(p) !== null ? 'move' : 'grab';
         return;
       }
       let dx = p.x - engine.drag.ox, dy = p.y - engine.drag.oy;
       if (!e.shiftKey) { dx = Math.round(dx / SNAP) * SNAP; dy = Math.round(dy / SNAP) * SNAP; }
       const b = bboxStart(engine.drag.start);
-      const U = umriss(engine.tents);
+      const U = planUmriss();
       dx = Math.max(U.x - 1 - b.x, Math.min(dx, U.x + U.w + 1 - (b.x + b.w)));
       dy = Math.max(U.y - 1 - b.y, Math.min(dy, U.y + U.h + 1 - (b.y + b.h)));
       engine.drag.start.forEach((s) => { s.o.x = round2(s.x + dx); s.o.y = round2(s.y + dy); });
@@ -376,7 +575,8 @@ export default function Zeltplaner() {
     }
 
     function onPointerUp() {
-      if (engine.tentDrag) { engine.tentDrag = null; syncZelte(); }
+      if (engine.tentDrag) { engine.tentDrag = null; syncZelte(); syncFlaechen(); }
+      if (engine.flDrag) { engine.flDrag = null; syncFlaechen(); }
       if (engine.band) {
         const band = engine.band;
         const x0 = Math.min(band.x0, band.x1), x1 = Math.max(band.x0, band.x1);
@@ -407,13 +607,24 @@ export default function Zeltplaner() {
       return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
     }
 
+    // Doppelklick auf ein Objekt: direkt beschriften
+    function onDblClick(e) {
+      const found = at(pt(e));
+      if (!found) return;
+      engine.selection = [found];
+      draw();
+      setTimeout(() => { labelRef.current?.focus(); labelRef.current?.select(); }, 0);
+    }
+
     cv.addEventListener('pointerdown', onPointerDown);
     cv.addEventListener('pointermove', onPointerMove);
     cv.addEventListener('pointerup', onPointerUp);
+    cv.addEventListener('dblclick', onDblClick);
     return () => {
       cv.removeEventListener('pointerdown', onPointerDown);
       cv.removeEventListener('pointermove', onPointerMove);
       cv.removeEventListener('pointerup', onPointerUp);
+      cv.removeEventListener('dblclick', onDblClick);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [baseDefs, customDefs]);
@@ -427,7 +638,7 @@ export default function Zeltplaner() {
     const dpr = window.devicePixelRatio || 1;
 
     // Gezeigte Fläche: alle Zelte, plus Objekte, die herausragen (damit man sie findet)
-    const U = umriss(engine.tents);
+    const U = planUmriss();
     let wx0 = U.x, wy0 = U.y, wx1 = U.x + U.w, wy1 = U.y + U.h;
     engine.objs.forEach((o) => {
       const d = dims(o);
@@ -455,9 +666,17 @@ export default function Zeltplaner() {
     ctx.clearRect(0, 0, w, h);
     if (opt.hell) { ctx.fillStyle = HELL.bg; ctx.fillRect(0, 0, w, h); }
 
+    // Böden: erst die Zelte, dann die freien Flächen darüber
+    engine.tents.forEach((z) => {
+      const R = zeltRechteck(z);
+      zeichneBoden(ctx, z.boden, X(R.x), Y(R.y), R.w * px, R.h * px, px, !!z.rot);
+    });
+    engine.flaechen.forEach((f) => zeichneBoden(ctx, f.boden, X(f.x), Y(f.y), f.w * px, f.h * px, px, false));
+
     // Zelte: 1-m-Raster, Abschnitte, Hülle
     engine.tents.forEach((z) => {
       const T = TENTS[z.type], R = zeltRechteck(z);
+      ctx.globalAlpha = BOEDEN[z.boden]?.farbe ? 0.35 : 1; // auf Boden nur noch angedeutet
       ctx.strokeStyle = F.raster; ctx.lineWidth = 1;
       for (let x = 0; x <= R.w + 0.001; x++) { ctx.beginPath(); ctx.moveTo(X(R.x + x), Y(R.y)); ctx.lineTo(X(R.x + x), Y(R.y + R.h)); ctx.stroke(); }
       for (let y = 0; y <= R.h + 0.001; y++) { ctx.beginPath(); ctx.moveTo(X(R.x), Y(R.y + y)); ctx.lineTo(X(R.x + R.w), Y(R.y + y)); ctx.stroke(); }
@@ -469,7 +688,21 @@ export default function Zeltplaner() {
         ctx.stroke();
       }
       ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
     });
+
+    // Freie Flächen: Rand (gestrichelt oder durchgezogen); Reiter kommen nach den Objekten
+    engine.flaechen.forEach((f) => {
+      const gewaehlt = !opt.hell && f.uid === engine.flAktiv;
+      // Rand dunkel, wenn die Fläche selbst oder das Zelt darunter einen Boden hat (sonst auf Holz unsichtbar)
+      const aufBoden = BOEDEN[f.boden]?.farbe || engine.tents.some((z) => BOEDEN[z.boden]?.farbe && flaechenIn(z).includes(f));
+      ctx.strokeStyle = gewaehlt ? F.r : (aufBoden ? 'rgba(40,30,20,0.7)' : F.text2);
+      ctx.lineWidth = gewaehlt ? 2 : 1.5;
+      ctx.setLineDash(f.rand === 'gestrichelt' ? [6, 4] : []);
+      ctx.strokeRect(X(f.x), Y(f.y), f.w * px, f.h * px);
+      ctx.setLineDash([]);
+    });
+
     engine.tents.forEach((z) => {
       const R = zeltRechteck(z);
       const aktiv = !opt.hell && z.uid === engine.aktiv && engine.tents.length > 1;
@@ -488,13 +721,13 @@ export default function Zeltplaner() {
     ctx.fillStyle = F.text2; ctx.font = '12px system-ui'; ctx.textAlign = 'left'; ctx.fillText('1 m', PAD + px + 6, by + 4);
 
     // Objekte
-    const zelte = engine.tents;
+    const stellflaeche = [...engine.tents.map(zeltRechteck), ...engine.flaechen.map(flRect)];
     engine.objs.forEach((o) => {
       const c = defBySlug(o.defSlug);
       if (!c) return;
       const d = dims(o);
       const OX = X(o.x), OY = Y(o.y), W = d.w * px, H = d.h * px;
-      const out = !imZelt(rect(o), zelte);
+      const out = !innerhalb(rect(o), stellflaeche);
       const ov = engine.objs.some((p2) => p2 !== o && hit(o, p2));
 
       ctx.fillStyle = c.farbe + '33'; ctx.fillRect(OX, OY, W, H);
@@ -515,9 +748,37 @@ export default function Zeltplaner() {
       if (isSel(o)) {
         ctx.strokeStyle = F.text1; ctx.lineWidth = 2; ctx.strokeRect(OX - 2, OY - 2, W + 4, H + 4);
       }
-      if (c.personen > 0 && px > 18) {
-        ctx.fillStyle = '#fff'; ctx.font = 'bold 10px system-ui'; ctx.textAlign = 'center';
+      if (o.label && px > 7) {
+        beschrifte(ctx, o.label, OX + W / 2, OY + H / 2, W, H, schriftAuf(c.farbe));
+      } else if (c.personen > 0 && px > 18) {
+        ctx.fillStyle = schriftAuf(c.farbe); ctx.font = 'bold 10px system-ui'; ctx.textAlign = 'center';
         ctx.fillText(c.personen, OX + W / 2, OY + H / 2 + 3.5);
+      }
+    });
+
+    // Reiter der Flächen (Name, Maß, m²) und Eck-Griff: über den Objekten, damit man sie immer greifen kann
+    engine.flGriffe = [];
+    engine.flaechen.forEach((f) => {
+      const FX = X(f.x), FY = Y(f.y), FW = f.w * px, FH = f.h * px;
+      const gewaehlt = !opt.hell && f.uid === engine.flAktiv;
+      ctx.font = '600 12px system-ui';
+      const name = f.name || 'Fläche';
+      const qm = `${m2(round2(f.w * f.h))} m²`;
+      const platz = FW - 14;
+      const text = [`${name} · ${m2(f.w)} × ${m2(f.h)} m · ${qm}`, `${name} · ${qm}`, name]
+        .find((t) => ctx.measureText(t).width <= platz) || name;
+      const TW = Math.min(ctx.measureText(text).width + 12, Math.max(30, FW - 2));
+      ctx.fillStyle = gewaehlt ? F.r : (opt.hell ? '#ffffffdd' : F.bg + 'dd');
+      ctx.fillRect(FX + 1, FY + 1, TW, FL_H);
+      ctx.save(); ctx.beginPath(); ctx.rect(FX + 1, FY + 1, TW - 2, FL_H); ctx.clip();
+      ctx.fillStyle = gewaehlt ? '#fff' : (opt.hell ? HELL.text1 : F.text1);
+      ctx.textAlign = 'left'; ctx.fillText(text, FX + 7, FY + 15);
+      ctx.restore();
+      engine.flGriffe.push({ uid: f.uid, art: 'reiter', X: FX + 1, Y: FY + 1, W: TW, H: FL_H });
+      if (gewaehlt) {
+        ctx.fillStyle = F.r;
+        ctx.fillRect(FX + FW - ECKE, FY + FH - ECKE, ECKE, ECKE);
+        engine.flGriffe.push({ uid: f.uid, art: 'ecke', X: FX + FW - ECKE - 3, Y: FY + FH - ECKE - 3, W: ECKE + 6, H: ECKE + 6 });
       }
     });
 
@@ -593,8 +854,9 @@ export default function Zeltplaner() {
       bom[c.name] = (bom[c.name] || 0) + 1;
     });
 
-    const outCnt = engine.objs.filter((o) => defBySlug(o.defSlug) && !imZelt(rect(o), zelte)).length;
-    if (outCnt) warn.push({ level: 'w', text: `${outCnt} Objekt(e) ragen aus dem Zelt.` });
+    const stellflaeche = [...zelte.map(zeltRechteck), ...engine.flaechen.map(flRect)];
+    const outCnt = engine.objs.filter((o) => defBySlug(o.defSlug) && !innerhalb(rect(o), stellflaeche)).length;
+    if (outCnt) warn.push({ level: 'w', text: `${outCnt} Objekt(e) ragen aus Zelt und Flächen.` });
     const ovCnt = engine.objs.filter((o) => engine.objs.some((p2) => p2 !== o && hit(o, p2))).length;
     if (ovCnt) warn.push({ level: 'w', text: `${ovCnt} Objekt(e) überlappen sich.` });
     if (area && used / area > 0.55) warn.push({ level: 'w', text: 'Belegung über 55 % – Gänge und Servicewege werden knapp.' });
@@ -613,7 +875,13 @@ export default function Zeltplaner() {
       free: (area - used).toFixed(1),
     });
     setWarnMsgs(warn);
-    setBomRows(Object.entries(bom));
+    setBomRows([
+      ...Object.entries(bom).map(([name, n]) => [name, `${n}×`]),
+      ...bodenMengen(zelte, engine.flaechen).map((b) => [`Boden: ${b.label}`, `${m2(b.m2)} m²`]),
+    ]);
+    const labels = [...new Set(engine.selection.map((o) => o.label || ''))];
+    setSelCount(engine.selection.length);
+    setSelLabel(labels.length === 1 ? labels[0] : '');
     setSelInfo(
       engine.selection.length
         ? `${engine.selection.length}${engine.selection.length === 1 ? ' Objekt ausgewählt' : ' Objekte ausgewählt – werden gemeinsam verschoben, gedreht, dupliziert und gelöscht'}`
@@ -635,11 +903,12 @@ export default function Zeltplaner() {
 
   function payload() {
     const usedSlugs = [...new Set(engine.objs.map((o) => o.defSlug))];
-    const tents = engine.tents.map(({ type, len, x, y, rot }) => ({ type, len, x, y, rot }));
+    const tents = engine.tents.map(({ type, len, x, y, rot, boden }) => ({ type, len, x, y, rot, boden: bodenArt(boden) }));
     return {
       tent: { type: tents[0].type, len: tents[0].len }, // erstes Zelt, für ältere Stände
       tents,
-      objs: engine.objs.map((o) => ({ defSlug: o.defSlug, x: o.x, y: o.y, rot: o.rot })),
+      objs: engine.objs.map((o) => ({ defSlug: o.defSlug, x: o.x, y: o.y, rot: o.rot, ...(o.label ? { label: o.label } : {}) })),
+      flaechen: engine.flaechen.map(({ name, x, y, w, h, boden, rand }) => ({ name, x, y, w, h, boden, rand })),
       defs: customDefs.filter((c) => usedSlugs.includes(c.slug)),
     };
   }
@@ -661,7 +930,7 @@ export default function Zeltplaner() {
       try {
         const d = JSON.parse(r.result);
         if (!d.tent || !Array.isArray(d.objs)) throw new Error('Format');
-        applyPayload(null, zelteAusDaten(d, d.tent.type, d.tent.len), d.objs, d.defs);
+        applyPayload(null, zelteAusDaten(d, d.tent.type, d.tent.len), d.objs, d.defs, d.flaechen);
       } catch (err) {
         console.error('[Zeltplaner] JSON laden fehlgeschlagen', err);
         melde('Datei konnte nicht gelesen werden.', false);
@@ -672,7 +941,7 @@ export default function Zeltplaner() {
   }
 
   async function saveAsReference() {
-    if (!engine.objs.length) { melde('Der Plan ist leer – es gibt nichts zu speichern.', false); return; }
+    if (!engine.objs.length && !engine.flaechen.length) { melde('Der Plan ist leer – es gibt nichts zu speichern.', false); return; }
     if (!saveName.trim()) { melde('Bitte einen Namen eingeben.', false); return; }
     try {
       const p = payload();
@@ -680,7 +949,7 @@ export default function Zeltplaner() {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: saveName.trim(), tent_type: p.tent.type, tent_len: p.tent.len, data: { tents: p.tents, objs: p.objs, defs: p.defs } }),
+        body: JSON.stringify({ name: saveName.trim(), tent_type: p.tent.type, tent_len: p.tent.len, data: { tents: p.tents, objs: p.objs, flaechen: p.flaechen, defs: p.defs } }),
       });
       if (!res.ok) throw new Error(await res.text());
       melde(`„${saveName.trim()}“ gespeichert.`);
@@ -707,7 +976,7 @@ export default function Zeltplaner() {
     }
   }
 
-  function applyPayload(name, tents, objs, defs) {
+  function applyPayload(name, tents, objs, defs, flaechen) {
     // Eigene Objektdefinitionen aus dem Layout ergänzen, falls lokal noch unbekannt
     // (Referenz lädt auch nach Löschen des Objekts noch).
     setCustomDefs((prev) => {
@@ -724,9 +993,14 @@ export default function Zeltplaner() {
     const missing = (objs || []).filter((o) => !knownSlugs.has(o.defSlug)).length;
     engine.objs = (objs || [])
       .filter((o) => knownSlugs.has(o.defSlug))
-      .map((o) => ({ uid: engine.uid++, defSlug: o.defSlug, x: o.x, y: o.y, rot: o.rot || 0 }));
+      .map((o) => ({
+        uid: engine.uid++, defSlug: o.defSlug, x: o.x, y: o.y, rot: o.rot || 0,
+        ...(typeof o.label === 'string' && o.label.trim() ? { label: o.label } : {}),
+      }));
     engine.selection = [];
-    syncZelte();
+    engine.flaechen = flaechenAusDaten(flaechen).map((f) => ({ uid: engine.uid++, ...f }));
+    engine.flAktiv = null;
+    syncZelte(); syncFlaechen();
     draw();
     if (missing) melde(`${missing} Objekt(e) konnten nicht geladen werden – zugehörige Objektdefinition fehlt.`, false);
     else melde(name ? `Layout „${name}“ geladen.` : 'Layout geladen.');
@@ -737,7 +1011,7 @@ export default function Zeltplaner() {
       const res = await fetch(`/api/zeltverleih/layouts/${id}`, { credentials: 'include' });
       if (!res.ok) throw new Error(await res.text());
       const layout = await res.json();
-      applyPayload(layout.name, zelteAusDaten(layout.data, layout.tent_type, layout.tent_len), layout.data.objs, layout.data.defs);
+      applyPayload(layout.name, zelteAusDaten(layout.data, layout.tent_type, layout.tent_len), layout.data.objs, layout.data.defs, layout.data.flaechen);
     } catch (err) {
       console.error('[Zeltplaner] Laden fehlgeschlagen', err);
       melde('Laden fehlgeschlagen.', false);
@@ -855,6 +1129,8 @@ export default function Zeltplaner() {
     Eigene: customDefs,
   };
   const aktiv = zelteUI.find((t) => t.uid === aktivUid) || zelteUI[0];
+  const flAktiv = flaechenUI.find((f) => f.uid === flAktivUid) || null;
+  const bodenOptionen = Object.entries(BOEDEN).map(([key, b]) => <option key={key} value={key}>{b.label}</option>);
 
   return (
     <div className="zp-root">
@@ -933,6 +1209,16 @@ export default function Zeltplaner() {
                     />
                   </Feld>
                   <p className="ui-hint">{TENTS[aktiv.type].hint}</p>
+                  <Feld label="Boden">
+                    <span className="ui-aktionen" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                      <select className="form-select" value={bodenArt(aktiv.boden)} onChange={(e) => aendereZelt(aktiv.uid, { boden: e.target.value })} style={{ flex: 1, minWidth: 0 }}>
+                        {bodenOptionen}
+                      </select>
+                      {zelteUI.length > 1 && (
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => bodenFuerAlle(bodenArt(aktiv.boden))} title="Diesen Boden in alle Zelte legen">für alle</button>
+                      )}
+                    </span>
+                  </Feld>
                   <div className="ui-aktionen" style={{ gap: 6 }}>
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => zeltDrehen(aktiv.uid)}>Zelt drehen</button>
                     {zelteUI.length > 1 && <button type="button" className="btn btn-secondary btn-sm" onClick={() => zeltEntfernen(aktiv.uid)}>Zelt entfernen</button>}
@@ -948,8 +1234,65 @@ export default function Zeltplaner() {
                     <button type="button" className="btn btn-primary btn-sm" onClick={zeltAnbauen}>+ Anbauen</button>
                   </span>
                 </Feld>
-                <p className="ui-hint">Zelte am Reiter mit dem Namen ziehen. Kanten rasten an anderen Zelten ein, mit <b>Shift</b> ohne Einrasten. Objekte im Zelt wandern mit.</p>
+                <p className="ui-hint">Zelte am Reiter mit dem Namen ziehen. Kanten rasten an anderen Zelten ein, mit <b>Shift</b> ohne Einrasten. Objekte und Flächen im Zelt wandern mit.</p>
               </div>
+            </div>
+          </Panel>
+
+          <Panel title="Flächen" actions={<span className="ui-table-sub">{flaechenUI.length ? `${flaechenUI.length} im Plan` : ''}</span>}>
+            <div className="ui-panel-body" style={{ display: 'grid', gap: 12 }}>
+              <Feld label="Fläche anlegen">
+                <span className="ui-aktionen" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                  <select className="form-select" value={flVorlage} onChange={(e) => setFlVorlage(e.target.value)} style={{ flex: 1, minWidth: 0 }}>
+                    {Object.entries(FLAECHEN_VORLAGEN).map(([key, v]) => <option key={key} value={key}>{v.name}</option>)}
+                  </select>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={flaecheAnlegen}>+ Anlegen</button>
+                </span>
+              </Feld>
+              {flaechenUI.length > 0 && (
+                <div className="zp-liste" role="group" aria-label="Fläche wählen">
+                  {flaechenUI.map((f) => (
+                    <button key={f.uid} type="button" className="zp-itm" aria-pressed={f.uid === flAktivUid} onClick={() => waehleFlaeche(f.uid)}>
+                      <span className="zp-sw" style={{ background: BOEDEN[f.boden]?.farbe || 'transparent', border: '1px dashed var(--text2)' }} />
+                      <span className="zp-nm">{f.name || 'Fläche'}</span>
+                      <span className="zp-dim">{m2(f.w)} × {m2(f.h)} m</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {flAktiv && (
+                <div style={{ display: 'grid', gap: 10, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+                  <Feld label="Bezeichnung">
+                    <input className="form-input" type="text" value={flAktiv.name} placeholder="z. B. Tanzfläche" onChange={(e) => aendereFlaeche(flAktiv.uid, { name: e.target.value })} />
+                  </Feld>
+                  <div className="zp-row">
+                    <Feld label="Breite (m)">
+                      <input className="form-input" type="number" step="0.5" min={FL_MIN} value={flAktiv.w}
+                        onChange={(e) => { const v = parseFloat(e.target.value); if (v >= FL_MIN) aendereFlaeche(flAktiv.uid, { w: round2(v) }); }} />
+                    </Feld>
+                    <Feld label="Tiefe (m)">
+                      <input className="form-input" type="number" step="0.5" min={FL_MIN} value={flAktiv.h}
+                        onChange={(e) => { const v = parseFloat(e.target.value); if (v >= FL_MIN) aendereFlaeche(flAktiv.uid, { h: round2(v) }); }} />
+                    </Feld>
+                  </div>
+                  <div className="zp-row">
+                    <Feld label="Boden">
+                      <select className="form-select" value={flAktiv.boden} onChange={(e) => aendereFlaeche(flAktiv.uid, { boden: e.target.value })}>{bodenOptionen}</select>
+                    </Feld>
+                    <Feld label="Rand">
+                      <select className="form-select" value={flAktiv.rand} onChange={(e) => aendereFlaeche(flAktiv.uid, { rand: e.target.value })}>
+                        <option value="gestrichelt">gestrichelt</option>
+                        <option value="durchgezogen">durchgezogen</option>
+                      </select>
+                    </Feld>
+                  </div>
+                  <div className="ui-aktionen" style={{ gap: 6 }}>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => flaecheDrehen(flAktiv.uid)}>Drehen</button>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => flaecheEntfernen(flAktiv.uid)}>Fläche entfernen</button>
+                  </div>
+                </div>
+              )}
+              <p className="ui-hint">Flächen am Reiter ziehen, an der roten Ecke unten rechts die Größe ändern; Kanten rasten an Zelten ein, mit <b>Shift</b> frei. Objekte auf der Fläche wandern und drehen mit und gelten als „drin“. Gleicher Boden wird in der Stückliste zusammengezählt.</p>
             </div>
           </Panel>
 
@@ -977,7 +1320,8 @@ export default function Zeltplaner() {
                 Klick = ins gewählte Zelt setzen.<br />
                 <b>Ziehen</b> verschiebt · <b>Shift+Klick</b> zur Auswahl hinzufügen ·{' '}
                 <b>Rahmen ziehen</b> auf freier Fläche wählt mehrere · <b>Strg+A</b> alle ·{' '}
-                <b>R</b> drehen · <b>D</b> duplizieren · <b>Entf</b> löschen · <b>Shift</b> beim Ziehen = ohne Raster
+                <b>R</b> drehen · <b>D</b> duplizieren · <b>Entf</b> löschen · <b>Shift</b> beim Ziehen = ohne Raster ·{' '}
+                <b>Doppelklick</b> beschriften
               </p>
             </div>
           </Panel>
@@ -1044,6 +1388,32 @@ export default function Zeltplaner() {
           </div>
           <div className="ui-aktionen" style={{ padding: '10px 14px', borderTop: '1px solid var(--border)', gap: 6 }}>
             <input
+              ref={labelRef}
+              className="form-input"
+              aria-label="Beschriftung der Auswahl"
+              placeholder={selCount ? (selCount > 1 ? 'Beschriftung für alle gewählten' : 'Beschriftung, z. B. Bar') : 'Objekt wählen oder doppelklicken zum Beschriften'}
+              disabled={!selCount}
+              value={selLabel}
+              maxLength={40}
+              onChange={(e) => { setSelLabel(e.target.value); setzeLabel(e.target.value); }}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur(); }}
+              style={{ flex: '1 1 200px', width: 'auto' }}
+            />
+            <span className="ui-table-sub">ab</span>
+            <input
+              className="form-input"
+              type="number"
+              min="0"
+              aria-label="Nummerieren ab"
+              value={nummerAb}
+              onChange={(e) => setNummerAb(e.target.value)}
+              style={{ width: 70 }}
+            />
+            <button type="button" className="btn btn-secondary btn-sm" onClick={nummerieren} disabled={!selCount}>Auswahl nummerieren</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setSelLabel(''); setzeLabel(''); }} disabled={!selCount}>Beschriftung entfernen</button>
+          </div>
+          <div className="ui-aktionen" style={{ padding: '10px 14px', borderTop: '1px solid var(--border)', gap: 6 }}>
+            <input
               className="form-input"
               aria-label="Name für Referenz"
               placeholder="Name für Referenz"
@@ -1099,7 +1469,7 @@ export default function Zeltplaner() {
           <Panel title="Stückliste">
             <table className="ui-table"><tbody>
               {bomRows.length
-                ? bomRows.map(([name, count]) => <tr key={name}><td>{name}</td><td className="r">{count}×</td></tr>)
+                ? bomRows.map(([name, menge]) => <tr key={name}><td>{name}</td><td className="r">{menge}</td></tr>)
                 : <tr><td style={{ color: 'var(--text2)' }}>noch leer</td></tr>}
             </tbody></table>
           </Panel>
