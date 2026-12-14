@@ -6,7 +6,7 @@ const R = require('../src/utils/wawiRegeln');
 const { hasArea } = require('../src/utils/permissions');
 const { erstelleWawiRouter } = require('../src/routes/api/wawi');
 
-let letzteOptionen = null; const widmannUebernommen = [];
+let letzteOptionen = null;
 let gespeichert; let orte; let journal; let aus; let abgleichLaeufe = 0; const handReserviert = []; let pruefungen = 0; const gesetzteSchwellen = [];
 const artikel = {
   7801100: { id: 1, artikel_nr: '7801100', bezeichnung: 'Propan 11 kg', typ: 'F', pfand_artikel_nr: '7801200', bestand_fuehren: null },
@@ -95,10 +95,6 @@ before(async () => {
     schwellen: async (ort) => ({ ort: { id: ort }, gruppen: [], artikel: [] }),
     setzeSchwelle: async (e) => { gesetzteSchwellen.push(e); return { ok: true }; },
   };
-  const widmann = {
-    vorschlag: async () => ({ ort: { id: 11 }, zeilen: [{ itemId: 1, name: 'Propan 11 kg', artikelNr: '7801100', wie: 'nummer' }], artikel: [] }),
-    uebernehmen: async (z) => { widmannUebernommen.push(z); return { uebernommen: z.length, ortId: 11 }; },
-  };
   const artikelDienst = {
     ekPreise: async () => ({ preise: [{ id: 1, preis_cent: 152 }], aktuellId: 1, jeGebindeCent: 1672 }),
     legeEkPreisAn: async (nr, e) => { require('../src/utils/wawiArtikelRegeln').pruefeEkPreis(e); return { id: 2 }; },
@@ -114,7 +110,7 @@ before(async () => {
     liste: async () => [], setzeVorschaubild: async () => ({ ok: true }), loesche: async () => ({ ok: true }),
     oeffne: async () => { throw Object.assign(new Error('Bild nicht gefunden'), { status: 404 }); },
   };
-  app.use('/api/wawi', erstelleWawiRouter({ store, abgleich, reservierung, warnung, widmann, artikel: artikelDienst, bild, darf: (req, r) => hasArea(req.session.user.role, req.session.user.accessTags, r) }));
+  app.use('/api/wawi', erstelleWawiRouter({ store, abgleich, reservierung, warnung, artikel: artikelDienst, bild, darf: (req, r) => hasArea(req.session.user.role, req.session.user.accessTags, r) }));
   await new Promise((r) => { server = app.listen(0, '127.0.0.1', r); });
   basis = `http://127.0.0.1:${server.address().port}/api/wawi`;
 });
@@ -304,19 +300,13 @@ test('Inventur (PR 7): Vorlage nur mit lager.inventur, Mindest wird beim Buchen 
   assert.match(md.daten, /Nachliefern gesamt: 6/);
 });
 
-test('Widmann (PR 7): Übernahme nur GF; Schalter widmann_neu änderbar und im Status mit Ort; Standard-Lager im Status', async () => {
-  orte[11].schluessel = 'widmann';
-  assert.equal((await rufe('gashandel', 'GET', '/widmann')).status, 403);
-  assert.equal((await rufe('gf', 'GET', '/widmann')).daten.zeilen[0].artikelNr, '7801100');
-  assert.equal((await rufe('gf', 'POST', '/widmann/uebernehmen', { zuordnung: [{ itemId: 1, artikelNr: '7801100' }] })).daten.uebernommen, 1);
-  assert.equal(widmannUebernommen.length, 1);
+test('Status: kein Widmann-Feld mehr; Standard-Lager aus den Schaltern; widmann_neu nicht mehr änderbar', async () => {
   let s = await rufe('gashandel', 'GET', '/status');
-  assert.deepEqual(s.daten.widmann, { neu: false, ortId: null });
+  assert.equal('widmann' in s.daten, false);
   assert.equal(s.daten.standardLagerId, null);
-  assert.equal((await rufe('gf', 'PUT', '/einstellungen/widmann_neu', { wert: '1' })).status, 200);
+  assert.equal((await rufe('gf', 'PUT', '/einstellungen/widmann_neu', { wert: '1' })).status, 400);
   assert.equal((await rufe('gf', 'PUT', '/einstellungen/standard_lager_id', { wert: '10' })).status, 200);
   s = await rufe('gashandel', 'GET', '/status');
-  assert.deepEqual(s.daten.widmann, { neu: true, ortId: 11 });
   assert.equal(s.daten.standardLagerId, 10, 'PR 6: Standard-Lager kommt aus den Schaltern');
 });
 

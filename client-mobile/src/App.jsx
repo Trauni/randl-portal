@@ -10,7 +10,6 @@ import NewOrder from './components/NewOrder.jsx'
 import CustomerQr from './components/CustomerQr.jsx'
 import Notes from './components/Notes.jsx'
 import Zeiterfassung from './components/Zeiterfassung.jsx'
-import WidmannBestand from './components/WidmannBestand.jsx'
 import DeliveryRhythm from './components/DeliveryRhythm.jsx'
 import MetallFotos from './components/MetallFotos.jsx'
 import Mitteilungen from './components/Mitteilungen.jsx'
@@ -31,7 +30,6 @@ const VIEWS = {
   'kunden-qr': CustomerQr,
   notizen: Notes,
   zeit: Zeiterfassung,
-  'widmann-bestand': WidmannBestand,
   'lieferrhythmus': DeliveryRhythm,
   'metall-fotos': MetallFotos,
   mitteilungen: Mitteilungen,

@@ -133,7 +133,7 @@ export default function BuchungFormular({ rechte, orte, artikel, startArt, start
             {art === 'umlagerung' && <>
               {ortWahl('vonOrtId', lagerOrte, 'Von')}
               {ortWahl('nachOrtId', lagerOrte.filter((o) => o.art !== 'lieferant'), 'Nach')}
-              <label style={lab}>Anlass<input className="form-input" value={kopf.anlass} onChange={setK('anlass')} placeholder="z. B. Widmann auffüllen" /></label>
+              <label style={lab}>Anlass<input className="form-input" value={kopf.anlass} onChange={setK('anlass')} placeholder="z. B. Seeon auffüllen" /></label>
             </>}
             {art === 'eigenverbrauch' && <>
               <label style={lab}>Für Bereich

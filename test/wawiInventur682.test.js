@@ -2,12 +2,11 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const I = require('../src/utils/wawiInventurRegeln');
-const widmann = require('../src/utils/widmannNachliefern');
 const { pruefeOrt } = require('../src/utils/wawiRegeln');
 
-test('nachliefern rechnet wie die Widmann-Seite', () => {
-  for (const [m, g, r] of [[12, 8, 2], [5, 9, 0], [0, 0, 0], [10, 3, 5], [4, 4, 4]]) {
-    assert.equal(I.nachliefern(m, g, r), widmann.nachliefern(m, g, r), `${m}/${g}/${r}`);
+test('nachliefern: Mindest minus (gezählt minus reserviert), nie unter 0', () => {
+  for (const [m, g, r, soll] of [[12, 8, 2, 6], [5, 9, 0, 0], [0, 0, 0, 0], [10, 3, 5, 12], [4, 4, 4, 4]]) {
+    assert.equal(I.nachliefern(m, g, r), soll, `${m}/${g}/${r}`);
   }
   assert.equal(I.nachliefern(null, 3, 0), null);
   assert.equal(I.nachliefern(2.5, 1, 0), 1.5);
@@ -37,22 +36,6 @@ test('Zeilen der Inventur: Mindest und reserviert nur im Basis-Zustand, Grund nu
   const z = I.inventurZeilenKopf(gezaehlt, [{ artikelNr: '7801100', reserviert: '2', grund: 'kaputt' }, { artikelNr: '7801200', grund: 'egal' }], artikel, new Map([[1, { mindest: 12 }], [2, { mindest: 3 }]]));
   assert.deepEqual(z.map((x) => [x.artikelNr, x.reserviert, x.mindest, x.grund]), [['7801100', 2, 12, 'kaputt'], ['7801200', null, 3, null]]);
   assert.throws(() => I.inventurZeilenKopf(gezaehlt, [{ artikelNr: '7801100', grund: 'x'.repeat(201) }], artikel), /Grund/);
-});
-
-test('Widmann-Zuordnung: Lexware-Nummer, sonst eindeutiger Name, sonst offen', () => {
-  const artikel = [
-    { artikel_nr: '7801100', bezeichnung: 'Propan 11 kg', typ: 'F' },
-    { artikel_nr: '7803300', bezeichnung: 'Propan 33 kg', typ: 'F' },
-    { artikel_nr: 'A1', bezeichnung: 'Doppelt', typ: 'F' },
-    { artikel_nr: 'A2', bezeichnung: 'doppelt', typ: 'F' },
-  ];
-  const z = I.widmannZuordnung([
-    { id: 1, name: 'irgendwas', lexware_article_number: '7801100' },
-    { id: 2, name: 'Propan 33kg' },
-    { id: 3, name: 'Doppelt' },
-    { id: 4, name: 'Helium', lexware_article_number: '9999' },
-  ], artikel);
-  assert.deepEqual(z.map((x) => [x.item.id, x.artikelNr, x.wie]), [[1, '7801100', 'nummer'], [2, '7803300', 'name'], [3, null, null], [4, null, null]]);
 });
 
 test('Markdown zum Bestellen: Summe nachliefern, nur Zeilen mit Mindest', () => {

@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react'
-import { ShoppingCart, UserPlus, Plane, Clock, NotebookPen, ClipboardList, ClipboardCheck, PackageMinus } from 'lucide-react'
+import { ShoppingCart, UserPlus, Plane, Clock, NotebookPen, ClipboardCheck, PackageMinus } from 'lucide-react'
 
 // Die häufigsten Wege vom Startbildschirm aus, nur mit passender Berechtigung
 const AKTIONEN = [
   { key: 'bestellung', label: 'Bestellung erfassen', area: 'gashandel', icon: ShoppingCart },
   { key: 'kunden', label: 'Neuer Kunde', area: 'gashandel', icon: UserPlus },
-  { key: 'widmann-bestand', label: 'Widmann zählen', area: 'gashandel', icon: ClipboardList },
   { key: 'inventur', label: 'Inventur', area: 'lager.inventur', icon: ClipboardCheck, wawi: true }, // #682 PR 7
   { key: 'entnahme', label: 'Entnahme', area: 'lager.entnahme', icon: PackageMinus, wawi: true }, // #682 PR 6, nur wenn die Warenwirtschaft an ist
   { key: 'urlaub', label: 'Urlaub', area: 'urlaub.eigen', icon: Plane },
@@ -24,7 +23,6 @@ export default function Schnellaktionen({ hasArea, onNavigate }) {
       .then((s) => setWawi(!!(s && s.aktiv)))
       .catch(() => setWawi(false))
   }, [fragWawi])
-  // Widmann zählen bleibt; mit dem Schalter widmann_neu öffnet sie die Inventur am Ort Widmann (WidmannBestand.jsx)
   const sichtbar = AKTIONEN.filter((a) => hasArea(a.area) && (!a.wawi || wawi))
   if (sichtbar.length === 0) return null
   return (
