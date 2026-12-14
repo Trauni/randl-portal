@@ -21,6 +21,7 @@ const SCHALTER_TEXT = {
   vorlauf_tage: ['Vorlauf Lieferrhythmus', 'Tage vor dem Liefertermin, ab denen reserviert wird.', 'wartet auf Entscheidung zum Lieferrhythmus'],
   widmann_neu: ['Widmann über die Inventur', 'Die alte Seite „Bestände“ (Widmann) und die Kachel „Widmann zählen“ am Handy führen zur Inventur am Ort Widmann. Die alten Zählungen bleiben unter /finance/widmann-bestand?alt=1 lesbar. Erst einschalten, wenn die Funktionsliste im PR 7 im Betrieb abgehakt ist.'],
   flaschenkonto: ['Flaschenkonto', 'Pfandflaschen je Kunde in der Kundenansicht (Anfangsstand und Veränderung). Aus: der Block ist ausgeblendet; die Lieferscheine buchen trotzdem weiter auf den Zähler „Beim Kunden“, beim Einschalten ist der Stand also vollständig.'],
+  bestand_typen: ['Bestand führen je Typ', 'Gilt für alle Artikel, an denen „Bestand führen“ leer ist, auch für neue. Ein Artikel mit eigenem Ja oder Nein bleibt dabei. Ohne Bestand keine Buchung, keine Reservierung, keine Warnung. Pfand aus: Leergut wird nirgends mehr gezählt (Tour, Wareneingang, Lieferschein), nur volle Flaschen.'],
   nicht_gas_artikel: ['Artikel anderer Bereiche', 'Lexware-Artikel von Zeltverleih und Maschinenbau in den Stamm übernehmen.', 'kommt mit Schritt 9'],
 };
 
@@ -35,6 +36,23 @@ function PersonenFeld({ wert, onSpeichern }) {
       <button type="button" className="btn btn-secondary btn-sm" disabled={eingabe === (wert || '')} onClick={() => onSpeichern(eingabe)}>Speichern</button>
       {wert && <button type="button" className="btn btn-secondary btn-sm" onClick={() => onSpeichern('')}>Für alle</button>}
       {ich && <span className="ui-table-sub" style={{ alignSelf: 'center' }}>Du bist angemeldet als <b>{ich}</b></span>}
+    </span>
+  );
+}
+
+// Bestand führen je Typ: ein Haken je Artikeltyp, speichert sofort
+const TYP_NAMEN = [['F', 'Füllung'], ['P', 'Pfand'], ['S', 'Nutzung'], ['Z', 'Zubehör'], ['V', 'Provision'], ['D', 'Dienstleistung']];
+function TypenFeld({ wert, onSpeichern }) {
+  const an = new Set(String(wert || '').split(',').filter(Boolean));
+  const umschalten = (t) => { const n = new Set(an); if (n.has(t)) n.delete(t); else n.add(t); onSpeichern(TYP_NAMEN.map(([k]) => k).filter((k) => n.has(k)).join(',')); };
+  return (
+    <span style={{ display: 'inline-flex', gap: 14, flexWrap: 'wrap' }}>
+      {TYP_NAMEN.map(([k, name]) => (
+        <label key={k} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+          <input type="checkbox" checked={an.has(k)} onChange={() => umschalten(k)} style={{ accentColor: 'var(--r)', width: 18, height: 18 }} />
+          {name}
+        </label>
+      ))}
     </span>
   );
 }
@@ -74,6 +92,8 @@ function SchalterTab({ daten, onGeaendert }) {
         if (!s.aenderbar) feld = <span className="ui-table-sub">{s.wert === '' ? '–' : s.wert === '0' ? 'aus' : s.wert}</span>;
         else if (s.schluessel === 'nur_fuer') {
           feld = <PersonenFeld wert={s.wert} onSpeichern={(w) => setze(s.schluessel, w)} />;
+        } else if (s.schluessel === 'bestand_typen') {
+          feld = <TypenFeld wert={s.wert} onSpeichern={(w) => setze(s.schluessel, w)} />;
         } else if (s.schluessel === 'buchen_ab') {
           feld = <ZeitFeld wert={s.wert} onSpeichern={(w) => setze(s.schluessel, w)} />;
         } else if (s.schluessel === 'standard_lager_id') {

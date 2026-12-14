@@ -77,6 +77,7 @@ function sollAusBeleg(beleg, positionen, artikel, kontext) {
       const leerNr = leergutArtikelNr(a);
       const leerA = artikel[leerNr];
       if (!leerA) { if (l || g) offen.push(`Pfandartikel ${leerNr} von ${nr} nicht im Stamm`); continue; }
+      if (!fuehrtBestand(leerA)) continue;               // Pfand ohne Bestand: Leergut wird nicht gezählt
       plus(leerA, ort.id, 'leer', l);
       if (kunde && (a.pfand_artikel_nr || a.kaufflasche_artikel_nr)) plus(leerA, kunde.id, 'leer', g - l, String(beleg.kunde_nr));
     } else if (a.typ === 'P') {

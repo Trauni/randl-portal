@@ -348,6 +348,7 @@ require('./src/services/urlaub').starteZeitplan();
 require('./src/services/metallBenachrichtigung').starteZeitplan();
 require('./src/services/bestellMitteilungen').starteZeitplan();
 fahrerSammelmail.starteZeitplan(sammelmail); // #516: verschickt nur, wenn unter Einstellungen → Lagerverkauf eingeschaltet
+require('./src/services/wawiLager').schalter().catch((e) => console.error('[WaWi] Schalter beim Start:', e.message)); // lädt „Bestand führen je Typ“
 require('./src/services/wawiAbgleich').starteZeitplan(); // #682: bucht Fahrer-Belege ins Lagerjournal, nur mit Schalter buchen_auto
 require('./src/services/wawiReservierung').starteZeitplan(); // #682: Reservierungen alle 5 Minuten, Shop/Touren nur mit Schalter reservieren_auto
 

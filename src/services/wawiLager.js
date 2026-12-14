@@ -18,7 +18,9 @@ const ausGeschaltet = () => process.env.WAWI_AUS === '1';
 
 async function schalter(pool = getPool()) {
   const [rows] = await pool.query('SELECT schluessel, wert FROM wawi_einstellung');
-  return R.wirksameSchalter(rows, { aus: ausGeschaltet() });
+  const s = R.wirksameSchalter(rows, { aus: ausGeschaltet() });
+  R.setzeTypenMitBestand(s.werte.bestand_typen);   // „Bestand führen je Typ“ gilt für fuehrtBestand() im ganzen Prozess
+  return s;
 }
 
 /** Gespeicherte Werte (ohne WAWI_AUS) für die Einstellungsseite. */
@@ -37,6 +39,7 @@ async function setzeSchalter(schluessel, wert, von) {
   await getPool().query(
     `INSERT INTO wawi_einstellung (schluessel, wert, geaendert_von) VALUES (?, ?, ?)
      ON DUPLICATE KEY UPDATE wert = VALUES(wert), geaendert_von = VALUES(geaendert_von)`, [schluessel, w, von || null]);
+  if (schluessel === 'bestand_typen') R.setzeTypenMitBestand(w);
 }
 
 const ORT_SPALTEN = 'id, schluessel, name, art, sparte_gruppe_id, ladebasis_id, fahrzeug, geraet_id, aktiv, sortierung, gezaehlt_am, gezaehlt_von, inventur_tage';
