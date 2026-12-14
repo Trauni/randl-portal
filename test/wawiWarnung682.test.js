@@ -77,7 +77,7 @@ test('Empfänger nach Sparte, Text der Mitteilung', () => {
   assert.equal(W.spartenBereich(W.sparteVon(3, gruppen)?.name), 'zeltverleih');
   assert.equal(W.spartenBereich(W.sparteVon(null, gruppen)?.name), 'lager.buchen');
   const t = W.warnText({ artikelNr: '7801100', stufe: 'mindest', verfuegbar: 3, mindest: 5 }, 'Propan 11 kg', 'Hemhof');
-  assert.equal(t.titel, 'Unter Mindestbestand: 7801100');
+  assert.equal(t.titel, 'Nachbestellen, unter Mindestbestand: 7801100');
   assert.equal(t.text, 'Propan 11 kg · Hemhof: verfügbar 3 (Mindest 5)');
 });
 

@@ -87,7 +87,7 @@ export default function Bestaende() {
           </div>
           <div style={{ overflowX: 'auto' }}>
             <table className="ui-table">
-              <thead><tr><th>Artikel</th><th style={{ textAlign: 'right' }}>Voll</th><th style={{ textAlign: 'right' }}>Leergut</th><th style={{ textAlign: 'right' }}>Stück</th><th style={{ textAlign: 'right' }}>Reserviert</th><th style={{ textAlign: 'right' }} title="Voll (Pfandartikel: Leergut, sonst Stück) minus reserviert">Verfügbar</th><th style={{ textAlign: 'right' }}>Mindest</th><th style={{ textAlign: 'right' }}>Melde</th><th>Stand</th><th>Letzte Buchung</th></tr></thead>
+              <thead><tr><th>Artikel</th><th style={{ textAlign: 'right' }}>Voll</th><th style={{ textAlign: 'right' }}>Leergut</th><th style={{ textAlign: 'right' }}>Stück</th><th style={{ textAlign: 'right' }}>Reserviert</th><th style={{ textAlign: 'right' }} title="Voll (Pfandartikel: Leergut, sonst Stück) minus reserviert">Verfügbar</th><th style={{ textAlign: 'right' }} title="Darunter nachbestellen">Mindest</th><th style={{ textAlign: 'right' }}>Vorwarnung</th><th>Stand</th><th>Letzte Buchung</th></tr></thead>
               <tbody>
                 {!daten && <tr><td colSpan={10} style={{ color: 'var(--text3)', padding: 20 }}>Lade …</td></tr>}
                 {zeilen.map((z) => {
@@ -108,8 +108,8 @@ export default function Bestaende() {
                       <td style={{ textAlign: 'right' }} className="ui-table-sub">{z.mindest ?? '–'}</td>
                       <td style={{ textAlign: 'right' }} className="ui-table-sub">{z.melde ?? '–'}</td>
                       <td>{negativ ? <Tag tone="err">unter null</Tag>
-                        : z.stufe === 'mindest' ? <Tag tone="err">{zahl(z.mindest - z.verfuegbar)} unter Mindest</Tag>
-                        : z.stufe === 'melde' ? <Tag tone="warn">Meldebestand</Tag>
+                        : z.stufe === 'mindest' ? <Tag tone="err">nachbestellen ({zahl(z.mindest - z.verfuegbar)} unter Mindest)</Tag>
+                        : z.stufe === 'melde' ? <Tag tone="warn">Vorwarnung</Tag>
                         : z.verfuegbar < 0 ? <Tag tone="warn">nicht gedeckt</Tag> : <Tag tone="ok">in Ordnung</Tag>}</td>
                       <td className="ui-table-sub">{datumZeit(z.letzte)}</td>
                     </tr>

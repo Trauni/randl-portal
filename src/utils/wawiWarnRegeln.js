@@ -112,8 +112,8 @@ function sparteVon(gruppeId, gruppen) {
 
 /** Text der Mitteilung. */
 function warnText(s, artikelName, ortName) {
-  const titel = s.stufe === 'mindest' ? `Unter Mindestbestand: ${s.artikelNr}` : `Meldebestand erreicht: ${s.artikelNr}`;
-  const grenze = s.stufe === 'mindest' ? `Mindest ${s.mindest}` : `Melde ${s.melde}`;
+  const titel = s.stufe === 'mindest' ? `Nachbestellen, unter Mindestbestand: ${s.artikelNr}` : `Vorwarnung erreicht: ${s.artikelNr}`;
+  const grenze = s.stufe === 'mindest' ? `Mindest ${s.mindest}` : `Vorwarnung ${s.melde}`;
   return { titel, text: `${artikelName || s.artikelNr} · ${ortName}: verfügbar ${s.verfuegbar} (${grenze})` };
 }
 
@@ -134,7 +134,7 @@ function pruefeSchwelle(e) {
   };
   const mindest = zahl(e.mindest, 'Mindest');
   const melde = zahl(e.melde, 'Melde');
-  if (mindest != null && melde != null && melde < mindest) throw new WawiFehler('Meldebestand darf nicht unter dem Mindestbestand liegen');
+  if (mindest != null && melde != null && melde < mindest) throw new WawiFehler('Die Vorwarnung darf nicht unter dem Mindestbestand liegen (Mindest 2 = bei 1 nachbestellen; Vorwarnung leer lassen oder ab 2)');
   if (!/^\d+$/.test(String(e.lager_ort_id ?? ''))) throw new WawiFehler('Lagerort fehlt');
   const artikelId = /^\d+$/.test(String(e.artikel_id ?? '')) ? Number(e.artikel_id) : null;
   const gruppeId = /^\d+$/.test(String(e.gruppe_id ?? '')) ? Number(e.gruppe_id) : null;

@@ -70,7 +70,7 @@ async function melde(pool, meldungen, daten) {
       await mitteilungen.notify(pool, {
         art: 'lager_minderbestand', area: bereich, link: '/wawi',
         titel: `${liste.length} Artikel unter Melde- oder Mindestbestand`,
-        text: `${mindest} unter Mindestbestand, ${liste.length - mindest} am Meldebestand. Details in der Übersicht der Warenwirtschaft.`,
+        text: `${mindest} unter Mindestbestand, ${liste.length - mindest} mit Vorwarnung. Details in der Übersicht der Warenwirtschaft.`,
       });
     } else {
       for (const s of liste) {
@@ -285,7 +285,7 @@ async function uebersicht({ jetzt = new Date(), reservierung, darfEinstellungen 
   const abgleichOffen = n(abgleich.uebersprungen) + n(abgleich.teilweise) + n(abgleich.fehler);
   const zuErledigen = [
     { key: 'mindest', anzahl: n(warn.mindest), text: 'Artikel unter Mindestbestand', link: '/wawi/bestand', ton: 'err' },
-    { key: 'melde', anzahl: n(warn.melde), text: 'Artikel am Meldebestand', link: '/wawi/bestand', ton: 'warn' },
+    { key: 'melde', anzahl: n(warn.melde), text: 'Artikel mit Vorwarnung', link: '/wawi/bestand', ton: 'warn' },
     { key: 'reservierung', anzahl: nichtGedeckt, text: 'Reservierungen nicht gedeckt', link: '/wawi/reservierungen', ton: 'err' },
     { key: 'abgleich', anzahl: abgleichOffen, text: 'Belege oder Touren nicht (ganz) gebucht', link: darfEinstellungen ? '/wawi/einstellungen?tab=abgleich' : null, ton: 'warn' },
     { key: 'buero_check', anzahl: n(ohneCheck.n), text: 'beendete Touren ohne Büro-Check (Rückladung fehlt)', link: '/gashandel/disposition', ton: 'warn' },
