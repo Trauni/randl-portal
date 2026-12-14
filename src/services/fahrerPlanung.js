@@ -49,9 +49,15 @@ function stornoGrund(wert) {
  * Offen für eine Tour: nicht storniert, nicht erledigt, in keiner aktiven Tour.
  * Von SER abgelehnte Bestellungen bleiben auswählbar, tragen aber eine Warnung.
  * Mit erledigteAkzeptierte zählen auch erledigte Bestellungen mit SER-Status „akzeptiert“ als offen (Testphase).
+ * abMs: Stichtag „Bestellungen ab“ (Einstellung bestellungen_ab); ältere Bestellungen gelten als erledigt.
+ * Ohne lesbare Anlagezeit bleibt eine Bestellung offen, damit nichts still verschwindet.
  */
-function istOffen(bestellung, belegteIds, { erledigteAkzeptierte = false } = {}) {
+function istOffen(bestellung, belegteIds, { erledigteAkzeptierte = false, abMs = null } = {}) {
   if (bestellung.status === 'cancelled' || belegteIds.has(String(bestellung.id))) return false;
+  if (abMs != null) {
+    const angelegt = Date.parse(bestellung.created_at || '');
+    if (Number.isFinite(angelegt) && angelegt < abMs) return false;
+  }
   // Testphase: von SER akzeptierte Bestellungen bleiben wählbar, auch wenn sie als erledigt markiert sind.
   if (bestellung.done === true) return erledigteAkzeptierte && bestellung.ser_status === 'ok';
   return true;
@@ -198,5 +204,26 @@ function stoppsAusVorlage(vorlageKunden, offeneBestellungen) {
   return { stopps, ohneBestellung, fehler };
 }
 
+/** Stichtag „Bestellungen ab“: Text „JJJJ-MM-TTTHH:MM“ in deutscher Zeit. */
+const AB_FORMAT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
+
+/** Versatz der deutschen Zeit gegen UTC zum Zeitpunkt ms, in Millisekunden. */
+function berlinVersatz(ms) {
+  const t = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Berlin', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return Date.UTC(+t.year, +t.month - 1, +t.day, +t.hour, +t.minute, +t.second) - Math.floor(ms / 1000) * 1000;
+}
+
+/** „2026-12-15T00:00“ (deutsche Zeit) → Millisekunden; leer oder falsch → null. */
+function abMs(wert) {
+  const m = AB_FORMAT.exec(String(wert || '').trim());
+  if (!m) return null;
+  const lokal = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+  const erst = lokal - berlinVersatz(lokal);
+  return lokal - berlinVersatz(erst);
+}
+
 module.exports = {
+  AB_FORMAT, abMs,
   stornoGrund, lieferadresse, kundeAnsicht, vorlageKundenAusStopps, stoppsAusVorlage, wechsel, pruefeBearbeitbar, pruefeLoeschbar, istOffen, artikelNr, bestellAnsicht, stoppAusBestellung };

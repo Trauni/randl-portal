@@ -140,3 +140,12 @@ test('Von Hand: Eingabe prüfen', () => {
   assert.throws(() => R.pruefeHandReservierung({ artikel_nr: 'A', menge: 1, lager_ort_id: 1, faellig_am: '2026-02-30' }), /JJJJ-MM-TT/);
   assert.throws(() => R.pruefeHandReservierung({ artikel_nr: 'A', menge: 1 }), /Lagerort/);
 });
+
+test('Stichtag (#682): Bestellungen vor „Bestellungen ab“ werden nicht reserviert', () => {
+  const abMs = Date.parse('2026-12-15T00:00:00+01:00');
+  const s = R.sollReservierungen({
+    bestellungen: [bestellung('alt', [pos('7801100', 2)], { created_at: '2026-12-14T20:00:00Z' }), bestellung('neu', [pos('7801100', 1)], { created_at: '2026-12-15T07:00:00Z' })],
+    belegt: new Set(), stopps: [], artikel, kontext, abMs,
+  });
+  assert.deepEqual(s.zeilen.map((z) => z.quelleRef), ['neu']);
+});
