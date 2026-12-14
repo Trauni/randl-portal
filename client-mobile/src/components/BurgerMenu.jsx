@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, ShoppingCart, UserPlus, QrCode, NotebookPen,
-  Plane, Clock, User, LogOut, ClipboardList, CalendarDays, Camera, Bell, CheckCheck,
+  Plane, Clock, User, LogOut, CalendarDays, Camera, Bell, CheckCheck,
 } from 'lucide-react'
 
 const ITEMS = [
@@ -10,7 +10,6 @@ const ITEMS = [
   { key: 'bestellung', label: 'Bestellung erfassen', area: 'gashandel', icon: ShoppingCart },
   { key: 'kunden', label: 'Neue Kunden anlegen', area: 'gashandel', icon: UserPlus },
   { key: 'kunden-qr', label: 'Kunden-QR-Code', area: 'gashandel', icon: QrCode },
-  { key: 'widmann-bestand', label: 'Widmann zählen', area: 'gashandel', icon: ClipboardList },
   { key: 'lieferrhythmus', label: 'Lieferrhythmus', area: 'gashandel', icon: CalendarDays },
   { key: 'metall-fotos', label: 'Maschinenbau: Fotos', area: 'metallarbeiten.vorgaenge', icon: Camera },
   { key: 'notizen', label: 'Notizen', area: 'notizen', icon: NotebookPen },

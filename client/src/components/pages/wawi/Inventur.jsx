@@ -1,10 +1,10 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { Panel, Tag, GasCylinder } from '../../ui';
 import { wawi, useWawiStatus, zahl, mitVorzeichen, datum, datumZeit, ZUSTAND, ORT_MIT_BESTAND } from './wawiApi';
 
 // Warenwirtschaft (#682, PR 7): Inventur für jeden Lagerort. Zählen mit Vorlage (Artikel mit Bestand oder Schwelle),
-// „nachliefern“ wie bei der Widmann-Zählung, Verlauf mit Detail und Liste zum Bestellen (Markdown).
+// „nachliefern“ (Mindest minus gezählt), Verlauf mit Detail und Liste zum Bestellen (Markdown).
 
 const lab = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 14, color: 'var(--text2)' };
 const heute = () => new Date().toLocaleDateString('sv-SE');
@@ -212,7 +212,7 @@ export default function Inventur() {
       {ort && !kannZaehlen && <div className="alert alert-info">Zählen dürfen Backoffice und Gashandel. Den Verlauf kann jeder lesen.</div>}
 
       {ort && (
-        <Panel title={`Verlauf ${ort.name}`} actions={ort.schluessel === 'widmann' ? <Link className="btn btn-secondary btn-sm" to="/finance/widmann-bestand?alt=1">Alte Widmann-Zählungen</Link> : null}>
+        <Panel title={`Verlauf ${ort.name}`}>
           <div style={{ overflowX: 'auto' }}>
             <table className="ui-table">
               <thead><tr><th>Wann</th><th>Gezählt von</th><th style={{ textAlign: 'right' }}>Positionen</th><th style={{ textAlign: 'right' }}>Differenzen</th><th style={{ textAlign: 'right' }}>Nachliefern</th><th /></tr></thead>
