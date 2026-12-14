@@ -19,7 +19,7 @@ const PUFFER_MS = 10 * 60 * 1000;
 
 /**
  * Schlüssel einer Zeile aus customer_barzahler: SER-Nummer als Text, Shop-ID als „id:<id>“.
- * @param {{ ser_nr?: string|null, kunde_id?: number|null }} r
+ * @param {{ ser_nr?: string|null, kunde_id?: string|null }} r
  */
 const barzahlerSchluessel = (r) => [r.ser_nr != null && String(r.ser_nr).trim() ? String(r.ser_nr).trim() : null, r.kunde_id != null ? `id:${r.kunde_id}` : null].filter(Boolean);
 
