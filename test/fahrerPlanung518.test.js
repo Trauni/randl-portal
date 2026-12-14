@@ -131,14 +131,17 @@ const ramStore = {
 };
 
 let server; let basis;
+const einstellungWerte = new Map();
+const ramEinstellungen = { lesen: async (k) => einstellungWerte.get(k) ?? null, setzen: async (k, w) => { einstellungWerte.set(k, w); } };
 beforeEach(() => {
+  einstellungWerte.clear();
   naechsteId = 100; touren = []; stopps = []; vorlagen = []; protokollZeilen = [];
   bestellungen = [bestellung(B1), bestellung(B2, { customer_name: 'Zweiter' })];
 });
 before(async () => {
   const app = express();
   app.use(express.json());
-  app.use('/api/fahrer-touren', erstellePlanungRouter({ store: ramStore, holeBestellungen: async () => bestellungen, holeKunde: async (id) => kundenStamm[id] || null, holeKundenstamm: async () => [{ id: '10001', name: 'Gasthof Rosenheim', telefon: '08031-12345', barzahler: true }], sucheKunden: async (q) => kundenTreffer.filter((c) => (c.name || '').toLowerCase().includes(q.toLowerCase())), uhr: () => Date.parse('2026-11-18T10:00:00Z') }));
+  app.use('/api/fahrer-touren', erstellePlanungRouter({ store: ramStore, holeBestellungen: async () => bestellungen, holeKunde: async (id) => kundenStamm[id] || null, holeKundenstamm: async () => [{ id: '10001', name: 'Gasthof Rosenheim', telefon: '08031-12345', barzahler: true }], sucheKunden: async (q) => kundenTreffer.filter((c) => (c.name || '').toLowerCase().includes(q.toLowerCase())), einstellungen: ramEinstellungen, uhr: () => Date.parse('2026-11-18T10:00:00Z') }));
   await new Promise((r) => { server = app.listen(0, '127.0.0.1', r); });
   basis = `http://127.0.0.1:${server.address().port}/api/fahrer-touren`;
 });
@@ -472,4 +475,35 @@ test('stornoGrund (#625): Pflicht, Leerraum zusammengefasst, höchstens 500 Zeic
   assert.equal(plan.stornoGrund('y'.repeat(600)).length, 500);
   assert.throws(() => plan.pruefeLoeschbar({ status: 'storniert' }, 0, 1), (e) => e.code === 'tour_hat_belege');
   assert.doesNotThrow(() => plan.pruefeLoeschbar({ status: 'storniert' }, 3, 0));
+});
+
+test('Stichtag (#682): abMs rechnet deutsche Zeit (Winter und Sommer), falsche Werte → null', () => {
+  assert.equal(new Date(plan.abMs('2026-12-15T00:00')).toISOString(), '2026-12-14T23:00:00.000Z');
+  assert.equal(new Date(plan.abMs('2027-07-01T06:30')).toISOString(), '2027-07-01T04:30:00.000Z');
+  assert.equal(plan.abMs(''), null);
+  assert.equal(plan.abMs('15.12.2026'), null);
+});
+
+test('Stichtag (#682): ältere Bestellungen sind nicht offen, ohne Anlagezeit bleibt offen', () => {
+  const ab = plan.abMs('2026-12-15T00:00');
+  const leer = new Set();
+  assert.equal(plan.istOffen(bestellung(B1, { created_at: '2026-12-14T22:59:59Z' }), leer, { abMs: ab }), false);
+  assert.equal(plan.istOffen(bestellung(B1, { created_at: '2026-12-14T23:00:00Z' }), leer, { abMs: ab }), true);
+  assert.equal(plan.istOffen(bestellung(B1, { created_at: null }), leer, { abMs: ab }), true);
+  assert.equal(plan.istOffen(bestellung(B1, { created_at: '2026-01-01T00:00:00Z' }), leer), true);
+  // Testphase-Schalter hebt den Stichtag nicht auf
+  assert.equal(plan.istOffen(bestellung(B1, { created_at: '2026-12-14T08:00:00Z', done: true, ser_status: 'ok' }), leer, { erledigteAkzeptierte: true, abMs: ab }), false);
+});
+
+test('Stichtag (#682): Einstellung lesen, setzen, prüfen; wirkt auf Auswahl und Übernahme', async () => {
+  bestellungen = [bestellung(B1, { created_at: '2026-12-14T08:00:00Z' }), bestellung(B2, { created_at: '2026-12-15T06:00:00Z', customer_name: 'Zweiter' })];
+  assert.deepEqual((await rufe('GET', '/einstellungen')).daten, { bestellungenAb: null });
+  assert.equal((await rufe('GET', '/offene-bestellungen')).daten.length, 2);
+  assert.equal((await rufe('PUT', '/einstellungen', { bestellungenAb: '15.12.2026' })).status, 400);
+  assert.deepEqual((await rufe('PUT', '/einstellungen', { bestellungenAb: '2026-12-15T00:00' })).daten, { bestellungenAb: '2026-12-15T00:00' });
+  assert.deepEqual((await rufe('GET', '/offene-bestellungen')).daten.map((b) => b.id), [B2]);
+  const t = await neueTour();
+  assert.equal((await rufe('POST', `/${t.id}/bestellungen`, { bestellIds: [B1] })).status, 409);
+  assert.equal((await rufe('PUT', '/einstellungen', { bestellungenAb: '' })).daten.bestellungenAb, null);
+  assert.equal((await rufe('GET', '/offene-bestellungen')).daten.length, 2);
 });

@@ -13,6 +13,7 @@ const lager = require('./wawiLager');
 const { ladebasisOrte } = require('../utils/wawiTourRegeln');
 const R = require('../utils/wawiReservierRegeln');
 const { WawiFehler } = require('../utils/wawiRegeln');
+const { abMs: istOffenAb } = require('./fahrerPlanung');
 
 const SHOP_ABSTAND_MS = 5 * 60 * 1000;
 
@@ -79,8 +80,11 @@ async function lauf({ pool = getPool(), jetzt = new Date(), holen = holeBestellu
         await conn.query("SELECT id, quelle, quelle_ref, artikel_id, lager_ort_id, menge, faellig_am, status FROM lager_reservierung WHERE quelle IN ('shop', 'tour')"),
       ];
       const belegt = new Set(belegtRows.map((r) => String(r.bestell_sperre)));
+      // Stichtag aus Disposition → Einstellungen (fahrer_einstellung, nur gelesen)
+      const [abRows] = await conn.query("SELECT wert FROM fahrer_einstellung WHERE schluessel = 'bestellungen_ab'");
+      const abMs = istOffenAb(abRows[0]?.wert);
       const kontext = { orte: new Map(orte.map((o) => [o.id, o])), ladebasisOrte: ladebasisOrte(orte), standardLagerId: schalter.werte.standard_lager_id };
-      const soll = R.sollReservierungen({ bestellungen: shop.liste, belegt, stopps, artikel: artikelKarte, kontext });
+      const soll = R.sollReservierungen({ bestellungen: shop.liste, belegt, stopps, artikel: artikelKarte, kontext, abMs });
       const offeneTour = alt.filter((r) => r.quelle === 'tour' && r.status === 'offen').map((r) => r.quelle_ref);
       const info = {
         bestellungen: new Map((shop.liste || []).filter((b) => b && b.id != null).map((b) => [String(b.id), b])),

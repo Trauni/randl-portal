@@ -80,10 +80,16 @@ const stoppAnsicht = (s) => ({
  * @param {(id: string) => Promise<object|null>} [deps.holeKunde]  Kundenzeile aus der Shop-API (nur lesen), für die Adresse
  * @param {() => Promise<object[]>} [deps.holeKundenstamm]  Kundenstamm (services/fahrerKundenstamm.js), für Telefon und Barzahler im A4-Ausdruck
  * @param {boolean} [deps.erledigteAkzeptierte]  Testphase: erledigte, von SER akzeptierte Bestellungen bleiben wählbar
+ * @param {object} [deps.einstellungen]   { lesen, setzen } (services/fahrerEinstellungen.js), für den Stichtag bestellungen_ab
  * @param {() => number} [deps.uhr]       Millisekunden, für Tests
  */
-function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async () => [], holeKunde = async () => null, holeKundenstamm = async () => [], erledigteAkzeptierte = false, uhr = Date.now }) {
-  const istOffen = (b, belegt) => plan.istOffen(b, belegt, { erledigteAkzeptierte });
+function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async () => [], holeKunde = async () => null, holeKundenstamm = async () => [], erledigteAkzeptierte = false, einstellungen = null, uhr = Date.now }) {
+  // Stichtag „Bestellungen ab“: je Anfrage einmal gelesen, gilt für Auswahlliste, Vorlage und Übernahme gleich
+  const bestellungenAb = async () => (einstellungen ? (await einstellungen.lesen('bestellungen_ab')) || null : null);
+  const offenPruefer = async () => {
+    const abMs = plan.abMs(await bestellungenAb());
+    return (b, belegt) => plan.istOffen(b, belegt, { erledigteAkzeptierte, abMs });
+  };
 
   // Adresse aus dem Kundenstamm nachladen, wenn die Bestellung keine eigene Lieferadresse hat. Kurz gemerkt, damit die Liste nicht je Aufruf alle Kunden holt.
   const kundenCache = new Map();
@@ -148,7 +154,20 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
     res.json((await sucheKunden(q)).map(plan.kundeAnsicht).filter(Boolean));
   }));
 
+  /** Einstellungen der Disposition: Stichtag „Bestellungen ab“ (deutsche Zeit, JJJJ-MM-TTTHH:MM, leer = alle). */
+  router.get('/einstellungen', sicher(async (req, res) => res.json({ bestellungenAb: await bestellungenAb() })));
+
+  router.put('/einstellungen', sicher(async (req, res) => {
+    if (!einstellungen) throw new FahrerFehler(503, 'nicht_eingerichtet', 'Einstellungen sind nicht eingerichtet');
+    const wert = String(req.body?.bestellungenAb ?? '').trim();
+    if (wert && plan.abMs(wert) == null) throw new FahrerFehler(400, 'ungueltig', 'Bestellungen ab: Datum und Uhrzeit im Format JJJJ-MM-TTTHH:MM');
+    await einstellungen.setzen('bestellungen_ab', wert || null, req.session?.user?.id);
+    console.log(`[Tourplanung] Bestellungen ab ${wert || '(alle)'} von ${req.session?.user?.username}`);
+    res.json({ bestellungenAb: wert || null });
+  }));
+
   router.get('/offene-bestellungen', sicher(async (req, res) => {
+    const istOffen = await offenPruefer();
     const belegt = await store.belegteBestellungen();
     const offen = await mitAdresse((await holeBestellungen()).filter((b) => b && b.id != null && istOffen(b, belegt)));
     const ansicht = offen.map(plan.bestellAnsicht);
@@ -202,6 +221,7 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
     if (!vorlage) throw new FahrerFehler(404, 'vorlage_nicht_gefunden', 'Vorlage nicht gefunden');
     const datum = text(req.body?.datum, 10);
     if (!DATUM.test(datum)) throw new FahrerFehler(400, 'ungueltig', 'Datum fehlt (JJJJ-MM-TT)');
+    const istOffen = await offenPruefer();
     const belegt = await store.belegteBestellungen();
     const vorlagenKunden = new Set(vorlage.kunden.map((k) => k.kunde_nr));
     const passende = (await holeBestellungen()).filter((b) => b && b.id != null && istOffen(b, belegt) && vorlagenKunden.has(plan.bestellAnsicht(b).kundeNr));
@@ -329,6 +349,7 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
     const ids = [...new Set((Array.isArray(req.body?.bestellIds) ? req.body.bestellIds : []).map(String))];
     if (!ids.length) throw new FahrerFehler(400, 'ungueltig', 'bestellIds fehlt');
     const gewaehlt = new Set(ids);
+    const istOffen = await offenPruefer();
     const alle = new Map((await mitAdresse((await holeBestellungen()).filter((b) => gewaehlt.has(String(b.id))))).map((b) => [String(b.id), b]));
     const belegt = await store.belegteBestellungen();
     // Erst alles prüfen und umbauen, dann buchen: Fehler in der dritten Bestellung lassen keine halbe Auswahl zurück.
