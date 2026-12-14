@@ -21,7 +21,7 @@ export default function BestandTab({ nr }) {
       </p>
       <div style={{ overflowX: 'auto' }}>
         <table className="ui-table">
-          <thead><tr><th>Lagerort</th>{spalten.map((s) => <th key={s} className="r">{NAME[s]}</th>)}<th className="r">reserviert</th><th className="r">verfügbar</th><th className="r">Mindest / Melde</th><th>Letzte Buchung</th></tr></thead>
+          <thead><tr><th>Lagerort</th>{spalten.map((s) => <th key={s} className="r">{NAME[s]}</th>)}<th className="r">reserviert</th><th className="r">verfügbar</th><th className="r">Mindest / Vorwarnung</th><th>Letzte Buchung</th></tr></thead>
           <tbody>
             {d.zeilen.map((z) => {
               const knapp = z.mindest != null && z.verfuegbar != null && z.verfuegbar < z.mindest;

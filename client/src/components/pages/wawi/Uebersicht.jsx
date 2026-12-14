@@ -38,7 +38,7 @@ export default function Uebersicht() {
 
       {k && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-          <Kennzahl wert={k.unterMindest} text="unter Mindestbestand" unter={k.amMelde ? `${k.amMelde} am Meldebestand` : 'keiner am Meldebestand'} tone={k.unterMindest ? 'err' : undefined} to="/wawi/bestand" />
+          <Kennzahl wert={k.unterMindest} text="unter Mindestbestand" unter={k.amMelde ? `${k.amMelde} mit Vorwarnung` : 'keine Vorwarnung'} tone={k.unterMindest ? 'err' : undefined} to="/wawi/bestand" />
           <Kennzahl wert={zahl(k.reserviert7.menge)} text="reserviert, fällig in 7 Tagen" unter={`${k.reserviert7.zeilen} Reservierungen`} to="/wawi/reservierungen" />
           <Kennzahl wert={k.heuteGebucht.zeilen} text="Buchungszeilen heute" unter={`davon ${k.heuteGebucht.automatisch} automatisch`} to="/wawi/buchungen" />
         </div>

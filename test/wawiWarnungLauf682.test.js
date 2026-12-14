@@ -52,13 +52,13 @@ test('eine Unterschreitung = eine Mitteilung; Mindest danach noch einmal; Erholu
   assert.equal(gesendet.length, 1);
   assert.equal(gesendet[0].art, 'lager_minderbestand');
   assert.equal(gesendet[0].area, 'gashandel');
-  assert.equal(gesendet[0].titel, 'Meldebestand erreicht: A1');
+  assert.equal(gesendet[0].titel, 'Vorwarnung erreicht: A1');
   db.bestand['10|1'] = 4;   // unter Mindest: eine weitere
   await warnung.pruefe();
   db.bestand['10|1'] = 6;   // zurück auf Melde: still
   await warnung.pruefe();
   assert.equal(gesendet.length, 2);
-  assert.equal(gesendet[1].titel, 'Unter Mindestbestand: A1');
+  assert.equal(gesendet[1].titel, 'Nachbestellen, unter Mindestbestand: A1');
   db.bestand['10|1'] = 30;  // erholt
   await warnung.pruefe();
   assert.ok(db.warn.every((w) => w.erledigt_am));
@@ -85,7 +85,7 @@ test('viele neue Unterschreitungen auf einmal: eine Sammel-Mitteilung je Bereich
   await warnung.pruefe();
   assert.equal(gesendet.length, 1);
   assert.equal(gesendet[0].titel, '5 Artikel unter Melde- oder Mindestbestand');
-  assert.match(gesendet[0].text, /3 unter Mindestbestand, 2 am Meldebestand/);
+  assert.match(gesendet[0].text, /3 unter Mindestbestand, 2 mit Vorwarnung/);
 });
 
 test('Warenwirtschaft aus: nichts', async () => {

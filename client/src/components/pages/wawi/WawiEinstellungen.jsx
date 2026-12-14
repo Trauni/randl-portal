@@ -17,7 +17,7 @@ const SCHALTER_TEXT = {
   buchen_auto: ['Automatisch buchen', 'Lieferscheine, Barverkäufe und Touren der Fahrer-App buchen sich jede Minute selbst ins Journal.'],
   buchen_ab: ['Buchen ab', 'Belege ab diesem Zeitpunkt (Uhrzeit am Gerät) werden gebucht, ältere nie. Leer = nichts buchen. Am besten der Zeitpunkt der Anfangsinventur.'],
   reservieren_auto: ['Automatisch reservieren', 'Offene Shop-Bestellungen (am Standard-Lager) und Stopps geplanter Touren (am Lager der Ladebasis) reservieren sich alle 5 Minuten selbst. Aus: diese Reservierungen werden aufgehoben, von Hand bleibt.'],
-  warnen: ['Warnen bei Minderbestand', 'Mitteilung (Inbox und Push), wenn ein Artikel den Melde- oder Mindestbestand erreicht, einmal je Unterschreitung. Empfänger nach Sparte des Artikels. Was beim Einschalten schon unterschritten ist, wird nicht nachgemeldet.'],
+  warnen: ['Warnen bei Minderbestand', 'Mitteilung (Inbox und Push), wenn ein Artikel die Vorwarnung erreicht oder unter den Mindestbestand fällt (nachbestellen), einmal je Unterschreitung. Empfänger nach Sparte des Artikels. Was beim Einschalten schon unterschritten ist, wird nicht nachgemeldet.'],
   vorlauf_tage: ['Vorlauf Lieferrhythmus', 'Tage vor dem Liefertermin, ab denen reserviert wird.', 'wartet auf Entscheidung zum Lieferrhythmus'],
   widmann_neu: ['Widmann über die Inventur', 'Die alte Seite „Bestände“ (Widmann) und die Kachel „Widmann zählen“ am Handy führen zur Inventur am Ort Widmann. Die alten Zählungen bleiben unter /finance/widmann-bestand?alt=1 lesbar. Erst einschalten, wenn die Funktionsliste im PR 7 im Betrieb abgehakt ist.'],
   flaschenkonto: ['Flaschenkonto', 'Pfandflaschen je Kunde in der Kundenansicht (Anfangsstand und Veränderung). Aus: der Block ist ausgeblendet; die Lieferscheine buchen trotzdem weiter auf den Zähler „Beim Kunden“, beim Einschalten ist der Stand also vollständig.'],
@@ -295,8 +295,8 @@ function SchwellenFelder({ mindest, melde, platzhalter, onSpeichern }) {
   };
   return (
     <>
-      <td><input className="form-input" style={{ width: 80 }} inputMode="decimal" aria-label="Mindest" placeholder={platzhalter?.mindest ?? ''} value={w.mindest} onChange={(e) => setW((x) => ({ ...x, mindest: e.target.value }))} /></td>
-      <td><input className="form-input" style={{ width: 80 }} inputMode="decimal" aria-label="Melde" placeholder={platzhalter?.melde ?? ''} value={w.melde} onChange={(e) => setW((x) => ({ ...x, melde: e.target.value }))} /></td>
+      <td><input className="form-input" style={{ width: 80 }} inputMode="decimal" aria-label="Mindest (darunter nachbestellen)" placeholder={platzhalter?.mindest ?? ''} value={w.mindest} onChange={(e) => setW((x) => ({ ...x, mindest: e.target.value }))} /></td>
+      <td><input className="form-input" style={{ width: 80 }} inputMode="decimal" aria-label="Vorwarnung (optional)" placeholder={platzhalter?.melde ?? ''} value={w.melde} onChange={(e) => setW((x) => ({ ...x, melde: e.target.value }))} /></td>
       <td>
         <button type="button" className="btn btn-secondary btn-sm" disabled={!geaendert} onClick={speichern}>Speichern</button>
         {fehler && <div style={{ color: 'var(--err-fg)', fontSize: 13 }}>{fehler}</div>}
@@ -331,7 +331,7 @@ function WidmannUebernahme({ onUebernommen }) {
     <Panel title="Aus der Widmann-Liste übernehmen">
       <div className="ui-panel-body ui-table-sub">
         Jedes Gas der alten Liste (Gashandel → Bestände) bekommt einen Stamm-Artikel. Vorgeschlagen über die Lexware-Nummer, sonst den gleichen Namen.
-        Übernommen wird der Mindestbestand als Einzelwert am Ort Widmann; ein Meldebestand bleibt, wenn er nicht darunter liegt. Die alte Liste bleibt unverändert.
+        Übernommen wird der Mindestbestand als Einzelwert am Ort Widmann; eine Vorwarnung bleibt, wenn sie nicht darunter liegt. Die alte Liste bleibt unverändert.
       </div>
       {fehler && <div className="ui-panel-body"><div className="alert alert-error" role="alert">✗ {fehler}</div></div>}
       {meldung && <div className="ui-panel-body" style={{ color: 'var(--ok-fg)' }}>✓ {meldung}</div>}
@@ -352,7 +352,7 @@ function WidmannUebernahme({ onUebernommen }) {
                     </select>
                     {z.wie && <div className="ui-table-sub">vorgeschlagen über {z.wie === 'nummer' ? 'die Lexware-Nummer' : 'den Namen'}</div>}
                   </td>
-                  <td className="ui-table-sub">{z.bisher ? `Mindest ${z.bisher.mindest ?? '–'}, Melde ${z.bisher.melde ?? '–'}` : '–'}</td>
+                  <td className="ui-table-sub">{z.bisher ? `Mindest ${z.bisher.mindest ?? '–'}, Vorwarnung ${z.bisher.melde ?? '–'}` : '–'}</td>
                 </tr>
               ))}
               {!v.zeilen.length && <tr><td colSpan={4} style={{ color: 'var(--text3)' }}>Die Widmann-Liste ist leer.</td></tr>}
@@ -388,7 +388,7 @@ function SchwellenTab({ daten }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <p style={{ margin: 0, fontSize: 15, color: 'var(--text2)', maxWidth: 820 }}>
-        Mindest- und Meldebestand je Lagerort, gegen „verfügbar“ (Bestand minus reserviert). Am Meldebestand wird gewarnt, unter dem Mindestbestand noch einmal.
+        Je Lagerort, gegen „verfügbar“ (Bestand minus reserviert). <b>Mindest:</b> so viele sollen da sein; fällt der Bestand darunter, kommt „Nachbestellen“. Beispiel: Mindest 2 → bei 1 nachbestellen. <b>Vorwarnung</b> (optional, nicht unter Mindest): ein Hinweis schon vorher, wenn verfügbar die Zahl erreicht. Leer lassen, wenn ihr keine Vorwarnung braucht.
         Die Vorgabe einer Sparte oder Gruppe gilt für alle Artikel darunter; ein Wert am Artikel geht vor. Leer heißt: keine Schwelle.
       </p>
       {fehler && <div className="alert alert-error" role="alert">✗ {fehler}</div>}
@@ -400,7 +400,7 @@ function SchwellenTab({ daten }) {
       {s && (
         <Panel title="Vorgaben je Sparte und Gruppe">
           <table className="ui-table">
-            <thead><tr><th>Sparte / Gruppe</th><th>Mindest</th><th>Melde</th><th /></tr></thead>
+            <thead><tr><th>Sparte / Gruppe</th><th>Mindest (darunter nachbestellen)</th><th>Vorwarnung (optional)</th><th /></tr></thead>
             <tbody>
               {sparten.flatMap((sp) => [sp, ...kinder(sp.id)]).map((g) => (
                 <tr key={g.id}>
@@ -418,7 +418,7 @@ function SchwellenTab({ daten }) {
           <div className="ui-panel-body"><input className="form-input" style={{ maxWidth: 300 }} placeholder="Artikel suchen" value={suche} onChange={(e) => setSuche(e.target.value)} /></div>
           <div style={{ overflowX: 'auto' }}>
             <table className="ui-table">
-              <thead><tr><th>Artikel</th><th>Mindest</th><th>Melde</th><th /></tr></thead>
+              <thead><tr><th>Artikel</th><th>Mindest (darunter nachbestellen)</th><th>Vorwarnung (optional)</th><th /></tr></thead>
               <tbody>
                 {artikel.slice(0, 200).map((a) => (
                   <tr key={a.id}>
