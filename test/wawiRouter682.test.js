@@ -343,6 +343,7 @@ test('PR 8: eigener Einkaufspreis nur mit artikel.einkauf, Eingabe geprüft', as
 });
 
 test('PR 8: Flaschenkonto nur für Gashandel oder wer bucht, Anfangsstand mit lager.buchen, alles hinter „aktiv“', async () => {
+  gespeichert.flaschenkonto = '1';
   assert.equal((await rufe('mitarbeiter', 'GET', '/flaschenkonto?kunde=10023')).status, 403);
   const k = await rufe('gashandel', 'GET', '/flaschenkonto?kunde=10023&kunde=K-7');
   assert.deepEqual(k.daten.nummern, ['10023', 'K-7']);
@@ -351,6 +352,25 @@ test('PR 8: Flaschenkonto nur für Gashandel oder wer bucht, Anfangsstand mit la
   assert.equal((await rufe('mitarbeiter', 'GET', '/artikel/7801100/bestand')).status, 200);
   gespeichert.aktiv = '0';
   assert.equal((await rufe('gashandel', 'GET', '/flaschenkonto?kunde=10023')).status, 409);
+});
+
+test('#685: Schalter „flaschenkonto“ – Standard aus, änderbar, im Status; aus sperrt Lesen und Anfangsstand', async () => {
+  let s = await rufe('gashandel', 'GET', '/status');
+  assert.equal(s.daten.flaschenkonto, false, 'Standard aus');
+  const aus = await rufe('gashandel', 'GET', '/flaschenkonto?kunde=10023');
+  assert.equal(aus.status, 409);
+  assert.match(aus.daten.error, /Flaschenkonto ist ausgeschaltet/);
+  assert.equal((await rufe('gashandel', 'GET', '/flaschenkonto/pfandartikel')).status, 409);
+  assert.equal((await rufe('zelt', 'POST', '/flaschenkonto/anfang', {})).status, 409);
+  assert.equal((await rufe('mitarbeiter', 'GET', '/flaschenkonto?kunde=10023')).status, 403, 'ohne Recht weiter 403');
+  assert.equal((await rufe('gashandel', 'PUT', '/einstellungen/flaschenkonto', { wert: '1' })).status, 403, 'nur Geschäftsführung');
+  assert.equal((await rufe('gf', 'PUT', '/einstellungen/flaschenkonto', { wert: 'ja' })).status, 400);
+  assert.equal((await rufe('gf', 'PUT', '/einstellungen/flaschenkonto', { wert: '1' })).status, 200);
+  s = await rufe('gashandel', 'GET', '/status');
+  assert.equal(s.daten.flaschenkonto, true);
+  assert.equal((await rufe('gashandel', 'GET', '/flaschenkonto?kunde=10023')).status, 200);
+  gespeichert.aktiv = '0';
+  assert.equal((await rufe('gashandel', 'GET', '/status')).daten.flaschenkonto, false, 'Warenwirtschaft aus schlägt den Schalter');
 });
 
 test('PR 8d: „nur für“ – nur gelistete Personen sehen die Warenwirtschaft, Läufe und Einstellungen bleiben unberührt', async () => {

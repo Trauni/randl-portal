@@ -20,6 +20,7 @@ const SCHALTER_TEXT = {
   warnen: ['Warnen bei Minderbestand', 'Mitteilung (Inbox und Push), wenn ein Artikel den Melde- oder Mindestbestand erreicht, einmal je Unterschreitung. Empfänger nach Sparte des Artikels. Was beim Einschalten schon unterschritten ist, wird nicht nachgemeldet.'],
   vorlauf_tage: ['Vorlauf Lieferrhythmus', 'Tage vor dem Liefertermin, ab denen reserviert wird.', 'wartet auf Entscheidung zum Lieferrhythmus'],
   widmann_neu: ['Widmann über die Inventur', 'Die alte Seite „Bestände“ (Widmann) und die Kachel „Widmann zählen“ am Handy führen zur Inventur am Ort Widmann. Die alten Zählungen bleiben unter /finance/widmann-bestand?alt=1 lesbar. Erst einschalten, wenn die Funktionsliste im PR 7 im Betrieb abgehakt ist.'],
+  flaschenkonto: ['Flaschenkonto', 'Pfandflaschen je Kunde in der Kundenansicht (Anfangsstand und Veränderung). Aus: der Block ist ausgeblendet; die Lieferscheine buchen trotzdem weiter auf den Zähler „Beim Kunden“, beim Einschalten ist der Stand also vollständig.'],
   nicht_gas_artikel: ['Artikel anderer Bereiche', 'Lexware-Artikel von Zeltverleih und Maschinenbau in den Stamm übernehmen.', 'kommt mit Schritt 9'],
 };
 

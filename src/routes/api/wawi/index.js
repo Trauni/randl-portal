@@ -94,6 +94,8 @@ function erstelleWawiRouter({ store, abgleich, reservierung, warnung, widmann, a
       standardLagerId: s.werte.standard_lager_id ? Number(s.werte.standard_lager_id) : null,
       // PR 7: alte Widmann-Seite und -Kachel leiten auf die Inventur am Ort Widmann um, wenn der Schalter an ist
       widmann: sichtbar && s.werte.widmann_neu === '1' ? { neu: true, ortId: (await store.orte()).find((o) => o.schluessel === 'widmann')?.id ?? null } : { neu: false, ortId: null },
+      // #685: Flaschenkonto in der Kundenansicht nur mit eigenem Schalter
+      flaschenkonto: sichtbar && s.werte.flaschenkonto === '1',
     });
   }));
 
@@ -246,12 +248,21 @@ function erstelleWawiRouter({ store, abgleich, reservierung, warnung, widmann, a
 
   // Flaschenkonto eines Kunden (#517): ?kunde=Lexware-Nr (mehrfach möglich). Kundendaten: nur Gashandel oder wer bucht.
   const kundenRecht = (req, res, next) => (darf(req, 'gashandel') || darf(req, 'lager.buchen') ? next() : res.status(403).json({ error: 'Keine Berechtigung' }));
-  router.get('/flaschenkonto', aktiv, kundenRecht, sicher(async (req, res) => {
+  // #685: eigener Schalter „flaschenkonto“ (Standard aus). Die Buchungen am Zähler „Beim Kunden“ laufen unabhängig davon weiter.
+  const kontoAn = async (req, res, next) => {
+    let s;
+    try { s = await store.schalter(); } catch (err) {
+      console.error('[WaWi] Schalter:', err.message);
+      return res.status(500).json({ error: 'Warenwirtschaft: Schalter nicht lesbar' });
+    }
+    return s.werte.flaschenkonto === '1' ? next() : res.status(409).json({ error: 'Flaschenkonto ist ausgeschaltet' });
+  };
+  router.get('/flaschenkonto', aktiv, kundenRecht, kontoAn, sicher(async (req, res) => {
     const k = req.query.kunde;
     res.json(await artikel.flaschenkonto(Array.isArray(k) ? k : [k]));
   }));
-  router.get('/flaschenkonto/pfandartikel', aktiv, kundenRecht, sicher(async (req, res) => res.json({ artikel: await artikel.pfandartikel() })));
-  router.post('/flaschenkonto/anfang', aktiv, recht('lager.buchen'), sicher(async (req, res) => res.status(201).json(await artikel.setzeAnfang(req.body, benutzer(req)))));
+  router.get('/flaschenkonto/pfandartikel', aktiv, kundenRecht, kontoAn, sicher(async (req, res) => res.json({ artikel: await artikel.pfandartikel() })));
+  router.post('/flaschenkonto/anfang', aktiv, recht('lager.buchen'), kontoAn, sicher(async (req, res) => res.status(201).json(await artikel.setzeAnfang(req.body, benutzer(req)))));
 
   // Eigenverbrauch am Handy (PR 6): Bereiche und „oft entnommen von <Bereich>“
   router.get('/entnahme', aktiv, recht('lager.entnahme'), sicher(async (req, res) => {
