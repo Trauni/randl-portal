@@ -5,6 +5,9 @@
 const { getPool } = require('../db');
 const { barzahlerSchluessel, istBarzahler } = require('./fahrerKundenstamm');
 
+/** Shop-Kunden-IDs sind UUIDs. */
+const SHOP_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** Set der Schlüssel aller Barzahler (siehe barzahlerSchluessel). */
 async function schluessel(db = getPool()) {
   const [rows] = await db.execute('SELECT ser_nr, kunde_id FROM customer_barzahler');
@@ -22,8 +25,8 @@ async function markiere(kunden, db = getPool()) {
  * an: Eintrag mit Shop-ID und SER-Nummer (falls vorhanden). aus: alle Einträge zu ID oder SER-Nummer löschen.
  */
 async function setze(kunde, an, von, db = getPool()) {
-  const id = Number(kunde.id);
-  if (!Number.isInteger(id) || id <= 0) throw Object.assign(new Error('Kunde ohne gültige ID'), { status: 400 });
+  const id = kunde && kunde.id != null ? String(kunde.id).trim() : '';
+  if (!SHOP_ID.test(id)) throw Object.assign(new Error('Kunde ohne gültige ID'), { status: 400 });
   const ser = kunde.customer_number != null && String(kunde.customer_number).trim() ? String(kunde.customer_number).trim() : null;
   const name = String(kunde.company_name || kunde.name || '').slice(0, 200) || null;
   const conn = await db.getConnection();
