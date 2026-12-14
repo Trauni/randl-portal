@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { Panel } from '../../../ui';
 
 import { EDIT_FELDER, GASARTEN, EK_GRUPPEN, JA_NEIN } from './artikelFelder';
+import { useLieferanten } from '../../wawi/wawiApi';
 
 async function api(url, opts) {
   const r = await fetch(url, opts);
@@ -29,6 +30,7 @@ export default function ArtikelBearbeiten({ gewaehlt, alle, onFertig, onClose })
   const nummern = useMemo(() => gewaehlt.map((a) => a.artikel_nr), [gewaehlt]);
   const einzel = gewaehlt.length === 1 ? gewaehlt[0] : null;
   const kaufListe = useMemo(() => alle.filter((a) => a.typ === 'S' && a.aktiv), [alle]);
+  const lieferanten = useLieferanten();
   const pfandListe = useMemo(() => alle.filter((a) => a.typ === 'P' && a.aktiv), [alle]);
 
   useEffect(() => {
@@ -117,6 +119,11 @@ export default function ArtikelBearbeiten({ gewaehlt, alle, onFertig, onClose })
                 <select className="form-select" style={{ display: 'block', marginTop: 2 }} value={eingabe[feld] ?? ''} onChange={(e) => setze(feld, e.target.value)} aria-label={label}>
                   <option value="">– keiner –</option>
                   {(typ === 'kauf' ? kaufListe : pfandListe).map((p) => <option key={p.artikel_nr} value={p.artikel_nr}>{p.artikel_nr} {p.bezeichnung}</option>)}
+                </select>
+              ) : typ === 'lieferant' ? (
+                <select className="form-select" style={{ display: 'block', marginTop: 2 }} value={eingabe[feld] ?? ''} onChange={(e) => setze(feld, e.target.value)} aria-label={label}>
+                  <option value="">– keiner –</option>
+                  {lieferanten.filter((l) => l.aktiv).map((l) => <option key={l.id} value={l.id}>{l.name}{l.nummer ? ` (${l.nummer})` : ''}</option>)}
                 </select>
               ) : typ === 'gasart' || typ === 'ekgruppe' ? (
                 <select className="form-select" style={{ display: 'block', marginTop: 2 }} value={eingabe[feld] ?? ''} onChange={(e) => setze(feld, e.target.value)} aria-label={label}>

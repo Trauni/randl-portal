@@ -1,12 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, Link } from 'react-router-dom';
 import { Panel, Tabs, Tag } from '../../ui';
 import { wawi, useWawiStatus, STATUS_EVENT, ORT_ART, datum, datumZeit, ORT_MIT_BESTAND } from './wawiApi';
 
 // #682 Warenwirtschaft, Einstellungen (Recht lager.einstellungen, nur Geschäftsführung).
 // Erreichbar auch, solange die Warenwirtschaft aus ist: hier wird sie eingeschaltet.
 
-const TABS = [{ id: 'schalter', label: 'Schalter' }, { id: 'orte', label: 'Lagerorte' }, { id: 'schwellen', label: 'Schwellen' }, { id: 'abgleich', label: 'Abgleich' }];
+const TABS = [{ id: 'schalter', label: 'Schalter' }, { id: 'orte', label: 'Lagerorte' }, { id: 'schwellen', label: 'Schwellen' }, { id: 'lieferanten', label: 'Lieferanten' }, { id: 'abgleich', label: 'Abgleich' }];
 const lab = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 14, color: 'var(--text2)' };
 
 // Was jeder Schalter tut; „kommt mit“ = noch ohne Wirkung, wird mit dem genannten Schritt änderbar
@@ -123,6 +123,56 @@ function SchalterTab({ daten, onGeaendert }) {
   );
 }
 
+// Lieferanten aus Lexware (#682): nur gelesen; Zuordnung am Artikel, Bestellvorschlag unter Warenwirtschaft → Bestellvorschlag
+function LieferantenTab() {
+  const [liste, setListe] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [fehler, setFehler] = useState('');
+  const [meldung, setMeldung] = useState('');
+  const laden = useCallback(() => wawi('/lieferanten').then((d) => setListe(d.lieferanten)).catch((e) => setFehler(e.message)), []);
+  useEffect(() => { laden(); }, [laden]);
+  const abgleichen = async () => {
+    setBusy(true); setFehler(''); setMeldung('');
+    try {
+      const r = await wawi('/lieferanten/abgleich', 'POST');
+      setMeldung(`${r.gelesen} Lieferanten aus Lexware gelesen, ${r.neu} neu${r.nichtMehrDa ? `, ${r.nichtMehrDa} nicht mehr da (inaktiv)` : ''}.`);
+      laden();
+    } catch (e) { setFehler(e.message); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <p style={{ margin: 0, fontSize: 15, color: 'var(--text2)', maxWidth: 820 }}>
+        Lieferanten kommen aus Lexware (Kontakte mit der Rolle Lieferant); Lexware wird dabei nur gelesen. Neue Lieferanten in Lexware anlegen, dann hier abgleichen.
+        Zugeordnet wird am Artikel im Feld „Lieferant“, für viele auf einmal über „Felder bearbeiten“ in der Artikelliste. Den Bestellvorschlag gibt es unter <Link to="/wawi/bestellvorschlag">Warenwirtschaft → Bestellvorschlag</Link>.
+      </p>
+      <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+        <button className="btn btn-primary btn-sm" disabled={busy} onClick={abgleichen}>{busy ? 'Gleiche ab…' : 'Aus Lexware abgleichen'}</button>
+        {meldung && <span style={{ color: 'var(--ok-fg)' }}>✓ {meldung}</span>}
+        {fehler && <span style={{ color: 'var(--err-fg)' }}>✗ {fehler}</span>}
+      </div>
+      <Panel>
+        <table className="ui-table">
+          <thead><tr><th>Lieferant</th><th>Nummer</th><th style={{ textAlign: 'right' }}>Artikel</th><th>Status</th><th>Abgeglichen</th></tr></thead>
+          <tbody>
+            {!liste ? <tr><td colSpan={5} className="ui-table-sub">Lade…</td></tr>
+              : !liste.length ? <tr><td colSpan={5} className="ui-table-sub">Noch keine Lieferanten: „Aus Lexware abgleichen“ drücken.</td></tr>
+              : liste.map((l) => (
+                <tr key={l.id} style={{ opacity: l.aktiv ? 1 : 0.6 }}>
+                  <td style={{ fontWeight: 600 }}>{l.artikel > 0 ? <Link to={`/wawi/bestellvorschlag?lieferant=${l.id}`}>{l.name}</Link> : l.name}</td>
+                  <td className="ui-table-sub">{l.nummer || '–'}</td>
+                  <td style={{ textAlign: 'right' }}>{l.artikel || <span className="ui-table-sub">0</span>}</td>
+                  <td>{l.aktiv ? <Tag tone="ok">aktiv</Tag> : <Tag>nicht mehr in Lexware</Tag>}</td>
+                  <td className="ui-table-sub">{datumZeit(l.abgeglichen_am)}</td>
+                </tr>
+              ))}
+          </tbody>
+        </table>
+      </Panel>
+    </div>
+  );
+}
+
 const leererOrt = { name: '', art: 'lager', fahrzeug: '' };
 // wie fahrzeugSchluessel() im Server: Leerzeichen, Bindestriche, Groß-/Kleinschreibung zählen nicht
 const fzSchluessel = (t) => String(t || '').toUpperCase().replace(/[^A-Z0-9ÄÖÜ]/g, '');
@@ -130,6 +180,8 @@ const fzSchluessel = (t) => String(t || '').toUpperCase().replace(/[^A-Z0-9ÄÖ�
 function OrteTab({ daten, onGeaendert }) {
   const [neu, setNeu] = useState(leererOrt);
   const [bearbeite, setBearbeite] = useState(null);
+  const [loesche, setLoesche] = useState(null);   // { ort, nach }
+  const [meldung, setMeldung] = useState('');
   const [fehler, setFehler] = useState('');
   const ausfuehren = async (fn) => {
     setFehler('');
@@ -142,6 +194,12 @@ function OrteTab({ daten, onGeaendert }) {
     setBearbeite(null);
   });
   const umschalten = (o) => ausfuehren(() => wawi(`/orte/${o.id}`, 'PATCH', { aktiv: !o.aktiv }));
+  const loeschen = () => ausfuehren(async () => {
+    const r = await wawi(`/orte/${loesche.ort.id}${loesche.nach ? `?nach=${encodeURIComponent(loesche.nach)}` : ''}`, 'DELETE');
+    setMeldung(`${r.geloescht} gelöscht${r.schwellenNach ? `, ${r.umgezogen} Mindestbestände nach ${r.schwellenNach}` : ''}.`);
+    setLoesche(null);
+  });
+  const lagerZiele = daten.orte.filter((o) => o.aktiv && ORT_MIT_BESTAND.includes(o.art) && o.id !== loesche?.ort.id);
   const zugeordnet = new Set(daten.orte.filter((o) => o.fahrzeug).map((o) => fzSchluessel(o.fahrzeug)));
   const ohneOrt = (daten.fahrzeuge || []).filter((f) => !zugeordnet.has(fzSchluessel(f.fahrzeug)));
   const artWahl = (wert, setze, ohneZaehler = true) => (
@@ -154,9 +212,26 @@ function OrteTab({ daten, onGeaendert }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <p style={{ margin: 0, fontSize: 15, color: 'var(--text2)', maxWidth: 820 }}>
         Lager, Außenlager und Fahrzeuge haben einen eigenen Bestand und brauchen eine Anfangsinventur. Lieferanten (Ladebasen bei Tyczka und Drachengas) haben keinen Bestand: Wer dort lädt, lagert vom Lieferanten um.
-        Einem Fahrzeug den Text geben, der in der Tour als Fahrzeug steht (zum Beispiel „RO-DR 101“, Leerzeichen und Bindestriche zählen nicht): Ladung und Zuladung der Tour kommen von ihrer Ladebasis auf das Fahrzeug, Lieferscheine buchen vom Fahrzeug ab, nach dem Büro-Check geht der Rest zurück zur Ladebasis. Dem Lager, an dem das Lager-Tablet steht, das Tablet zuordnen: Barverkäufe buchen dort, ohne Zuordnung auf das Standard-Lager. Nicht mehr genutzte Orte deaktivieren, nicht löschen.
+        Einem Fahrzeug den Text geben, der in der Tour als Fahrzeug steht (zum Beispiel „RO-DR 101“, Leerzeichen und Bindestriche zählen nicht): Ladung und Zuladung der Tour kommen von ihrer Ladebasis auf das Fahrzeug, Lieferscheine buchen vom Fahrzeug ab, nach dem Büro-Check geht der Rest zurück zur Ladebasis. Dem Lager, an dem das Lager-Tablet steht, das Tablet zuordnen: Barverkäufe buchen dort, ohne Zuordnung auf das Standard-Lager. Ein Ort ohne Buchungen, Inventuren und Reservierungen lässt sich löschen (seine Mindestbestände ziehen dabei auf ein anderes Lager um); sonst nur deaktivieren, damit das Journal stimmt. Lieferanten wie Widmann gehören nicht hierher, sondern unter „Lieferanten“ (aus Lexware).
       </p>
       {fehler && <div className="alert alert-error" role="alert">✗ {fehler}</div>}
+      {meldung && <div className="alert alert-success" role="status">✓ {meldung}</div>}
+      {loesche && (
+        <Panel title={`${loesche.ort.name} löschen`}>
+          <div className="ui-panel-body" style={{ display: 'flex', gap: 12, alignItems: 'end', flexWrap: 'wrap' }}>
+            <label style={lab}>Mindestbestände (falls vorhanden) umziehen nach
+              <select className="form-select" value={loesche.nach} onChange={(e) => setLoesche((x) => ({ ...x, nach: e.target.value }))}>
+                <option value="">– keine vorhanden –</option>
+                {lagerZiele.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                <option value="verwerfen">verwerfen</option>
+              </select>
+            </label>
+            <button className="btn btn-danger btn-sm" onClick={loeschen}>Endgültig löschen</button>
+            <button className="btn btn-secondary btn-sm" onClick={() => setLoesche(null)}>Abbrechen</button>
+            <span className="ui-table-sub">Am Ziel schon gesetzte Werte bleiben. Hat der Ort Buchungen, lässt er sich nur deaktivieren.</span>
+          </div>
+        </Panel>
+      )}
 
       <Panel title="Neuer Lagerort">
         <div className="ui-panel-body" style={{ display: 'grid', gridTemplateColumns: 'minmax(160px, 2fr) minmax(140px, 1fr) minmax(140px, 1fr) auto', gap: 12, alignItems: 'end' }}>
@@ -218,6 +293,7 @@ function OrteTab({ daten, onGeaendert }) {
                   <td style={{ whiteSpace: 'nowrap' }}>
                     <button className="btn btn-secondary btn-sm" onClick={() => setBearbeite({ id: o.id, name: o.name, fahrzeug: o.fahrzeug || '', geraet_id: o.geraet_id ?? null, art: o.art === 'zaehler' ? null : o.art, inventur_tage: ORT_MIT_BESTAND.includes(o.art) ? (o.inventur_tage ?? '') : undefined })}>Ändern</button>{' '}
                     <button className="btn btn-secondary btn-sm" onClick={() => umschalten(o)}>{o.aktiv ? 'Deaktivieren' : 'Aktivieren'}</button>
+                    {o.art !== 'zaehler' && <>{' '}<button className="btn btn-secondary btn-sm" onClick={() => { setMeldung(''); setLoesche({ ort: o, nach: '' }); }}>Löschen</button></>}
                   </td>
                 </tr>
               )))}
@@ -460,6 +536,7 @@ export default function WawiEinstellungen() {
             {tab === 'schalter' && <SchalterTab daten={daten} onGeaendert={laden} />}
             {tab === 'orte' && <OrteTab daten={daten} onGeaendert={laden} />}
             {tab === 'schwellen' && <SchwellenTab daten={daten} />}
+            {tab === 'lieferanten' && <LieferantenTab />}
             {tab === 'abgleich' && <AbgleichTab />}
           </div>
         </Panel>

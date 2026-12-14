@@ -17,7 +17,7 @@ let laeuft = false;
 let nochmal = false;
 
 async function grunddaten(conn) {
-  const [artikel] = await conn.query('SELECT id, artikel_nr, bezeichnung, typ, gasart, gruppe_id, aktiv, bestand_fuehren, leergewicht_kg FROM gas_artikel');
+  const [artikel] = await conn.query('SELECT id, artikel_nr, bezeichnung, typ, gasart, gruppe_id, aktiv, bestand_fuehren, leergewicht_kg, lieferant_id FROM gas_artikel');
   const [gruppen] = await conn.query('SELECT id, parent_id, name, sortierung, aktiv FROM artikel_gruppe ORDER BY sortierung, name');
   const [einzel] = await conn.query('SELECT artikel_id, lager_ort_id, mindest, melde FROM lager_schwelle');
   const [gruppe] = await conn.query('SELECT gruppe_id, lager_ort_id, mindest, melde FROM lager_schwelle_gruppe');

@@ -32,8 +32,8 @@ router.get('/', async (req, res) => {
       [stamm] = (await getPool().query(
         `SELECT a.artikel_nr, a.bezeichnung, a.typ, a.aktiv, a.gasart, a.un_nr, a.gefahrklasse, a.ggvs_faktor, a.befoerderungskategorie, a.bezadr,
                 a.fuellgewicht_kg, a.leergewicht_kg, a.fuellmenge, a.fuellmenge_einheit, a.preis_netto_cent, a.mwst_satz, a.pfand_artikel_nr, a.kaufflasche_artikel_nr, a.ek_gruppe, a.shop_sichtbar, a.bestand_fuehren,
-                a.einheit, a.lexware_id, g.name AS sparte
-           FROM gas_artikel a LEFT JOIN artikel_gruppe g ON g.id = a.gruppe_id ORDER BY a.artikel_nr`));
+                a.einheit, a.lexware_id, g.name AS sparte, a.lieferant_id, l.name AS lieferant_name
+           FROM gas_artikel a LEFT JOIN artikel_gruppe g ON g.id = a.gruppe_id LEFT JOIN lieferant l ON l.id = a.lieferant_id ORDER BY a.artikel_nr`));
       [ser] = await getPool().query('SELECT prodnr, name, preis_cent FROM ser_product_master');
     }
 

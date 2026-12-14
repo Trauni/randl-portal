@@ -44,6 +44,8 @@ const FELDER = {
   pfand_artikel_nr: { parse: txt(16), nullable: true },
   kaufflasche_artikel_nr: { parse: txt(16), nullable: true },
   // Warenwirtschaft (#682): 1 ja, 0 nein, leer = Regel nach Typ (fuehrtBestand in utils/wawiRegeln.js)
+  // Hauptlieferant (#682): lieferant.id, Lieferanten kommen aus Lexware
+  lieferant_id: { parse: v => { const n = Number(v); if (!Number.isInteger(n) || n <= 0) throw new Error('Lieferant unbekannt'); return n; }, nullable: true },
   bestand_fuehren: { parse: v => (v === true || v === 1 || v === '1' || v === 'true' ? 1 : v === false || v === 0 || v === '0' || v === 'false' ? 0 : (() => { throw new Error('Ja/Nein erwartet'); })()), nullable: true },
 };
 
