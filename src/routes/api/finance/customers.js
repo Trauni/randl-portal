@@ -5,6 +5,7 @@ const { getPool } = require('../../../db');
 const requireAuth = require('../../../middleware/requireAuth');
 const { Pool } = require('pg');
 const lexware = require('../../../services/lexware');
+const barzahler = require('../../../services/kundenBarzahler');
 
 // Direkter PostgreSQL-Pool für gas-db Fallback
 const gasPool = new Pool({
@@ -81,6 +82,9 @@ router.get('/', async (req, res) => {
         );
       }
     }
+    // #660: Barzahler aus der Portal-DB; fällt das aus, bleibt die Liste ohne das Feld
+    try { if (Array.isArray(data.customers)) data.customers = await barzahler.markiere(data.customers); }
+    catch (dbErr) { console.error('[Finance/Customers] barzahler error:', dbErr.message); }
     res.status(upstream.status).json(data);
   } catch(err) {
     console.error('[Finance/Customers] GET error:', err);
@@ -149,9 +153,30 @@ router.get('/bulk-push/:jobId/status', async (req, res) => {
 router.get('/:id', async (req, res) => {
   try {
     const upstream = await shopFetch('/admin/customers/' + req.params.id);
-    const data = await upstream.json();
+    let data = await upstream.json();
+    if (upstream.ok && data && data.id != null) {
+      try { [data] = await barzahler.markiere([data]); } catch (dbErr) { console.error('[Finance/Customers] barzahler error:', dbErr.message); }
+    }
     res.status(upstream.status).json(data);
   } catch(err) { res.status(500).json({ error: 'Shop-API nicht erreichbar' }); }
+});
+
+// PUT /api/finance/customers/:id/barzahler  { barzahler: true|false }  (#660, nur Portal-DB, der Shop wird nur gelesen)
+router.put('/:id/barzahler', requireAuth, async (req, res) => {
+  const an = req.body && req.body.barzahler;
+  if (typeof an !== 'boolean') return res.status(400).json({ error: 'barzahler: true oder false' });
+  try {
+    const upstream = await shopFetch('/admin/customers/' + encodeURIComponent(req.params.id));
+    if (!upstream.ok) return res.status(upstream.status === 404 ? 404 : 502).json({ error: upstream.status === 404 ? 'Kunde nicht gefunden' : 'Shop-API nicht erreichbar' });
+    const kunde = await upstream.json();
+    const u = req.session?.user || {};
+    const r = await barzahler.setze(kunde, an, u.fullName || u.username);
+    req.app.locals.kundenstammVergessen?.();
+    res.json(r);
+  } catch (err) {
+    console.error('[Finance/Customers] barzahler PUT error:', err.message);
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Barzahler nicht gespeichert' });
+  }
 });
 
 // PUT /api/finance/customers/:id

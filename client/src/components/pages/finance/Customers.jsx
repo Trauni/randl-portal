@@ -157,6 +157,20 @@ function CustomerDetail({ customer: init, onClose, onRefresh }) {
   const [qrBusy,   setQrBusy]   = useState(false);
   const [deliveryAddresses, setDeliveryAddresses] = useState([]);
   const [daLoading, setDaLoading] = useState(false);
+  const [barBusy,  setBarBusy]  = useState(false);
+
+  // #660: Barzahler (Quittung statt Lieferschein auf der Tour, BARZAHLER im A4-Ausdruck). Nur Portal-DB.
+  const setzeBarzahler = async (an) => {
+    setBarBusy(true);
+    try {
+      const r = await fetch(`/api/finance/customers/${customer.id}/barzahler`, { method:'PUT', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify({ barzahler: an }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || `Fehler ${r.status}`);
+      setCustomer(p => ({ ...p, barzahler: d.barzahler }));
+      setMsg(d.barzahler ? '✓ Als Barzahler markiert' : '✓ Kein Barzahler mehr (Rechnungskunde)');
+      onRefresh && onRefresh();
+    } catch(e) { setMsg('✗ ' + e.message); } finally { setBarBusy(false); }
+  };
 
   useEffect(() => {
     fetch('/api/finance/orders?q=' + encodeURIComponent(customer.customer_number || customer.name || ''))
@@ -343,6 +357,15 @@ function CustomerDetail({ customer: init, onClose, onRefresh }) {
         <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'.6rem .75rem', marginBottom:'1rem' }}>
           <Field label="KD-Nr">{customer.lexware_customer_number || customer.customer_number}</Field>
           <Field label="SER-Nr">{customer.customer_number || '—'}</Field>
+          <div>
+            <div style={{ fontSize:".68rem", color:"var(--text3)", textTransform:"uppercase", letterSpacing:".06em", marginBottom:".2rem" }}>Zahlung</div>
+            <label style={{ display:'inline-flex', alignItems:'center', gap:'.45rem', fontSize:'.85rem', color:'var(--text1)', cursor: barBusy ? 'wait' : 'pointer' }}
+              title="Barzahler bekommen auf der Tour eine Quittung statt eines Lieferscheins; im A4-Ausdruck steht BARZAHLER">
+              <input type="checkbox" checked={!!customer.barzahler} disabled={barBusy || customer.barzahler == null} onChange={e => setzeBarzahler(e.target.checked)}/>
+              {customer.barzahler == null ? 'unbekannt' : customer.barzahler ? <b style={{ color:'var(--r)' }}>Barzahler</b> : 'Rechnungskunde'}
+            </label>
+          </div>
+          <div/>
           <Field label="Name">{customer.name}</Field>
           <Field label="Firma">{customer.company_name}</Field>
           <Field label="Name2">{customer.name2}</Field>
@@ -1341,6 +1364,7 @@ function Customers() {
                       <td style={{ padding:'.5rem .65rem', fontSize:'.85rem', color: isInactive ? 'var(--text3)' : 'var(--text1)', fontWeight:500, maxWidth:200, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
                         {c.company_name||c.name||`${c.last_name||''} ${c.first_name||''}`.trim()}
                         {isInactive && <span style={{ marginLeft:'.4rem', fontSize:'.65rem', color:'var(--text3)', fontFamily:'DM Mono, monospace' }}>inaktiv</span>}
+                        {c.barzahler && <span title="Barzahler" style={{ marginLeft:'.4rem', fontSize:'.62rem', fontWeight:700, color:'var(--r)', border:'1px solid var(--r)', borderRadius:4, padding:'0 .25rem' }}>BAR</span>}
                       </td>
                       <td style={{ padding:'.5rem .65rem', fontSize:'.8rem', color:'var(--text2)' }}>{c.billing_zip} {c.billing_city}</td>
                       <td style={{ padding:'.5rem .65rem', fontFamily:'DM Mono, monospace', fontSize:'.75rem', color:'var(--text3)' }} title={c.customer_number ? 'SER-Nr ' + c.customer_number : ''}>{c.lexware_customer_number || c.customer_number}</td>
