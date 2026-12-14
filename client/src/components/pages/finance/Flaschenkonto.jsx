@@ -26,7 +26,9 @@ export default function Flaschenkonto({ kundenNr }) {
     if (!schluessel) return;
     wawi(`/flaschenkonto?${schluessel.split('|').map((n) => `kunde=${encodeURIComponent(n)}`).join('&')}`).then(setKonto).catch((e) => setFehler(e.message));
   }, [schluessel]);
-  useEffect(() => { if (status?.aktiv) laden(); }, [status?.aktiv, laden]);
+  // #685: nur mit eigenem Schalter „Flaschenkonto“ in den Einstellungen der Warenwirtschaft
+  const an = !!(status?.aktiv && status?.flaschenkonto);
+  useEffect(() => { if (an) laden(); }, [an, laden]);
 
   const oeffneFormular = (artikelNr = '') => {
     setForm({ artikel_nr: artikelNr, menge: '', stand_am: heute(), notiz: '' });
@@ -40,7 +42,7 @@ export default function Flaschenkonto({ kundenNr }) {
     } catch (e) { setFehler(e.message); } finally { setBusy(false); }
   };
 
-  if (!darfLesen || !status?.aktiv || !nummern.length) return null;
+  if (!darfLesen || !an || !nummern.length) return null;
   return (
     <div style={{ marginTop: '1rem' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '.75rem', marginBottom: '.4rem' }}>
