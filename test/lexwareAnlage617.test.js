@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { vorschau, anlegen } = require('../src/services/lexwareAnlage');
 
 const stamm = [
-  { artikel_nr: '2805400', bezeichnung: 'Kleinflaschenpalette', typ: 'S', einheit: null, preis_netto_cent: 1500, mwst_satz: 19 },
+  { artikel_nr: '2805400', bezeichnung: 'Kleinflaschenpalette', typ: 'V', einheit: null, preis_netto_cent: 1500, mwst_satz: 19 },
   { artikel_nr: '5920101', bezeichnung: 'Ballongas Leergut 10 L Flasche', typ: 'P', einheit: null, preis_netto_cent: 9000, mwst_satz: null },
 ];
 function fakeDb() {
@@ -18,7 +18,7 @@ function fakeDb() {
   } } };
 }
 
-test('Vorschau: Typ Pfand bekommt PFAND-, Typ Kaufflasche braucht ein Präfix; mit Präfix geht es', async () => {
+test('Vorschau: Typ Pfand bekommt PFAND-, Typ Provision braucht ein Präfix; mit Präfix geht es', async () => {
   const { db } = fakeDb();
   const v = await vorschau(db, ['2805400', '5920101'], undefined, { listArticles: async () => [] });
   assert.deepEqual(v.zeilen.map((z) => z.lexware_nummer), ['PFAND-5920101']);

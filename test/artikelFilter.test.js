@@ -47,8 +47,8 @@ test('Filter: Suche mit mehreren Wörtern in Nummer, Name und UN-Nummer', async 
 test('Prüffilter: Füllung ohne UN-Nr. bzw. ohne Pfandflasche', async () => {
   const { filtereArtikel, LUECKEN } = await import('../client/src/utils/artikelFilter.js');
   assert.deepEqual(nrn(filtereArtikel(daten, { fehlt: 'UN-Nr.' })), ['T022']);
-  assert.deepEqual(filtereArtikel(daten, { fehlt: 'Pfand- oder Kaufflasche' }), []);
-  assert.ok(LUECKEN.includes('Pfand- oder Kaufflasche') && LUECKEN.includes('UN-Nr.'));
+  assert.deepEqual(filtereArtikel(daten, { fehlt: 'Pfand- oder Nutzungsflasche' }), []);
+  assert.ok(LUECKEN.includes('Pfand- oder Nutzungsflasche') && LUECKEN.includes('UN-Nr.'));
 });
 
 test('Filter: Sparte (#617), auch "ohne Sparte"', async () => {

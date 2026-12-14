@@ -11,7 +11,7 @@
  *
  * „Beim Kunden“ zählt Flaschen: am Leergut-Artikel (Pfandartikel, ohne Pfandartikel die Füllung selbst), Zustand „leer“,
  * mit Kundennummer. So ergibt die Summe je Kunde und Pfandartikel sein Flaschenkonto (#517) und passt zu „Beim Füllen“.
- * Nur Füllungen mit Flasche (Pfand- oder Kaufflasche) und Pfandartikel selbst zählen dort.
+ * Nur Füllungen mit Flasche (Pfand- oder Nutzungsflasche) und Pfandartikel selbst zählen dort.
  */
 const { fuehrtBestand, leergutArtikelNr } = require('./wawiRegeln');
 

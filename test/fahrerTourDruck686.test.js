@@ -18,7 +18,7 @@ const stopps = [
 ];
 const kunden = new Map([['126041', { telefon: '0172-1353417', barzahler: false }], ['125014', { barzahler: true }]]);
 
-test('Leergut: bestellt geht vor, sonst Füllung gegen Füllung; Zubehör und Kaufflasche ohne', () => {
+test('Leergut: bestellt geht vor, sonst Füllung gegen Füllung; Zubehör und Nutzung ohne', () => {
   assert.equal(leergutZu({ soll: 2, leergut: null }, artikel[7801200]), 2);
   assert.equal(leergutZu({ soll: 2, leergut: 1 }, artikel[7801200]), 1);
   assert.equal(leergutZu({ soll: 1, leergut: null }, artikel.Z100), 0);

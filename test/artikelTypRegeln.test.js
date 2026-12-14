@@ -1,4 +1,4 @@
-/** Typ ändern, Gasart nur bei Füllungen, Pfandflasche ODER Kaufflasche (Regeln im Artikelstamm). */
+/** Typ ändern, Gasart nur bei Füllungen, Pfandflasche ODER Nutzung (Regeln im Artikelstamm). */
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { pruefeAenderung, pruefeNeuanlage, pruefeZustand, folgenAusTypwechsel } = require('../src/utils/artikelstammAendern');
@@ -10,22 +10,22 @@ test('Typ ist änderbar: F, P, S, V, sonst Fehler, nie leer', () => {
   assert.match(pruefeAenderung({ typ: '' }).fehler[0], /nicht leer/);
 });
 
-test('Zustand: Nicht-Füllung hat keine Gasart, keine Pfand- und keine Kaufflasche', () => {
+test('Zustand: Nicht-Füllung hat keine Gasart, keine Pfand- und keine Nutzung', () => {
   assert.deepEqual(pruefeZustand('K1', { typ: 'S', gasart: null }), []);
   assert.match(pruefeZustand('K1', { typ: 'S', gasart: 'Propan' })[0], /keine Gasart/);
   assert.match(pruefeZustand('K1', { typ: 'P', pfand_artikel_nr: '7801200' })[0], /keine Pfandflasche/);
-  assert.match(pruefeZustand('K1', { typ: 'V', kaufflasche_artikel_nr: 'X' })[0], /keine Kaufflasche/);
+  assert.match(pruefeZustand('K1', { typ: 'V', kaufflasche_artikel_nr: 'X' })[0], /keine Nutzung/);
   assert.deepEqual(pruefeZustand('7801100', { typ: 'F', gasart: 'Propan', pfand_artikel_nr: '7801200' }), []);
 });
 
-test('Zustand: Pfandflasche und Kaufflasche schließen sich aus', () => {
+test('Zustand: Pfandflasche und Nutzung schließen sich aus', () => {
   const f = pruefeZustand('7801100', { typ: 'F', pfand_artikel_nr: '7801200', kaufflasche_artikel_nr: '7801300' });
   assert.equal(f.length, 1);
   assert.match(f[0], /schließen sich aus/);
   assert.deepEqual(pruefeZustand('7801100', { typ: 'F', pfand_artikel_nr: '7801200', kaufflasche_artikel_nr: '' }), []);
 });
 
-test('Wechsel zur Nicht-Füllung leert Gasart, Pfand/Kaufflasche, Preisgruppe und blendet im Shop aus', () => {
+test('Wechsel zur Nicht-Füllung leert Gasart, Pfand/Nutzung, Preisgruppe und blendet im Shop aus', () => {
   const alt = { typ: 'F', gasart: 'Propan', kategorie: 'propan', kg_fuellung: 11, pfand_artikel_nr: '7801200', kaufflasche_artikel_nr: null, ek_gruppe: 'propan', shop_sichtbar: null };
   assert.deepEqual(folgenAusTypwechsel('S', alt), { gasart: null, kategorie: null, kg_fuellung: null, pfand_artikel_nr: null, ek_gruppe: null, shop_sichtbar: 0 });
   // schon gesetztes Shop-Kennzeichen bleibt, leere Felder werden nicht angefasst
@@ -92,7 +92,7 @@ test('Pfandartikel, an dem noch eine Füllung hängt, bleibt Typ P', async () =>
   assert.equal(tabelle.find((x) => x.artikel_nr === '7801200').typ, 'P');
 });
 
-test('Gasart auf eine Nicht-Füllung setzen wird abgelehnt, Pfand und Kaufflasche zugleich ebenfalls', async () => {
+test('Gasart auf eine Nicht-Füllung setzen wird abgelehnt, Pfand und Nutzung zugleich ebenfalls', async () => {
   neu();
   await assert.rejects(() => service.aendere(['7801200'], { gasart: 'Propan' }, {}), (e) => /keine Gasart/.test(e.message));
   // beides ausdrücklich zugleich: abgelehnt
@@ -100,7 +100,7 @@ test('Gasart auf eine Nicht-Füllung setzen wird abgelehnt, Pfand und Kaufflasch
   assert.equal(tabelle.find((x) => x.artikel_nr === '7801100').kaufflasche_artikel_nr, null);
 });
 
-test('Kaufflasche setzen löst die vorhandene Pfandflasche automatisch (und umgekehrt), statt abzulehnen', async () => {
+test('Nutzung setzen löst die vorhandene Pfandflasche automatisch (und umgekehrt), statt abzulehnen', async () => {
   neu();
   const a = tabelle.find((x) => x.artikel_nr === '7801100');
   assert.ok(a.pfand_artikel_nr, 'Ausgangslage: Pfandflasche vorhanden');

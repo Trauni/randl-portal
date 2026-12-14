@@ -7,7 +7,7 @@ export const EK_GRUPPEN = { propan: 'Propan, je kg', motogas: 'Motogas / Bluetec
 
 export const FELD = {
   bezeichnung: ['bezeichnung', 'Bezeichnung', 'text', 'Name wie in SER'],
-  typ: ['typ', 'Typ', 'select:F,P,S,V,Z,D', 'Alles, was keine Füllung ist (Kappe, Palette, Pfand ...), hat keine Gasart und keine Pfand-/Kaufflasche; beim Wechsel werden diese Felder geleert'],
+  typ: ['typ', 'Typ', 'select:F,P,S,V,Z,D', 'Alles, was keine Füllung ist (Kappe, Palette, Pfand ...), hat keine Gasart und keine Pfand-/Nutzungsflasche; beim Wechsel werden diese Felder geleert'],
   gasart: ['gasart', 'Gasart', 'gasart', 'für Auswertung und Flaschenfarbe'],
   mwst_satz: ['mwst_satz', 'MwSt. %', 'select:19,7', 'wie in Lexware'],
   aktiv: ['aktiv', 'Status', 'select:1,0', '1 = aktiv, 0 = inaktiv (nur aktive gehen an die Fahrer-App)'],
@@ -17,15 +17,15 @@ export const FELD = {
   bezadr: ['bezadr', 'ADR-Benennung', 'text', 'für das Beförderungspapier, z. B. ARGON, VERDICHTET, 2.2, ( E ), Bef.kat.3'],
   ggvs_faktor: ['ggvs_faktor', 'Beförderungskategorie', 'select:50,3,1', 'ADR 1.1.3.6: Faktor 50 = Kat. 1, 3 = Kat. 2, 1 = Kat. 3 (daraus die Punkte der Ladeliste)'],
   fuellgewicht_kg: ['fuellgewicht_kg', 'Gewicht (kg)', 'text', 'kg je Gebinde'],
-  leergewicht_kg: ['leergewicht_kg', 'Leergewicht (kg)', 'text', 'Tara der leeren Flasche, nur bei Pfand und Kaufflasche. Eine Füllung nimmt das Leergewicht ihrer Flasche (#572)'],
+  leergewicht_kg: ['leergewicht_kg', 'Leergewicht (kg)', 'text', 'Tara der leeren Flasche, nur bei Pfand und Nutzung. Eine Füllung nimmt das Leergewicht ihrer Flasche (#572)'],
   fuellmenge: ['fuellmenge', 'Füllmenge', 'text', 'Zahl, Einheit im nächsten Feld'],
   fuellmenge_einheit: ['fuellmenge_einheit', 'Einheit', 'select:kg,l', 'kg bei Brenngas/CO², Liter bei Technikgasen'],
   preis_netto_cent: ['preis_netto_cent', 'Netto-Preis (Cent)', 'text', 'z. B. 2926 für 29,26 €'],
-  pfand_artikel_nr: ['pfand_artikel_nr', 'Pfandflasche', 'pfand', 'Leergut kommt zurück. Entweder Pfandflasche oder Kaufflasche, nie beides'],
-  kaufflasche_artikel_nr: ['kaufflasche_artikel_nr', 'Kaufflasche', 'kauf', 'Flasche wird mitverkauft, kein Leergut. Entweder Kaufflasche oder Pfandflasche, nie beides'],
+  pfand_artikel_nr: ['pfand_artikel_nr', 'Pfandflasche', 'pfand', 'Leergut kommt zurück. Entweder Pfandflasche oder Nutzung, nie beides'],
+  kaufflasche_artikel_nr: ['kaufflasche_artikel_nr', 'Nutzung', 'kauf', 'Kein Leergut, die Flasche bleibt beim Kunden. Entweder Nutzung oder Pfandflasche, nie beides'],
   ek_gruppe: ['ek_gruppe', 'Preisgruppe Einkauf', 'ekgruppe', 'für den Rohertrag'],
-  // #682 Warenwirtschaft: leer = nach Typ (Füllung, Pfand, Kaufflasche, Zubehör ja; Dienstleistung, Provision nein)
-  bestand_fuehren: ['bestand_fuehren', 'Bestand führen', 'select:1,0', 'leer = nach Typ: Füllung, Pfand, Kaufflasche und Zubehör ja, Dienstleistung und Provision nein. Ohne Bestand keine Buchung, keine Warnung'],
+  // #682 Warenwirtschaft: leer = nach Typ (Füllung, Pfand, Nutzung, Zubehör ja; Dienstleistung, Provision nein)
+  bestand_fuehren: ['bestand_fuehren', 'Bestand führen', 'select:1,0', 'leer = nach Typ: Füllung, Pfand, Nutzung und Zubehör ja, Dienstleistung und Provision nein. Ohne Bestand keine Buchung, keine Warnung'],
 };
 
 // Felder der Mehrfachbearbeitung (wie auf der Artikelstamm-Seite, dazu Gasart und Preisgruppe)
@@ -38,5 +38,5 @@ export const EDIT_FELDER = [
 // Beschriftung der Auswahlwerte 1/0 je Feld
 export const JA_NEIN = {
   aktiv: { 1: 'aktiv', 0: 'inaktiv' }, shop_sichtbar: { 1: 'ja', 0: 'nein' }, bestand_fuehren: { 1: 'ja', 0: 'nein' },
-  typ: { F: 'Füllung', P: 'Pfand / Leergut', S: 'Steuer/Nutzung (Kaufflasche)', V: 'Provision', Z: 'Zubehör', D: 'Dienstleistung / Versand' },
+  typ: { F: 'Füllung', P: 'Pfand / Leergut', S: 'Nutzung', V: 'Provision', Z: 'Zubehör', D: 'Dienstleistung / Versand' },
 };

@@ -455,7 +455,7 @@ function druckText(a) {
   return teile.join(' · ');
 }
 
-/** flasche: sucht die Pfand- oder Kaufflasche einer Füllung, für deren Leergewicht (utils/leergewicht.js). */
+/** flasche: sucht die Pfand- oder Nutzungsflasche einer Füllung, für deren Leergewicht (utils/leergewicht.js). */
 function artikelFuerApp(a, flasche = () => undefined) {
   return {
     id: a.artikel_nr, bezeichnung: a.bezeichnung, typ: a.typ || null, aktiv: a.aktiv == null ? true : Boolean(a.aktiv),

@@ -1,9 +1,9 @@
 /**
  * Plan für scripts/leergewicht-an-flasche-682.js (reine Funktion, ohne DB).
  *
- * 1. Typ der Flaschen: Wer als Pfandflasche verknüpft ist, sollte Typ P sein, wer als Kaufflasche verknüpft ist, Typ S.
- *    Eine Kaufflasche mit Typ F zählt sonst als Füllung (Pflegeliste, Leergewicht, Bestand voll statt Stück).
- *    Vorschlag: Kaufflasche → S. Pfand mit falschem Typ nur melden (aendere() erlaubt dort nur P, das prüft der Stamm schon).
+ * 1. Typ der Flaschen: Wer als Pfandflasche verknüpft ist, sollte Typ P sein, wer als Nutzung verknüpft ist, Typ S.
+ *    Eine Nutzung mit Typ F zählt sonst als Füllung (Pflegeliste, Leergewicht, Bestand voll statt Stück).
+ *    Vorschlag: Nutzung → S. Pfand mit falschem Typ nur melden (aendere() erlaubt dort nur P, das prüft der Stamm schon).
  * 2. Leergewicht an Füllungen: an die verknüpfte Flasche übertragen, wenn die noch keins hat und alle Füllungen dieser
  *    Flasche denselben Wert haben. Danach den Wert an der Füllung leeren (er steckt dann in der Flasche).
  *    Hat die Flasche schon denselben Wert, nur die Füllung leeren. Abweichungen nur melden.

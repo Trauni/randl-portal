@@ -9,7 +9,7 @@ const L = require('../src/services/fahrerLieferschein');
 const { createClient } = require('../src/services/lexware');
 const { erstelleBelegeRouter } = require('../src/routes/api/fahrer/belege');
 
-// Artikelstamm: Propan 11 kg mit Pfandflasche, Propan 11 kg mit Kaufflasche, Zubehör, Pfand- und Kaufflaschen-Artikel
+// Artikelstamm: Propan 11 kg mit Pfandflasche, Propan 11 kg mit Nutzung, Zubehör, Pfand- und Nutzungsflaschen-Artikel
 const ARTIKEL = {
   T011: { artikel_nr: 'T011', bezeichnung: 'Propan 11 kg', typ: 'F', lexware_id: 'lx-t011', pfand_artikel_nr: 'P011', kaufflasche_artikel_nr: null },
   T011K: { artikel_nr: 'T011K', bezeichnung: 'Propan 11 kg Kauf', typ: 'F', lexware_id: 'lx-t011k', pfand_artikel_nr: null, kaufflasche_artikel_nr: 'K011' },
@@ -17,7 +17,7 @@ const ARTIKEL = {
   P011: { artikel_nr: 'P011', bezeichnung: 'Pfandflasche 11 kg', typ: 'P', lexware_id: 'lx-p011', pfand_artikel_nr: null, kaufflasche_artikel_nr: null },
   T005: { artikel_nr: 'T005', bezeichnung: 'Propan 5 kg', typ: 'F', lexware_id: 'lx-t005', pfand_artikel_nr: null, kaufflasche_artikel_nr: null },
   PAL: { artikel_nr: 'PAL', bezeichnung: 'Propan Palette', typ: 'F', lexware_id: 'lx-pal', pfand_artikel_nr: null, kaufflasche_artikel_nr: null },
-  K011: { artikel_nr: 'K011', bezeichnung: 'Kaufflasche 11 kg', typ: 'S', lexware_id: 'lx-k011', pfand_artikel_nr: null, kaufflasche_artikel_nr: null },
+  K011: { artikel_nr: 'K011', bezeichnung: 'Nutzung 11 kg', typ: 'S', lexware_id: 'lx-k011', pfand_artikel_nr: null, kaufflasche_artikel_nr: null },
 };
 const lex = (id, title, netPrice, extra = {}) => ({ id, title, type: 'PRODUCT', unitName: 'Stück', price: { netPrice, taxRate: 19 }, archived: false, ...extra });
 const LEX = new Map([
@@ -27,7 +27,7 @@ const LEX = new Map([
   ['lx-pal', lex('lx-pal', 'Propan Palette', 300)],
   ['lx-z100', lex('lx-z100', 'Druckminderer 50 mbar', 19.9)],
   ['lx-p011', lex('lx-p011', 'Pfand Stahlflasche 11 kg', 40)],
-  ['lx-k011', lex('lx-k011', 'Kaufflasche 11 kg', 49)],
+  ['lx-k011', lex('lx-k011', 'Nutzung 11 kg', 49)],
 ]);
 const pos = (artikel_nr, geliefert, leergut = 0, soll = geliefert) => ({ artikel_nr, bezeichnung: ARTIKEL[artikel_nr]?.bezeichnung || artikel_nr, soll, geliefert, leergut });
 const zeilen = (positionen, artikel = ARTIKEL, lexArtikel = LEX) => L.baueZeilen({ positionen, artikel, lexArtikel });
@@ -67,12 +67,12 @@ test('Nur Leergut zurückgenommen: Beleg geht mit negativer Pfand-Zeile an Lexwa
   assert.deepEqual(kurz(r), ['lx-p011×-2']);
 });
 
-test('Kaufflasche: mehr voll als leer → Kaufflaschen-Artikel mit der Differenz', () => {
+test('Nutzung: mehr voll als leer → Nutzungsflaschen-Artikel mit der Differenz', () => {
   assert.deepEqual(kurz(zeilen([pos('T011K', 2, 0)])), ['lx-t011k×2', 'lx-k011×2']);
-  assert.deepEqual(kurz(zeilen([pos('T011K', 2, 2)])), ['lx-t011k×2'], 'Tausch 1:1: keine Kaufflasche');
+  assert.deepEqual(kurz(zeilen([pos('T011K', 2, 2)])), ['lx-t011k×2'], 'Tausch 1:1: keine Nutzung');
 });
 
-test('Kaufflasche steht schon als eigene Position: zählt mit, nur der Rest kommt dazu', () => {
+test('Nutzung steht schon als eigene Position: zählt mit, nur der Rest kommt dazu', () => {
   assert.deepEqual(kurz(zeilen([pos('T011K', 3, 0), pos('K011', 1)])), ['lx-t011k×3', 'lx-k011×1', 'lx-k011×2']);
   assert.deepEqual(kurz(zeilen([pos('T011K', 2, 0), pos('K011', 2)])), ['lx-t011k×2', 'lx-k011×2']);
 });
@@ -85,8 +85,8 @@ test('Füllung ohne zugewiesene Flasche: Differenz als Textzeile, Tausch 1:1 ohn
   assert.deepEqual(kurz(zeilen([pos('T005', 1, 0)], { ...ARTIKEL, T005: { ...ARTIKEL.T005, zaehlt_als_flasche: 0 } })), ['lx-t005×1']);
 });
 
-test('Kaufflasche: mehr leer als voll → nur eine Textzeile', () => {
-  assert.deepEqual(kurz(zeilen([pos('T011K', 1, 2)])), ['lx-t011k×1', 'text:Kaufflasche: 1 × leere Flasche (Kaufflasche 11 kg) mehr zurückgenommen als voll geliefert']);
+test('Nutzung: mehr leer als voll → nur eine Textzeile', () => {
+  assert.deepEqual(kurz(zeilen([pos('T011K', 1, 2)])), ['lx-t011k×1', 'text:Nutzung: 1 × leere Flasche (Nutzung 11 kg) mehr zurückgenommen als voll geliefert']);
 });
 
 test('Pfandflasche als eigene Position geht in die Pfand-Bilanz, nicht doppelt', () => {

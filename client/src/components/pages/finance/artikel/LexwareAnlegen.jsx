@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Panel } from '../../../ui';
 
 const eur = (n) => Number(n).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
-const PRAEFIXE = [['PFAND', 'PFAND- (Pfand, Leergut)'], ['GZ', 'GZ- (Zubehör, Dienstleistung)'], ['RG', 'RG- (Gasfüllung)']];
+const PRAEFIXE = [['PFAND', 'PFAND- (Pfand, Leergut)'], ['NUTZUNG', 'NUTZUNG- (Nutzungsflasche)'], ['GZ', 'GZ- (Zubehör, Dienstleistung)'], ['RG', 'RG- (Gasfüllung)']];
 
 /**
  * Artikel aus dem Portal in Lexware anlegen. Erst die Vorschau (schreibt nichts), dann "Anlegen" mit Bestätigung.

@@ -12,9 +12,9 @@
  *  6. Pfand: nur bei Differenz eine Zeile mit dem Pfandartikel, Menge = voll geliefert − Leergut zurück (je Pfandartikel
  *     über den ganzen Beleg). Kommt mehr Leergut zurück als voll geliefert, wird es dieselbe Zeile mit negativer Menge:
  *     zurückgenommene Ware (Klaus 10.12.2026, vorher eine Textzeile).
- *  7. Kaufflasche: mehr voll als leer → Kaufflaschen-Artikel mit der Differenz. Steht die Kaufflasche schon als eigene
+ *  7. Nutzung: mehr voll als leer → Nutzungsflaschen-Artikel mit der Differenz. Steht die Nutzung schon als eigene
  *     Position auf dem Beleg, zählt sie mit. Mehr leer als voll: Textzeile.
- *     Hat eine Füllung weder Pfand- noch Kaufflasche zugewiesen, steht die Flaschen-Differenz als Textzeile da
+ *     Hat eine Füllung weder Pfand- noch Nutzungsflasche zugewiesen, steht die Flaschen-Differenz als Textzeile da
  *     (Klaus 10.12.2026: sollte es nicht geben, wird mit der neuen Warenwirtschaft geprüft).
  *  8. Danach Shop-Bestellung auf fertig (done). Weniger geliefert als bestellt: Rest verfällt.
  *  9. Barzahler: kein Sonderweg (#558 offen).
@@ -24,7 +24,7 @@
  */
 
 const STEUERSATZ_STANDARD = 19;
-const KEIN_LEERGUT = new Set(['Z', 'S', 'D']); // Zubehör, Kaufflasche, Dienstleistung: dort gibt es kein Leergut
+const KEIN_LEERGUT = new Set(['Z', 'S', 'D']); // Zubehör, Nutzung, Dienstleistung: dort gibt es kein Leergut
 const SPERRE_MS = 2 * 60 * 1000;
 // Füllung in einer Flasche; Paletten und Kappen zählen nicht (wie artikelstamm.zaehltAlsFlasche)
 const istFlasche = (a) => a.typ === 'F' && a.zaehlt_als_flasche !== 0 && a.zaehlt_als_flasche !== false && !/palette|kappe/i.test(a.bezeichnung || '');
@@ -58,7 +58,7 @@ const shopNummer = (id) => (id ? `#${String(id).slice(0, 8).toUpperCase()}` : nu
  * positionen: Belegpositionen [{ artikel_nr, bezeichnung, soll, geliefert, leergut }]
  * bestellt:   Stopp-Positionen [{ artikel_nr, soll_menge, soll_leergut }] (leer bei Beleg ohne Bestellung)
  * artikel:    { [artikel_nr]: { typ, bezeichnung } }
- * Leergut erwartet: bestelltes Leergut, sonst Tausch 1:1 zur bestellten Menge; bei Zubehör und Kaufflasche 0.
+ * Leergut erwartet: bestelltes Leergut, sonst Tausch 1:1 zur bestellten Menge; bei Zubehör und Nutzung 0.
  */
 function abgleich({ positionen, bestellt = [], artikel = {} }) {
   const zeilen = new Map();
@@ -112,7 +112,7 @@ function artikelZeile(lex, menge) {
 /**
  * Lexware-Zeilen aus den Belegpositionen (Entscheidungen 5–7).
  * artikel:    { [artikel_nr]: Zeile aus gas_artikel (typ, bezeichnung, lexware_id, pfand_artikel_nr, kaufflasche_artikel_nr) },
- *             inklusive der Pfand- und Kaufflaschen-Artikel
+ *             inklusive der Pfand- und Nutzungsflaschen-Artikel
  * lexArtikel: Map lexware_id → Lexware-Artikel ({ id, title, type, unitName, price, archived })
  * Ergebnis: { lineItems, sperren: [Text], hinweise: [Text] }
  */
@@ -121,8 +121,8 @@ function baueZeilen({ positionen, artikel, lexArtikel }) {
   const sperren = [];
   const texte = [];
   const pfand = new Map();   // Pfandartikel → voll − leer
-  const kauf = new Map();    // Kaufflaschen-Artikel → { bedarf, schonDa }
-  const ohneFlasche = new Map(); // Füllung ohne Pfand- und Kaufflasche → voll − leer
+  const kauf = new Map();    // Nutzungsflaschen-Artikel → { bedarf, schonDa }
+  const ohneFlasche = new Map(); // Füllung ohne Pfand- und Nutzungsflasche → voll − leer
 
   const lexFuer = (nr, wozu) => {
     const a = artikel[nr];
@@ -152,7 +152,7 @@ function baueZeilen({ positionen, artikel, lexArtikel }) {
       const lex = lexFuer(p.artikel_nr, 'Artikel');
       if (lex) lineItems.push(artikelZeile(lex, geliefert));
     }
-    if (a.typ === 'S') {                // Kaufflasche als eigene Position: zählt beim Bedarf mit
+    if (a.typ === 'S') {                // Nutzung als eigene Position: zählt beim Bedarf mit
       const k = kauf.get(a.artikel_nr) || { bedarf: 0, schonDa: 0 };
       k.schonDa += geliefert;
       kauf.set(a.artikel_nr, k);
@@ -178,10 +178,10 @@ function baueZeilen({ positionen, artikel, lexArtikel }) {
     const name = artikel[nr]?.bezeichnung || nr;
     const dazu = rund(k.bedarf - k.schonDa);
     if (dazu > 0) {
-      const lex = lexFuer(nr, 'Kaufflasche');
+      const lex = lexFuer(nr, 'Nutzung');
       if (lex) lineItems.push(artikelZeile(lex, dazu));
     } else if (rund(k.bedarf) < 0) {
-      texte.push(`Kaufflasche: ${mengeText(-k.bedarf)} × leere Flasche (${name}) mehr zurückgenommen als voll geliefert`);
+      texte.push(`Nutzung: ${mengeText(-k.bedarf)} × leere Flasche (${name}) mehr zurückgenommen als voll geliefert`);
     }
   }
   for (const [nr, bilanz] of ohneFlasche) {

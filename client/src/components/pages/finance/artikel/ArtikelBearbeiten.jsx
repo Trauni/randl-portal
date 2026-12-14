@@ -14,7 +14,7 @@ const post = (pfad, body) => api('/api/finance/artikelstamm/' + pfad, { method: 
 /**
  * Felder bearbeiten (einzeln oder Mehrfachauswahl, höchstens 500): nur angehakte Felder werden geändert,
  * angehakt und leer = Wert löschen. Dazu Löschen mit Prüfung und der Änderungsverlauf bei genau einem Artikel.
- * gewaehlt: Zeilen der Liste (nur Artikel aus dem Stamm), alle: komplette Liste (für Pfand-/Kaufflaschen-Auswahl).
+ * gewaehlt: Zeilen der Liste (nur Artikel aus dem Stamm), alle: komplette Liste (für Pfand-/Nutzungsflaschen-Auswahl).
  */
 export default function ArtikelBearbeiten({ gewaehlt, alle, onFertig, onClose }) {
   const [aktiv, setAktiv] = useState(new Set());

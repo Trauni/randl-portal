@@ -17,7 +17,7 @@ test('Plan: Präfix nach Typ, Preis in Euro, Pflichtfelder für Lexware', () => 
 
 test('Plan: Probleme werden gemeldet statt angelegt (gibt es schon, kein Preis, unbekannt, kein Präfix)', () => {
   const p = planeLexwareAnlage(
-    [s('1'), s('2', { preis_netto_cent: null }), s('3', { typ: 'S' }), s('4', { bezeichnung: ' ' })],
+    [s('1'), s('2', { preis_netto_cent: null }), s('3', { typ: 'V' }), s('4', { bezeichnung: ' ' })],
     [{ articleNumber: 'PFAND-1' }], ['1', '2', '3', '4', '9']);
   assert.equal(p.zeilen.length, 0);
   assert.equal(p.fehler.length, 5);
@@ -41,4 +41,10 @@ test('createArticle: ein POST auf /articles mit dem Payload', async () => {
   assert.equal(calls[0].method, 'POST');
   assert.match(calls[0].url, /\/articles$/);
   assert.equal(calls[0].body.title, 'X');
+});
+
+test('Plan: Nutzung (S) bekommt NUTZUNG- (#682)', () => {
+  const p = planeLexwareAnlage([s('2801000', { typ: 'S' })], [], ['2801000']);
+  assert.deepEqual(p.fehler, []);
+  assert.equal(p.zeilen[0].lexware_nummer, 'NUTZUNG-2801000');
 });

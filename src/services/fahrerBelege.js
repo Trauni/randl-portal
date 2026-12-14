@@ -184,7 +184,7 @@ async function bestelltePositionen(stoppId) {
   return rows;
 }
 
-/** Artikel mit Lexware-ID und Flaschenbezug, dazu die Pfand- und Kaufflaschen-Artikel. { [artikel_nr]: Zeile } */
+/** Artikel mit Lexware-ID und Flaschenbezug, dazu die Pfand- und Nutzungsflaschen-Artikel. { [artikel_nr]: Zeile } */
 async function artikelZu(nummern) {
   const SPALTEN = 'artikel_nr, bezeichnung, typ, zaehlt_als_flasche, lexware_id, pfand_artikel_nr, kaufflasche_artikel_nr';
   const karte = {};

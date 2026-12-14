@@ -118,7 +118,7 @@ function warnText(s, artikelName, ortName) {
 }
 
 /**
- * Pflegeliste: Flaschen (Pfand, Kaufflasche) ohne Leergewicht. Füllungen brauchen keins, sie nehmen das ihrer Flasche
+ * Pflegeliste: Flaschen (Pfand, Nutzung) ohne Leergewicht. Füllungen brauchen keins, sie nehmen das ihrer Flasche
  * (utils/leergewicht.js). 0 gilt als gepflegt.
  */
 const fehltLeergewicht = (a) => !!a.aktiv && (a.typ === 'P' || a.typ === 'S') && wert(a.leergewicht_kg) == null;

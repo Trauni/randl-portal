@@ -122,7 +122,7 @@ function leseArtikelExport(buffer, { versorgerId = RANDL_VERSORGER_ID } = {}) {
       warnings.push(`${a.artikel_nr}: ADR-Faktor ${r.ggvs_faktor} ist keiner Beförderungskategorie zugeordnet`);
     }
     if (a.werte.typ === 'F' && a.aktiv && !a.werte.un_nr) warnings.push(`${a.artikel_nr}: Füllung ohne UN-Nummer`);
-    if (a.kaufflascheVerweisOffen) warnings.push(`${a.artikel_nr}: Kaufflasche im Export nicht (mehr) vorhanden, Zuordnung bleibt leer`);
+    if (a.kaufflascheVerweisOffen) warnings.push(`${a.artikel_nr}: Nutzung im Export nicht (mehr) vorhanden, Zuordnung bleibt leer`);
     delete a.pfandVerweisOffen;
     delete a.kaufflascheVerweisOffen;
     artikel.push(a);
@@ -138,7 +138,7 @@ function leseArtikelExport(buffer, { versorgerId = RANDL_VERSORGER_ID } = {}) {
     const p = a.werte.pfand_artikel_nr;
     if (p && !nummern.has(p)) warnings.push(`${a.artikel_nr}: Pfandartikel ${p} steht nicht in der Datei`);
     const k = a.werte.kaufflasche_artikel_nr;
-    if (k && !nummern.has(k)) warnings.push(`${a.artikel_nr}: Kaufflasche ${k} steht nicht in der Datei`);
+    if (k && !nummern.has(k)) warnings.push(`${a.artikel_nr}: Nutzung ${k} steht nicht in der Datei`);
   }
 
   return { artikel, warnings, stats: { rows: rows.length, delimiter, encoding, uebernommen: artikel.length } };

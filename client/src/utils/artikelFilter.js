@@ -8,7 +8,7 @@ export const istAbweichend = (a) => a.lexware_status === 'abweichend' || a.ser_s
  * suche:    Wörter, alle müssen in Nummer, Name oder UN-Nummer vorkommen
  * typ:      '' | F | P | S | V
  * einheit:  '' | kg | L | fehlt   (Inhalt aus Lexware)
- * fehlt:     '' | Bezeichnung einer Lücke (z. B. 'UN-Nr.', 'Pfand- oder Kaufflasche') = Prüffilter "Füllung ohne …"
+ * fehlt:     '' | Bezeichnung einer Lücke (z. B. 'UN-Nr.', 'Pfand- oder Nutzungsflasche') = Prüffilter "Füllung ohne …"
  * shop:     '' | sichtbar | ausgeblendet | nicht gesetzt   (Shop-Kennzeichen im Stamm, #610)
  * sparte:   '' | Name der Sparte | '(ohne)'  (#617)
  * tags:     leer = alle, sonst muss der Lexware-Artikel mindestens einen haben
@@ -38,4 +38,4 @@ export function filtereArtikel(artikel, { kurz = 'alle', suche = '', typ = '', e
 }
 
 /** Lücken, nach denen sich filtern lässt (Namen wie in src/utils/artikelListe.js luecken()). */
-export const LUECKEN = ['UN-Nr.', 'Gefahrzettel', 'Beförderungskategorie', 'Gewicht', 'Pfand- oder Kaufflasche'];
+export const LUECKEN = ['UN-Nr.', 'Gefahrzettel', 'Beförderungskategorie', 'Gewicht', 'Pfand- oder Nutzungsflasche'];
