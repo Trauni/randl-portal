@@ -74,11 +74,14 @@ async function loescheOrt(id, nach) {
     await conn.beginTransaction();
     if (ziel && ziel !== 'verwerfen') {
       for (const [tabelle, spalte] of [['lager_schwelle', 'artikel_id'], ['lager_schwelle_gruppe', 'gruppe_id']]) {
-        await conn.query(
-          `INSERT INTO ${tabelle} (${spalte}, lager_ort_id, mindest, melde, geaendert_von)
-             SELECT ${spalte}, ?, mindest, melde, geaendert_von FROM ${tabelle} WHERE lager_ort_id = ?
-           ON DUPLICATE KEY UPDATE mindest = COALESCE(${tabelle}.mindest, VALUES(mindest)), melde = COALESCE(${tabelle}.melde, VALUES(melde))`,
-          [ziel.id, ort.id]);
+        // erst lesen, dann einzeln schreiben (INSERT … SELECT aus derselben Tabelle ist in MariaDB mehrdeutig)
+        const [zeilen] = await conn.query(`SELECT ${spalte} AS ref, mindest, melde, geaendert_von FROM ${tabelle} WHERE lager_ort_id = ?`, [ort.id]);
+        for (const z of zeilen) {
+          await conn.query(
+            `INSERT INTO ${tabelle} (${spalte}, lager_ort_id, mindest, melde, geaendert_von) VALUES (?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE mindest = COALESCE(mindest, VALUES(mindest)), melde = COALESCE(melde, VALUES(melde))`,
+            [z.ref, ziel.id, z.mindest, z.melde, z.geaendert_von]);
+        }
       }
     }
     await conn.query('DELETE FROM lager_schwelle WHERE lager_ort_id = ?', [ort.id]);
