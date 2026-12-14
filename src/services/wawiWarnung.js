@@ -227,7 +227,7 @@ async function pflege(liste) {
   if (liste === 'leergewicht') {
     const [rows] = await pool.query(
       `SELECT artikel_nr, bezeichnung, typ, gasart, fuellgewicht_kg, leergewicht_kg, aktiv FROM gas_artikel
-        WHERE aktiv = 1 AND typ IN ('F', 'P') AND leergewicht_kg IS NULL ORDER BY artikel_nr`);
+        WHERE aktiv = 1 AND typ IN ('P', 'S') AND leergewicht_kg IS NULL ORDER BY artikel_nr`);
     return rows.filter(W.fehltLeergewicht);
   }
   if (liste === 'lagerort') {
@@ -273,7 +273,7 @@ async function uebersicht({ jetzt = new Date(), reservierung, darfEinstellungen 
   const orte = await lager.orte(pool);
   const ungezaehlt = orte.filter((o) => o.aktiv && hatBestand(o) && !o.gezaehlt_am);
   const faellig = require('../utils/wawiInventurRegeln').ueberfaellig(orte); // PR 7
-  const [[ohneGewicht]] = await pool.query("SELECT COUNT(*) AS n FROM gas_artikel WHERE aktiv = 1 AND typ IN ('F', 'P') AND leergewicht_kg IS NULL");
+  const [[ohneGewicht]] = await pool.query("SELECT COUNT(*) AS n FROM gas_artikel WHERE aktiv = 1 AND typ IN ('P', 'S') AND leergewicht_kg IS NULL");
   const ohneLagerort = (await pflege('lagerort')).length;
   const ohneBild = (await pflege('bild')).length;
   const [[ohneCheck]] = schalter.werte.buchen_ab ? await pool.query(

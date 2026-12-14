@@ -23,7 +23,8 @@ const TYPEN = { F: 'Füllung', P: 'Pfand / Leergut', S: 'Kaufflasche (Steuer/Nut
 // Gasart gibt es nur bei Füllungen (eine Kappe hat keine)
 const felderStamm = (typ, wawi) => [FELD.bezeichnung, FELD.typ, ...(typ === 'F' ? [FELD.gasart] : []), FELD.mwst_satz, FELD.shop_sichtbar, FELD.aktiv, ...(wawi ? [FELD.bestand_fuehren] : [])];
 const FELDER_FLASCHEN = [FELD.pfand_artikel_nr, FELD.kaufflasche_artikel_nr];
-const FELDER_ADR = [FELD.un_nr, FELD.gefahrklasse, FELD.bezadr, FELD.ggvs_faktor, FELD.fuellgewicht_kg, FELD.leergewicht_kg, FELD.fuellmenge, FELD.fuellmenge_einheit];
+// Leergewicht nur an der Flasche (Pfand, Kaufflasche); eine Füllung nimmt das ihrer Flasche (#682)
+const felderAdr = (typ) => [FELD.un_nr, FELD.gefahrklasse, FELD.bezadr, FELD.ggvs_faktor, FELD.fuellgewicht_kg, ...(typ === 'F' ? [] : [FELD.leergewicht_kg]), FELD.fuellmenge, FELD.fuellmenge_einheit];
 
 const Haken = ({ ok }) => (ok === 'ok'
   ? <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10.5l4 4 8-9" fill="none" stroke="var(--ok-fg)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
@@ -147,7 +148,7 @@ export default function ArtikelDetail() {
                   : formular(FELDER_FLASCHEN, 'flaschen')}
               </>
             )}
-            {tab === 'adr' && (imStamm ? formular(FELDER_ADR, 'adr') : <p style={{ margin: '14px 0' }}>Nur für Artikel im Stamm.</p>)}
+            {tab === 'adr' && (imStamm ? formular(felderAdr(artikel.typ), `adr-${artikel.typ}`) : <p style={{ margin: '14px 0' }}>Nur für Artikel im Stamm.</p>)}
             {tab === 'preis' && <PreisTab artikel={artikel} canEdit={canEdit} onGeaendert={laden} />}
             {tab === 'einkauf' && zeigeEinkauf && <><EinkaufTab artikel={artikel} alle={daten.artikel} canEditArtikel={canEdit && imStamm} onGeaendert={laden} /><EigenerEkPreis artikel={artikel} /></>}
             {tab === 'bilder' && <BilderTab artikel={artikel} canEdit={canEdit} onGeaendert={() => setBildStand((s) => s + 1)} />}

@@ -5,11 +5,14 @@
  * Ab Seite 2, Tourliste: je Stopp in Tourreihenfolge Kundennummer, Name, Adresse, Telefon, Barzahler (rot),
  * Lieferzeit, Hinweise und Positionen mit voll, leer, brutto kg. Ein Kästchen zum Abhaken je Kunde.
  *
- * Gewichte aus dem Artikelstamm: netto = Füllgewicht, brutto = Füllgewicht + Leergewicht (Tara), je voller Flasche.
+ * Gewichte aus dem Artikelstamm: netto = Füllgewicht, brutto = Füllgewicht + Leergewicht (Tara) der Flasche, je voller
+ * Flasche. Eine Füllung nimmt das Leergewicht ihrer Pfand- oder Kaufflasche (utils/leergewicht.js).
  * Fehlt eine Angabe, steht „–“, und die Summe bekommt ein Sternchen (nur bekannte Gewichte).
  * Leergut wie in der Fahrer-App (#613, #614, #645): bestellte Leergut-Menge, sonst Füllung gegen Füllung bei Artikeln
  * mit Pfand- oder Kaufflasche und bei Pfand. Zubehör (Z) und Kaufflasche (S) haben kein Leergut.
  */
+
+const { leergewichtFuer } = require('../utils/leergewicht');
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const zahlOderNull = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -35,10 +38,10 @@ function leergutZu(p, a) {
   return 0;
 }
 
-/** Gewicht je voller Flasche: { netto, brutto }, je null, wenn die Angabe im Stamm fehlt. */
-function gewichtZu(a) {
+/** Gewicht je voller Flasche: { netto, brutto }, je null, wenn die Angabe im Stamm fehlt. artikel: { [nr]: Zeile }. */
+function gewichtZu(a, artikel = {}) {
   const netto = zahlOderNull(a?.fuellgewicht_kg);
-  const tara = zahlOderNull(a?.leergewicht_kg);
+  const tara = leergewichtFuer(a, (nr) => artikel[nr]);
   return { netto, brutto: netto != null && tara != null ? netto + tara : null };
 }
 
@@ -62,7 +65,7 @@ function druckDaten(tour, stopps, artikel, kunden = new Map(), adr = null) {
       const a = artikel[p.artikelNr];
       const voll = Math.max(0, Number(p.soll) || 0);
       const leer = leergutZu(p, a);
-      const g = gewichtZu(a);
+      const g = gewichtZu(a, artikel);
       const z = zeilen.get(p.artikelNr) || { artikelNr: p.artikelNr, bezeichnung: a?.bezeichnung || p.artikelNr, best: 0, voll: 0, leer: 0, netto: 0, brutto: 0, nettoLuecke: false, bruttoLuecke: false };
       z.best += voll; z.voll += voll; z.leer += leer;
       if (voll > 0) {

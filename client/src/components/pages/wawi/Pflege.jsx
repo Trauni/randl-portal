@@ -31,7 +31,7 @@ function LeergewichtZeile({ a, darf, onGespeichert }) {
           <span><Link to={`/gashandel/artikel/${encodeURIComponent(a.artikel_nr)}`} style={{ fontWeight: 700 }}>{a.artikel_nr}</Link><div className="ui-table-sub">{a.bezeichnung}</div></span>
         </span>
       </td>
-      <td className="ui-table-sub">{a.typ === 'P' ? 'Pfandartikel' : 'Füllung'}{a.fuellgewicht_kg != null ? ` · Füllung ${Number(a.fuellgewicht_kg)} kg` : ''}</td>
+      <td className="ui-table-sub">{a.typ === 'P' ? 'Pfandflasche' : 'Kaufflasche'}</td>
       <td>
         {darf ? (
           <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
@@ -71,7 +71,7 @@ export default function Pflege() {
       <Panel>
         {liste === 'leergewicht' && (
           <div className="ui-panel-body ui-table-sub">
-            Leergewicht (Tara) der Flasche in kg, für das Ladungsgewicht in der Fahrer-App. 0 eintragen, wenn der Artikel keine eigene Flasche hat.
+            Leergewicht (Tara) der leeren Flasche in kg, an Pfand- und Kaufflaschen. Füllungen brauchen keins: Ihr Gesamtgewicht ist Füllung plus Leergewicht der verknüpften Flasche (Fahrer-App, Tourausdruck).
             {!darf && ' Eintragen dürfen Personen mit dem Recht „Artikel bearbeiten“.'}
           </div>
         )}
