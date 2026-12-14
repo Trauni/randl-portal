@@ -117,8 +117,11 @@ function warnText(s, artikelName, ortName) {
   return { titel, text: `${artikelName || s.artikelNr} · ${ortName}: verfügbar ${s.verfuegbar} (${grenze})` };
 }
 
-/** Pflegeliste: Flaschen (Füllung, Pfandartikel) ohne Leergewicht. 0 heißt „keine Flasche“ und gilt als gepflegt. */
-const fehltLeergewicht = (a) => !!a.aktiv && (a.typ === 'F' || a.typ === 'P') && wert(a.leergewicht_kg) == null;
+/**
+ * Pflegeliste: Flaschen (Pfand, Kaufflasche) ohne Leergewicht. Füllungen brauchen keins, sie nehmen das ihrer Flasche
+ * (utils/leergewicht.js). 0 gilt als gepflegt.
+ */
+const fehltLeergewicht = (a) => !!a.aktiv && (a.typ === 'P' || a.typ === 'S') && wert(a.leergewicht_kg) == null;
 
 /** Eingabe einer Schwelle prüfen: leer = keine, sonst Zahl ≥ 0; Melde nicht unter Mindest. */
 function pruefeSchwelle(e) {

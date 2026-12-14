@@ -43,6 +43,7 @@ const crypto = require('crypto');
 const express = require('express');
 const { FahrerFehler } = require('../../../services/fahrerKrypto');
 const { sicher } = require('./index');
+const { leergewichtFuer } = require('../../../utils/leergewicht');
 
 const MAX_EREIGNISSE = 200;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -454,7 +455,8 @@ function druckText(a) {
   return teile.join(' · ');
 }
 
-function artikelFuerApp(a) {
+/** flasche: sucht die Pfand- oder Kaufflasche einer Füllung, für deren Leergewicht (utils/leergewicht.js). */
+function artikelFuerApp(a, flasche = () => undefined) {
   return {
     id: a.artikel_nr, bezeichnung: a.bezeichnung, typ: a.typ || null, aktiv: a.aktiv == null ? true : Boolean(a.aktiv),
     gasart: a.gasart || null, kategorie: a.kategorie || null, faktor: zahl(a.kg_fuellung), druckText: druckText(a),
@@ -464,7 +466,7 @@ function artikelFuerApp(a) {
     inhaltL: a.fuellmenge_einheit === 'l' ? zahl(a.fuellmenge) : null,
     preisNettoCent: zahl(a.preis_netto_cent), mwstSatz: zahl(a.mwst_satz), pfandArtikelId: a.pfand_artikel_nr || null,
     kaufflascheArtikelId: a.kaufflasche_artikel_nr || null,
-    leergewichtKg: zahl(a.leergewicht_kg),
+    leergewichtKg: leergewichtFuer(a, flasche), // Füllung: das ihrer Flasche
   };
 }
 
@@ -484,7 +486,8 @@ function artikelStand(liste) {
  * behält dann seinen Stamm. Eine leere Liste würde ihn leeren, darum nie [] statt Weglassen. artikelStand geht immer mit.
  */
 function artikelFelder(zeilen, standDesGeraets) {
-  const liste = zeilen.map(artikelFuerApp);
+  const nachNr = new Map(zeilen.map((a) => [a.artikel_nr, a]));
+  const liste = zeilen.map((a) => artikelFuerApp(a, (nr) => nachNr.get(nr)));
   const stand = artikelStand(liste);
   if (stand && standDesGeraets === stand) return { artikelStand: stand };
   return { artikelStand: stand, artikel: liste };

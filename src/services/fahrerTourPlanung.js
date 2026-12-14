@@ -80,7 +80,8 @@ async function artikelFuerLadeliste(nummern) {
   const SPALTEN = 'artikel_nr, bezeichnung, typ, gasart, ggvs_faktor, befoerderungskategorie, fuellmenge, fuellmenge_einheit, pfand_artikel_nr, kaufflasche_artikel_nr, fuellgewicht_kg, leergewicht_kg';
   const [rows] = await getPool().query(`SELECT ${SPALTEN} FROM gas_artikel WHERE artikel_nr IN (?)`, [nr]);
   const karte = Object.fromEntries(rows.map((r) => [r.artikel_nr, r]));
-  const pfand = [...new Set(rows.map((r) => r.pfand_artikel_nr).filter((n) => n && !karte[n]))];
+  // Pfand- und Kaufflaschen dazu: Leergut und Leergewicht der Füllung (utils/leergewicht.js)
+  const pfand = [...new Set(rows.flatMap((r) => [r.pfand_artikel_nr, r.kaufflasche_artikel_nr]).filter((n) => n && !karte[n]))];
   if (pfand.length) {
     const [pf] = await getPool().query(`SELECT ${SPALTEN} FROM gas_artikel WHERE artikel_nr IN (?)`, [pfand]);
     for (const r of pf) karte[r.artikel_nr] = r;
