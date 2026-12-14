@@ -125,7 +125,7 @@ export default function ArtikelBearbeiten({ gewaehlt, alle, onFertig, onClose })
                 </select>
               ) : typ.startsWith('select:') ? (
                 <select className="form-select" style={{ display: 'block', marginTop: 2 }} value={eingabe[feld] ?? ''} onChange={(e) => setze(feld, e.target.value)} aria-label={label}>
-                  <option value="">–</option>
+                  <option value="">{feld === 'bestand_fuehren' ? 'nach Typ' : '–'}</option>
                   {typ.slice(7).split(',').map((v) => <option key={v} value={v}>{JA_NEIN[feld] ? JA_NEIN[feld][v] : v}</option>)}
                 </select>
               ) : (

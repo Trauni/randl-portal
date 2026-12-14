@@ -11,16 +11,30 @@
  *   stueck  alles ohne Flaschenkreislauf (Nutzung S, Zubehör Z, später Material und Mietartikel)
  */
 
-// Typen mit Bestand, wenn am Artikel nichts entschieden ist. D und V nie, neue Typen erst nach Entscheidung.
+// Typen mit Bestand, wenn am Artikel nichts entschieden ist (Standard; änderbar in den Einstellungen, Schalter bestand_typen).
 const TYPEN_MIT_BESTAND = new Set(['F', 'P', 'S', 'Z']);
+// Artikeltypen, die die Einstellung kennt
+const BESTAND_TYPEN = ['F', 'P', 'S', 'Z', 'V', 'D'];
+let typenMitBestand = TYPEN_MIT_BESTAND;
 
-/** Einzige Stelle, die beantwortet, ob ein Artikel Bestand führt. bestand_fuehren: 1, 0 oder leer (= Regel nach Typ). */
+/** Text „F,P,S,Z“ aus der Einstellung in ein Set; leerer Text = kein Typ. Unbekannte Buchstaben fallen weg. */
+const typenAusText = (t) => new Set(String(t ?? '').split(',').map((x) => x.trim().toUpperCase()).filter((x) => BESTAND_TYPEN.includes(x)));
+
+/** Wirksame Typen setzen (aus wawiLager.schalter(), bei jedem Lesen der Schalter). null/undefined = Standard. */
+function setzeTypenMitBestand(text) {
+  typenMitBestand = text == null ? TYPEN_MIT_BESTAND : typenAusText(text);
+}
+
+/**
+ * Einzige Stelle, die beantwortet, ob ein Artikel Bestand führt. bestand_fuehren: 1, 0 oder leer (= Regel nach Typ,
+ * Typen aus der Einstellung „Bestand führen je Typ“).
+ */
 function fuehrtBestand(a) {
   if (!a) return false;
   const v = a.bestand_fuehren;
   if (v === 1 || v === '1' || v === true) return true;
   if (v === 0 || v === '0' || v === false) return false;
-  return TYPEN_MIT_BESTAND.has(a.typ);
+  return typenMitBestand.has(a.typ);
 }
 
 /** Artikelnummer, an der das Leergut einer Füllung geführt wird (#645): Pfandartikel, sonst die Füllung selbst. */
@@ -111,7 +125,7 @@ function zeilenAusBuchung(eingabe, artikel, orte, { fuellenOrtId = null } = {}) 
     const nr = leergutArtikelNr(a);
     const l = artikel[nr];
     if (!l) throw new WawiFehler(`Pfandartikel ${nr} von ${a.artikel_nr} fehlt im Stamm`);
-    return l;
+    return fuehrtBestand(l) ? l : null;   // Pfand ohne Bestand: Leergut wird nicht gezählt
   };
 
   for (const [i, p] of positionen.entries()) {
@@ -214,10 +228,11 @@ const SCHALTER = {
   vorlauf_tage: { standard: '7', art: 'zahl' },
   nicht_gas_artikel: { standard: '0', art: 'janein' },
   widmann_neu: { standard: '0', art: 'janein' }, // PR 7: alte Widmann-Seite und -Kachel leiten auf die Inventur um
+  bestand_typen: { standard: 'F,P,S,Z', art: 'typen' }, // Bestand führen je Typ (Regel für Artikel ohne eigene Angabe)
   flaschenkonto: { standard: '0', art: 'janein' }, // #685: Flaschenkonto je Kunde zeigen; aus = ausgeblendet, gebucht wird trotzdem
 };
 // Auf der Seite änderbar; die übrigen kommen mit dem PR, der sie benutzt (buchen_auto, buchen_ab seit PR 2)
-const SCHALTER_AENDERBAR = new Set(['aktiv', 'standard_lager_id', 'buchen_auto', 'buchen_ab', 'reservieren_auto', 'warnen', 'widmann_neu', 'nur_fuer', 'flaschenkonto']);
+const SCHALTER_AENDERBAR = new Set(['aktiv', 'standard_lager_id', 'buchen_auto', 'buchen_ab', 'reservieren_auto', 'warnen', 'widmann_neu', 'nur_fuer', 'flaschenkonto', 'bestand_typen']);
 
 /** Zeitpunkt für „buchen_ab“ aus der Eingabe: leer, oder JJJJ-MM-TT HH:MM (auch mit T dazwischen). */
 function pruefeBuchenAb(wert) {
@@ -250,6 +265,11 @@ function pruefeSchalter(schluessel, wert) {
     if (namen.length > 20) throw new WawiFehler(`${schluessel}: höchstens 20 Personen`);
     if (namen.some((n) => n.length > 120 || !/^[\p{L}\p{N}._@+-]+$/u.test(n))) throw new WawiFehler(`${schluessel}: Benutzernamen oder E-Mails, mit Komma getrennt`);
     return namen.join(', ');
+  }
+  if (def.art === 'typen') {
+    const teile = t.split(',').map((x) => x.trim().toUpperCase()).filter(Boolean);
+    if (teile.some((x) => !BESTAND_TYPEN.includes(x))) throw new WawiFehler(`${schluessel}: Typen aus ${BESTAND_TYPEN.join(', ')}, mit Komma getrennt`);
+    return BESTAND_TYPEN.filter((x) => teile.includes(x)).join(',');
   }
   if (def.art === 'id') {
     if (t === '') return '';
@@ -382,5 +402,5 @@ module.exports = {
   fuehrtBestand, leergutArtikelNr, zustaendeVon, hatBestand, brauchtZaehlung,
   zeilenAusBuchung, inventurZeilen, sollKarte, bestandDanach, menge,
   SCHALTER, SCHALTER_AENDERBAR, pruefeSchalter, personenListe, sichtbarFuer, pruefeBuchenAb, wirksameSchalter, pruefeOrt, ortSchluessel,
-  journalAlsCsv, ARTEN_HAND, BEREICHE, einstandCent, ORT_ARTEN, WawiFehler, TYPEN_MIT_BESTAND,
+  journalAlsCsv, ARTEN_HAND, BEREICHE, einstandCent, ORT_ARTEN, WawiFehler, TYPEN_MIT_BESTAND, BESTAND_TYPEN, setzeTypenMitBestand,
 };

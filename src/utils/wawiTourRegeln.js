@@ -88,6 +88,7 @@ function sollAusTour({ tour, stopps, zuladungen, belege }, artikel, kontext) {
     if (a.typ !== 'F') return;
     const l = artikel[leergutArtikelNr(a)];
     if (!l) { offen.add(`Pfandartikel ${leergutArtikelNr(a)} von ${a.artikel_nr} nicht im Stamm`); return; }
+    if (!fuehrtBestand(l)) return;   // Pfand ohne Bestand: Leergut wird nicht gezählt
     plus(teil, l, von, 'leer', -m); plus(teil, l, nach, 'leer', m);
   };
 
@@ -175,7 +176,7 @@ function vergleicheMitFahrzeugansicht({ stopps, zuladungen, belege }, artikel, r
   for (const x of ansicht.zeilen) {
     const a = x.artikelNr == null ? null : artikel[x.artikelNr];
     if (!a || !fuehrtBestand(a) || (a.typ !== 'F' && a.typ !== 'P')) continue;
-    if (a.typ === 'F') { add(a.artikel_nr, 'voll', x.voll); add(leergutArtikelNr(a), 'leer', x.leergut); }
+    if (a.typ === 'F') { add(a.artikel_nr, 'voll', x.voll); if (fuehrtBestand(artikel[leergutArtikelNr(a)])) add(leergutArtikelNr(a), 'leer', x.leergut); }
     else add(a.artikel_nr, 'leer', x.voll + x.leergut);
   }
   const ist = new Map();
