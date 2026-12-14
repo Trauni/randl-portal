@@ -528,6 +528,8 @@ export default function Disposition() {
               {!stopps.length && <div className="ui-table-sub" style={{ padding: '0 16px 14px' }}>Noch keine Stopps. Unten Bestellungen auswählen.</div>}
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, padding: '14px 16px', borderTop: '1px solid var(--border)' }}>
                 {tour.status === 'entwurf' && <button className="btn btn-primary" onClick={aktion('freigeben')}>Freigeben</button>}
+                {/* #686: Ladeliste und Tourliste auf DIN A4 wie bisher aus SER, öffnet sich im neuen Tab */}
+                {stopps.length > 0 && <a className="btn btn-secondary" href={`/api/fahrer-touren/${tour.id}/druck`} target="_blank" rel="noopener noreferrer">A4-Ausdruck</a>}
                 {stopps.length > 0 && <button className="btn btn-secondary" onClick={() => { const n = window.prompt('Name der Vorlage', tour.bezeichnung); if (n && n.trim()) sicher(async () => { await api(`/api/fahrer-touren/${tour.id}/als-vorlage`, 'POST', { name: n.trim() }); await ladeVorlagen(); }); }}>Als Vorlage speichern</button>}
                 {tour.status === 'freigegeben' && <button className="btn btn-secondary" onClick={aktion('zurueck', 'Tour zurück in den Entwurf? Das Tablet lädt sie dann nicht mehr.')}>Zurück in Entwurf</button>}
                 {['entwurf', 'freigegeben', 'unterwegs'].includes(tour.status) && (

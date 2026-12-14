@@ -226,6 +226,8 @@ app.use('/api/fahrer-touren', requireArea('fahrer.geraete'), require('./src/rout
   store: require('./src/services/fahrerTourPlanung'),
   // Testphase (#518): erledigte, von SER akzeptierte Bestellungen bleiben für Touren wählbar. Abschalten mit TOUR_ERLEDIGTE_AKZEPTIERTE=0.
   erledigteAkzeptierte: process.env.TOUR_ERLEDIGTE_AKZEPTIERTE !== '0',
+  // #686: Telefon und Barzahler für den A4-Ausdruck
+  holeKundenstamm,
   holeBestellungen: async () => {
     const res = await require('./src/routes/api/finance/shopClient').shopFetch('/admin/webshop-orders?limit=500');
     if (!res.ok) throw new Error(`Shop-API ${res.status}`);

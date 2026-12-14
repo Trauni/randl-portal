@@ -29,6 +29,8 @@ function kundeFuerApp(c, barzahler = null) {
   const ort = [c.billing_zip, c.billing_city].filter(Boolean).join(' ');
   const adresse = [c.billing_street, ort].filter(Boolean).join(', ') || null;
   const kunde = { id: String(id), name, adresse };
+  // #686: Telefon nur für den A4-Ausdruck im Büro; die Geräte bekommen ihre Felder einzeln (touren.js), also ohne Telefon.
+  if (c.phone) kunde.telefon = String(c.phone).trim();
   // Immer über die SER-Nummer, auch wenn der Kunde auf der Tour schon unter seiner Lexware-Nummer läuft.
   if (barzahler) kunde.barzahler = c.customer_number != null && barzahler.has(String(c.customer_number).trim());
   return kunde;

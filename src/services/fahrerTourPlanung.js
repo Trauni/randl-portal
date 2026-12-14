@@ -76,7 +76,8 @@ async function unbekannteArtikel(nummern) {
 async function artikelFuerLadeliste(nummern) {
   const nr = [...new Set(nummern.filter(Boolean))];
   if (!nr.length) return {};
-  const SPALTEN = 'artikel_nr, bezeichnung, typ, gasart, ggvs_faktor, befoerderungskategorie, fuellmenge, fuellmenge_einheit, pfand_artikel_nr, kaufflasche_artikel_nr';
+  // fuellgewicht_kg, leergewicht_kg: netto und brutto kg im A4-Ausdruck (#686)
+  const SPALTEN = 'artikel_nr, bezeichnung, typ, gasart, ggvs_faktor, befoerderungskategorie, fuellmenge, fuellmenge_einheit, pfand_artikel_nr, kaufflasche_artikel_nr, fuellgewicht_kg, leergewicht_kg';
   const [rows] = await getPool().query(`SELECT ${SPALTEN} FROM gas_artikel WHERE artikel_nr IN (?)`, [nr]);
   const karte = Object.fromEntries(rows.map((r) => [r.artikel_nr, r]));
   const pfand = [...new Set(rows.map((r) => r.pfand_artikel_nr).filter((n) => n && !karte[n]))];
