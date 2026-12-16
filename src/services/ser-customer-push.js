@@ -2,6 +2,11 @@
 // - POST /api/finance/customers/:id/push-ser (Staff, requireAuth, session-cookie)
 // - POST /internal/customers/:id/push-ser (F29 Schritt 3, interner Listener,
 //   Shared-Secret-Auth, aufgerufen vom gas-webshop-backend nach Profil-Save)
+//
+// Neu in SER anlegen darf nur das Buero ueber den Knopf im Portal, nach Pruefung der Daten.
+// Der interne Aufruf aus dem Shop aktualisiert nur Kunden, die schon mit SER verknuepft sind
+// (nurVerknuepfte) – sonst waere ein reiner Maschinenbau-Kunde nach dem ersten Speichern seines
+// Profils in SER angelegt und haette ueber in_ser_fvk den Bereich Gas.
 const { Pool } = require('pg');
 const { generateStmupdXml } = require('./ser-stmupd');
 const { uploadStmupdToSer } = require('./ser-sftp');
@@ -14,7 +19,21 @@ const gasPool = new Pool({
   password: process.env.GAS_DB_PASS,
 });
 
-async function pushCustomerToSer(customerId, bodyOpts = {}) {
+// Mit SER verknuepft: in SER angelegt und dort nicht geloescht (gleiche Regel wie im Shop,
+// gas-webshop backend/src/utils/bereiche.js).
+function serVerknuepft(customer) {
+  return !!(customer && customer.in_ser_fvk && !customer.ser_geloescht);
+}
+
+// Wirft 409, wenn der Kunde fuer einen automatischen Push nicht in Frage kommt.
+function pruefeVerknuepfung(customer) {
+  if (serVerknuepft(customer)) return;
+  const err = new Error('Kunde ist nicht mit SER verknüpft. Neu anlegen nur über das Portal (Kunde → an SER übertragen).');
+  err.statusCode = 409;
+  throw err;
+}
+
+async function pushCustomerToSer(customerId, bodyOpts = {}, { nurVerknuepfte = false } = {}) {
   const result = await gasPool.query('SELECT * FROM customers WHERE id = $1', [customerId]);
   if (result.rows.length === 0) {
     const err = new Error('Kunde nicht gefunden');
@@ -22,6 +41,7 @@ async function pushCustomerToSer(customerId, bodyOpts = {}) {
     throw err;
   }
   const customer = result.rows[0];
+  if (nurVerknuepfte) pruefeVerknuepfung(customer);
   if (!customer.customer_number) {
     const err = new Error('Keine SER-Kundennummer vorhanden. Bitte zuerst vergeben.');
     err.statusCode = 400;
@@ -54,4 +74,4 @@ async function pushCustomerToSer(customerId, bodyOpts = {}) {
   return { filename, message: `${filename} erfolgreich an SER übermittelt.` };
 }
 
-module.exports = { pushCustomerToSer };
+module.exports = { pushCustomerToSer, serVerknuepft, pruefeVerknuepfung };

@@ -366,11 +366,12 @@ internalApp.post('/internal/customers/:id/push-ser', async (req, res) => {
     return res.status(401).json({ error: 'Unauthorized' });
   }
   try {
-    const result = await pushCustomerToSer(req.params.id, req.body);
+    // Aus dem Shop nur Kunden, die schon mit SER verknuepft sind – neu anlegen bleibt Sache des Bueros.
+    const result = await pushCustomerToSer(req.params.id, req.body, { nurVerknuepfte: true });
     res.json({ success: true, ...result });
   } catch (err) {
     console.error('[Internal SER-Push] Fehler:', err.message);
-    if (err.statusCode === 404 || err.statusCode === 400) {
+    if (err.statusCode === 404 || err.statusCode === 400 || err.statusCode === 409) {
       return res.status(err.statusCode).json({ error: err.message });
     }
     res.status(500).json({ error: 'SER Push fehlgeschlagen: ' + err.message });
