@@ -3,39 +3,58 @@ import { BelegeZu } from './BelegPopup';
 import Flaschenkonto from './Flaschenkonto';
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import ProductSearch from "./ProductSearch";
+import { Panel, Tag, SelectionBar } from '../../ui';
+import { Seitenkopf, Meldung, Laedt, Feld } from '../content/bausteine';
 import { bereinigePositionen } from "../../../utils/bestellPositionen";
 import { letzteBestellungAus, letzteBestellungUrl } from '../../../utils/letzteBestellung.js';
 
-function LexBadge({ in_lexware }) {
-  return in_lexware
-    ? <span style={{ fontSize:".68rem", padding:".1rem .4rem", borderRadius:3, background:"rgba(46,189,122,.12)", border:"1px solid rgba(46,189,122,.3)", color:"var(--green)", fontFamily:"DM Mono, monospace" }}>LEX</span>
-    : <span style={{ fontSize:".68rem", padding:".1rem .4rem", borderRadius:3, background:"rgba(224,80,80,.08)", border:"1px solid rgba(224,80,80,.2)", color:"var(--text3)", fontFamily:"DM Mono, monospace" }}>—</span>;
-}
-function SerBadge({ in_ser_fvk }) {
-  return in_ser_fvk
-    ? <span style={{ fontSize:".68rem", padding:".1rem .4rem", borderRadius:3, background:"rgba(74,127,212,.12)", border:"1px solid rgba(74,127,212,.3)", color:"var(--blue)", fontFamily:"DM Mono, monospace" }}>SER</span>
-    : <span style={{ fontSize:".68rem", padding:".1rem .4rem", borderRadius:3, background:"rgba(255,255,255,.04)", border:"1px solid var(--border)", color:"var(--text3)", fontFamily:"DM Mono, monospace" }}>—</span>;
-}
+// Aussehen: Bausteine des neuen Looks (#609), Abläufe und API-Aufrufe unverändert.
 
-function Modal({ title, children, onClose, wide }) {
+const datumDe = (iso) => (iso ? new Date(iso).toLocaleDateString('de-DE') : '—');
+const euro = (n) => `${n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+/** Meldungstexte beginnen mit ✓ oder ✗ (Abläufe unten) → Baustein Meldung */
+const alsMeldung = (t) => (t ? { ok: t.startsWith('✓'), text: t } : null);
+const ZWEI = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px 16px' };
+const ANGABEN = { ...ZWEI, gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }; // am Handy zwei Spalten
+const KASTEN = { background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: 8, padding: '10px 12px' };
+const H3 = { fontFamily: 'var(--font-head)', fontSize: 18, fontWeight: 700, color: 'var(--text1)', margin: '0 0 8px' };
+
+const CB = { width: 18, height: 18, accentColor: 'var(--r)', cursor: 'pointer', display: 'block' };
+
+const LexTag = ({ an }) => (an ? <Tag tone="ok">Lexware</Tag> : <span className="ui-table-sub">—</span>);
+const SerTag = ({ an }) => (an ? <Tag>SER</Tag> : <span className="ui-table-sub">—</span>);
+
+/** Dialog. Schließt absichtlich nur über ✕ (nicht über Esc oder Klick daneben), damit keine Eingaben verloren gehen. */
+function Modal({ title, children, onClose, breite = 620, ebene = 200 }) {
   return (
-    <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,.85)", zIndex:200, display:"flex", alignItems:"center", justifyContent:"center" }}>
-      <div style={{ background:"var(--bg1)", border:"1px solid var(--border)", borderRadius:10, padding:"1.5rem", width:"90%", maxWidth: wide ? 780 : 520, maxHeight:"90vh", overflowY:"auto" }}>
-        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:"1rem" }}>
-          <span style={{ fontWeight:600, color:"var(--text1)", fontSize:".95rem" }}>{title}</span>
-          <button onClick={onClose} style={{ background:"var(--bg2)", border:"1px solid var(--border)", borderRadius:6, color:"var(--text2)", cursor:"pointer", padding:".2rem .55rem", fontSize:".8rem" }}>✕</button>
+    <div role="dialog" aria-modal="true" aria-label={title}
+      style={{ position: 'fixed', inset: 0, zIndex: ebene, background: 'rgba(0,0,0,.55)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '4vh 12px', overflowY: 'auto', cursor: 'default' }}>
+      <div className="ui-panel" style={{ width: '100%', maxWidth: breite, boxShadow: '0 20px 60px rgba(0,0,0,.3)' }}>
+        <div className="ui-panel-head" style={{ flexWrap: 'nowrap' }}>
+          <h2 className="ui-panel-title" style={{ overflowWrap: 'anywhere', minWidth: 0 }}>{title}</h2>
+          <button type="button" className="btn btn-ghost btn-sm" style={{ marginLeft: 'auto' }} onClick={onClose} aria-label="Schließen">✕</button>
         </div>
-        {children}
+        <div className="ui-panel-body ui-form">{children}</div>
       </div>
     </div>
   );
 }
-function Field({ label, children }) {
+
+function Angabe({ label, children }) {
   return (
-    <div>
-      <div style={{ fontSize:".68rem", color:"var(--text3)", textTransform:"uppercase", letterSpacing:".06em", marginBottom:".2rem" }}>{label}</div>
-      <div style={{ fontSize:".85rem", color:"var(--text1)" }}>{children || "—"}</div>
+    <div style={{ minWidth: 0 }}>
+      <div className="form-label" style={{ margin: 0 }}>{label}</div>
+      <div style={{ fontSize: 15, color: 'var(--text1)', overflowWrap: 'anywhere' }}>{children || '—'}</div>
     </div>
+  );
+}
+
+/** Auswahl im Duplikat-Dialog: Knopf mit Erklärung darunter */
+function Wahl({ text, hinweis, onClick, art = 'btn-secondary' }) {
+  return (
+    <button type="button" className={`btn ${art}`} style={{ flex: '1 1 170px', flexDirection: 'column', alignItems: 'center', gap: 2, whiteSpace: 'normal', textAlign: 'center' }} onClick={onClick}>
+      <span>{text}</span><small style={{ fontWeight: 400, fontSize: 13, opacity: .85 }}>{hinweis}</small>
+    </button>
   );
 }
 
@@ -61,68 +80,47 @@ function DupModal({ portalCustomer, matches = [], onLink, onOverwrite, onForce, 
     { label:'Lieferantennr.', p: portalCustomer?.erechnung_lieferantennr, l: lex.xRechnung?.vendorNumberAtCustomer },
     { label:'Telefon',      p: portalCustomer?.phone,          l: lexPhone },
   ].map(r => ({ ...r, p: r.p || '—', l: r.l || '—' }));
-  const btnBase = { flex:1, padding:'.6rem .5rem', borderRadius:7, cursor:'pointer', fontSize:'.78rem', fontWeight:500, display:'flex', flexDirection:'column', alignItems:'center', gap:'.18rem', lineHeight:1.3, minWidth:0 };
   return (
-    <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.88)', zIndex:300, display:'flex', alignItems:'center', justifyContent:'center', padding:'1rem' }}>
-      <div style={{ background:'var(--bg1)', border:'1px solid rgba(232,160,32,.35)', borderRadius:11, width:'100%', maxWidth:760, maxHeight:'92vh', overflowY:'auto', boxShadow:'0 12px 48px rgba(0,0,0,.6)' }}>
-        <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'1rem 1.25rem', borderBottom:'1px solid var(--border)' }}>
-          <div style={{ display:'flex', alignItems:'center', gap:'.6rem' }}>
-            <span>⚠</span>
-            <div>
-              <div style={{ fontWeight:600, color:'var(--text1)', fontSize:'.92rem' }}>Mögliches Duplikat</div>
-              <div style={{ fontSize:'.72rem', color:'var(--text3)' }}>{matches.length} Treffer in Lexware</div>
-            </div>
-          </div>
-          <button onClick={onCancel} style={{ background:'var(--bg2)', border:'1px solid var(--border)', borderRadius:6, color:'var(--text2)', cursor:'pointer', padding:'.2rem .55rem', fontSize:'.8rem' }}>✕</button>
+    <Modal title="Mögliches Duplikat" onClose={onCancel} breite={820} ebene={300}>
+      <p className="ui-hint">{matches.length} Treffer in Lexware. Abweichende Angaben sind gelb markiert.</p>
+      {matches.length > 1 && (
+        <div className="ui-chips" role="group" aria-label="Treffer">
+          {matches.map((m, i) => (
+            <button key={i} type="button" className="ui-chip" aria-pressed={i === idx} onClick={() => setIdx(i)}>
+              Treffer {i + 1}{m.score ? <span>{m.score} P</span> : null}
+            </button>
+          ))}
         </div>
-        {matches.length > 1 && (
-          <div style={{ display:'flex', alignItems:'center', gap:'.5rem', padding:'.5rem 1.25rem', borderBottom:'1px solid var(--border)', background:'var(--bg2)' }}>
-            <span style={{ fontSize:'.72rem', color:'var(--text3)' }}>Treffer:</span>
-            {matches.map((m, i) => (
-              <button key={i} onClick={() => setIdx(i)} style={{ padding:'.18rem .5rem', borderRadius:5, fontSize:'.72rem', cursor:'pointer', background: i===idx ? 'var(--r)' : 'var(--bg3)', border:'1px solid var(--border)', color: i===idx ? '#fff' : 'var(--text2)' }}>
-                {i+1}{m.score ? <span style={{ opacity:.7 }}> ({m.score}P)</span> : ''}
-              </button>
-            ))}
-            {lexId && <span style={{ fontSize:'.68rem', color:'var(--text3)', fontFamily:'DM Mono, monospace', marginLeft:'.25rem' }}>ID: {lexId}</span>}
-          </div>
-        )}
-        <div style={{ display:'flex', background:'var(--bg2)', borderBottom:'1px solid var(--border)' }}>
-          <div style={{ width:90, flexShrink:0, padding:'.35rem .75rem' }}/>
-          <div style={{ flex:1, padding:'.35rem .75rem', fontSize:'.65rem', textTransform:'uppercase', letterSpacing:'.08em', color:'var(--text3)', background:'rgba(184,49,31,.05)' }}>
-            Portal / Shop{(portalCustomer?.lexware_customer_number || portalCustomer?.customer_number) && <span style={{ marginLeft:'.5rem' }}>#{portalCustomer.lexware_customer_number || portalCustomer.customer_number}</span>}
-          </div>
-          <div style={{ flex:1, padding:'.35rem .75rem', fontSize:'.65rem', textTransform:'uppercase', letterSpacing:'.08em', color:'var(--text3)', borderLeft:'1px solid var(--border)' }}>
-            Lexware{matches.length === 1 && lexId && <span style={{ marginLeft:'.5rem' }}>ID: {lexId}</span>}
-          </div>
-        </div>
-        {rows.map(({ label, p, l }, i) => {
-          const d = differs(p, l);
-          return (
-            <div key={label} style={{ display:'flex', alignItems:'stretch', borderBottom:'1px solid rgba(255,255,255,.04)', background: i%2===0 ? 'transparent' : 'rgba(255,255,255,.012)' }}>
-              <div style={{ width:90, flexShrink:0, padding:'.45rem .75rem', fontSize:'.72rem', color:'var(--text3)' }}>{label}</div>
-              <div style={{ flex:1, padding:'.45rem .75rem', fontSize:'.83rem', color:'var(--text1)', background:'rgba(184,49,31,.03)' }}>{p}</div>
-              <div style={{ flex:1, padding:'.45rem .75rem', fontSize:'.83rem', borderLeft:'1px solid var(--border)', color: d ? 'var(--amber)' : 'var(--text1)', fontWeight: d ? 500 : 400, background: d ? 'rgba(232,160,32,.06)' : 'transparent' }}>
-                {l}{d && <span style={{ fontSize:'.65rem', marginLeft:'.4rem', opacity:.6 }}>≠</span>}
-              </div>
-            </div>
-          );
-        })}
-        <div style={{ display:'flex', gap:'.5rem', padding:'1rem 1.25rem', borderTop:'1px solid var(--border)', flexWrap:'wrap' }}>
-          <button style={{ ...btnBase, border:'1px solid rgba(74,127,212,.35)', background:'rgba(74,127,212,.1)', color:'var(--blue)' }} onClick={() => onLink(lexId)}>
-            <span>🔗 Verknüpfen</span><span style={{ fontSize:'.66rem', opacity:.7 }}>Nur ID-Mapping, keine Datenänderung</span>
-          </button>
-          <button style={{ ...btnBase, border:'1px solid rgba(232,160,32,.35)', background:'rgba(232,160,32,.08)', color:'var(--amber)' }} onClick={() => onOverwrite(lexId)}>
-            <span>↺ Überschreiben</span><span style={{ fontSize:'.66rem', opacity:.7 }}>Portal-Daten → Lexware</span>
-          </button>
-          <button style={{ ...btnBase, border:'1px solid var(--border)', background:'rgba(255,255,255,.04)', color:'var(--text2)' }} onClick={onForce}>
-            <span>+ Neu anlegen</span><span style={{ fontSize:'.66rem', opacity:.7 }}>Duplikat ignorieren</span>
-          </button>
-          <button style={{ ...btnBase, flex:'none', minWidth:100, border:'1px solid var(--border)', background:'transparent', color:'var(--text3)' }} onClick={onCancel}>
-            <span>Abbrechen</span>
-          </button>
-        </div>
+      )}
+      <div style={{ overflowX: 'auto' }}>
+        <table className="ui-table" style={{ minWidth: 520 }}>
+          <thead><tr>
+            <th />
+            <th>Portal / Shop{(portalCustomer?.lexware_customer_number || portalCustomer?.customer_number) && <span className="ui-table-sub"> #{portalCustomer.lexware_customer_number || portalCustomer.customer_number}</span>}</th>
+            <th>Lexware</th>
+          </tr></thead>
+          <tbody>
+            {rows.map(({ label, p, l }) => {
+              const d = differs(p, l);
+              return (
+                <tr key={label}>
+                  <td className="ui-table-sub">{label}</td>
+                  <td style={{ overflowWrap: 'anywhere' }}>{p}</td>
+                  <td style={{ overflowWrap: 'anywhere', ...(d ? { background: 'var(--warn-bg)', color: 'var(--warn-fg)', fontWeight: 600 } : {}) }}>{l}{d && <span title="weicht ab"> ≠</span>}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
-    </div>
+      {lexId && <p className="ui-hint" style={{ overflowWrap: 'anywhere' }}>Lexware-ID: {lexId}</p>}
+      <div className="ui-aktionen">
+        <Wahl text="Verknüpfen" hinweis="Nur ID-Mapping, keine Datenänderung" art="btn-primary" onClick={() => onLink(lexId)} />
+        <Wahl text="Überschreiben" hinweis="Portal-Daten → Lexware" onClick={() => onOverwrite(lexId)} />
+        <Wahl text="Neu anlegen" hinweis="Duplikat ignorieren" onClick={onForce} />
+        <button type="button" className="btn btn-ghost" onClick={onCancel}>Abbrechen</button>
+      </div>
+    </Modal>
   );
 }
 
@@ -328,164 +326,136 @@ function CustomerDetail({ customer: init, onClose, onRefresh }) {
     setDeliveryAddresses(prev => [...prev, { id:'new-'+Date.now(), _new:true, name1:'', name2:'', strasse:'', plz:'', ort:'', land:'DE', tel:'' }]);
   };
 
-  const inp = (k) => ({
-    value: form[k] || '',
-    onChange: e => setForm(p => ({ ...p, [k]: e.target.value })),
-    style:{ background:'var(--bg0)', border:'1px solid var(--border)', borderRadius:6, padding:'.3rem .6rem', color:'var(--text1)', fontSize:'.82rem', outline:'none', width:'100%' }
-  });
+  const inp = (k) => ({ className: 'form-input', value: form[k] || '', onChange: e => setForm(p => ({ ...p, [k]: e.target.value })) });
 
   return (
-    <Modal title={customer.company_name || customer.name || customer.lexware_customer_number || customer.customer_number} onClose={onClose} wide>
+    <Modal title={customer.company_name || customer.name || customer.lexware_customer_number || customer.customer_number} onClose={onClose} breite={880}>
       {qrData && (
-        <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.85)', zIndex:200, display:'flex', alignItems:'center', justifyContent:'center' }}>
-          <div style={{ background:'var(--bg1)', border:'1px solid var(--border)', borderRadius:10, padding:'1.5rem', maxWidth:340, width:'90%', textAlign:'center' }}>
-            <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'1rem' }}>
-              <span style={{ fontWeight:600, color:'var(--text1)', fontSize:'.9rem' }}>QR-Code: {qrData.customer}</span>
-              <button onClick={() => setQrData(null)} style={{ background:'var(--bg2)', border:'1px solid var(--border)', borderRadius:6, color:'var(--text2)', cursor:'pointer', padding:'.2rem .55rem', fontSize:'.8rem' }}>✕</button>
-            </div>
-            <img src={qrData.qr} alt="QR-Code" style={{ width:240, height:240, borderRadius:8, background:'#fff', padding:8 }}/>
-            <div style={{ fontSize:'.7rem', color:'var(--text3)', marginTop:'.75rem', wordBreak:'break-all', fontFamily:'DM Mono, monospace' }}>{qrData.url}</div>
-            <div style={{ display:'flex', gap:'.5rem', marginTop:'1rem', justifyContent:'center' }}>
-              <a href={qrData.qr} download={'QR-' + (qrData.customer || 'kunde') + '.png'} style={{ padding:'.4rem .8rem', borderRadius:7, fontSize:'.78rem', background:'var(--r)', border:'none', color:'#fff', textDecoration:'none', cursor:'pointer' }}>Download PNG</a>
-              <button onClick={() => navigator.clipboard.writeText(qrData.url)} style={{ padding:'.4rem .8rem', borderRadius:7, fontSize:'.78rem', cursor:'pointer', background:'var(--bg2)', border:'1px solid var(--border)', color:'var(--text2)' }}>URL kopieren</button>
-            </div>
+        <Modal title={`QR-Code: ${qrData.customer}`} onClose={() => setQrData(null)} breite={360} ebene={210}>
+          <img src={qrData.qr} alt="QR-Code" style={{ width: 240, height: 240, borderRadius: 8, background: '#fff', padding: 8, justifySelf: 'center' }}/>
+          <p className="ui-hint" style={{ wordBreak: 'break-all' }}>{qrData.url}</p>
+          <div className="ui-aktionen">
+            <a className="btn btn-primary" href={qrData.qr} download={'QR-' + (qrData.customer || 'kunde') + '.png'}>PNG herunterladen</a>
+            <button type="button" className="btn btn-secondary" onClick={() => navigator.clipboard.writeText(qrData.url)}>URL kopieren</button>
           </div>
-        </div>
+        </Modal>
       )}
       {dupData && <DupModal portalCustomer={customer} matches={dupData.matches} onLink={handleDupLink} onOverwrite={handleDupOverwrite} onForce={handleDupForce} onCancel={() => setDupData(null)}/>}
       {!editing ? (<>
-        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'.6rem .75rem', marginBottom:'1rem' }}>
-          <Field label="KD-Nr">{customer.lexware_customer_number || customer.customer_number}</Field>
-          <Field label="SER-Nr">{customer.customer_number || '—'}</Field>
+        <div className="ui-aktionen">
+          <button type="button" className="btn btn-primary" onClick={() => setNewOrder(true)}>+ Bestellung</button>
+          <button type="button" className="btn btn-secondary" onClick={startEdit}>Bearbeiten</button>
+          {!customer.in_lexware && <button type="button" className="btn btn-secondary" disabled={!!busy} onClick={() => pushLexware(false)}>{busy === 'lex' ? '…' : '→ Lexware'}</button>}
+          {customer.in_lexware && <button type="button" className="btn btn-secondary" disabled={!!busy} onClick={() => pushLexware(true)}>{busy === 'lex' ? '…' : 'Lexware aktualisieren'}</button>}
+          <button type="button" className="btn btn-secondary" disabled={!!busy} onClick={pushSer}>{busy === 'ser' ? '…' : customer.in_ser_fvk ? 'SER aktualisieren' : '→ SER'}</button>
+          <button type="button" className="btn btn-secondary" disabled={qrBusy} onClick={loadQr}>{qrBusy ? '…' : 'QR-Code'}</button>
+          <button type="button" className="btn btn-secondary" disabled={!!busy} onClick={sendInfo}>{busy === 'info' ? '… sendet' : 'Info-Mail'}</button>
+          <button type="button" className="btn btn-secondary" disabled={!!busy} onClick={sendReset} title="Link für ein neues Passwort per Mail (altes bleibt bis dahin gültig)">{busy === 'reset' ? '…' : 'Passwort-Reset'}</button>
+        </div>
+        <Meldung msg={alsMeldung(msg)} />
+        <div style={ANGABEN}>
+          <Angabe label="KD-Nr">{customer.lexware_customer_number || customer.customer_number}</Angabe>
+          <Angabe label="SER-Nr">{customer.customer_number}</Angabe>
           <div>
-            <div style={{ fontSize:".68rem", color:"var(--text3)", textTransform:"uppercase", letterSpacing:".06em", marginBottom:".2rem" }}>Zahlung</div>
-            <label style={{ display:'inline-flex', alignItems:'center', gap:'.45rem', fontSize:'.85rem', color:'var(--text1)', cursor: barBusy ? 'wait' : 'pointer' }}
+            <div className="form-label" style={{ margin: 0 }}>Zahlung</div>
+            <label className="ui-check" style={{ cursor: barBusy ? 'wait' : 'pointer' }}
               title="Barzahler bekommen auf der Tour eine Quittung statt eines Lieferscheins; im A4-Ausdruck steht BARZAHLER">
-              <input type="checkbox" checked={!!customer.barzahler} disabled={barBusy || customer.barzahler == null} onChange={e => setzeBarzahler(e.target.checked)}/>
-              {customer.barzahler == null ? 'unbekannt' : customer.barzahler ? <b style={{ color:'var(--r)' }}>Barzahler</b> : 'Rechnungskunde'}
+              <input type="checkbox" aria-label="Barzahler" checked={!!customer.barzahler} disabled={barBusy || customer.barzahler == null} onChange={e => setzeBarzahler(e.target.checked)}/>
+              {customer.barzahler == null ? 'unbekannt' : customer.barzahler ? <Tag tone="warn">Barzahler</Tag> : 'Rechnungskunde'}
             </label>
           </div>
-          <div/>
-          <Field label="Name">{customer.name}</Field>
-          <Field label="Firma">{customer.company_name}</Field>
-          <Field label="Name2">{customer.name2}</Field>
-          <Field label="Empfänger">{customer.name_empfaenger}</Field>
-          <Field label="Quelle">{customer.source}</Field>
-          <Field label="Straße">{customer.billing_street}</Field>
-          <Field label="PLZ / Ort">{customer.billing_zip} {customer.billing_city}</Field>
-          <Field label="E-Mail">{customer.email}</Field>
-          <Field label="E-Mail Rechnungen">{customer.invoice_email}</Field>
-          <Field label="Leitweg-ID (E-Rechnung)">{customer.erechnung_leitweg_id}</Field>
-          <Field label="Lieferantennr. beim Kunden">{customer.erechnung_lieferantennr}</Field>
-          <Field label="Telefon">{customer.phone}</Field>
-          <Field label="Letzte Bestellung">{customer.datum_letzte_lieferung ? new Date(customer.datum_letzte_lieferung).toLocaleDateString('de-DE') : '—'}</Field>
-          <div style={{ display:'flex', gap:'.4rem', alignItems:'center' }}>
-            <LexBadge in_lexware={customer.in_lexware}/> <SerBadge in_ser_fvk={customer.in_ser_fvk}/>
-            {customer.in_lexware && <span style={{ fontSize:'.72rem', color:'var(--text3)' }}>ID: {customer.lexware_id}</span>}
+          <div>
+            <div className="form-label" style={{ margin: 0 }}>Verknüpft mit</div>
+            <span className="ui-aktionen" style={{ gap: 6 }}>
+              {customer.in_lexware && <LexTag an/>}{customer.in_ser_fvk && <SerTag an/>}
+              {!customer.in_lexware && !customer.in_ser_fvk && '—'}
+            </span>
+            {customer.in_lexware && <div className="ui-table-sub" style={{ overflowWrap: 'anywhere' }}>ID: {customer.lexware_id}</div>}
           </div>
+          <Angabe label="Name">{customer.name}</Angabe>
+          <Angabe label="Firma">{customer.company_name}</Angabe>
+          <Angabe label="Name2">{customer.name2}</Angabe>
+          <Angabe label="Empfänger">{customer.name_empfaenger}</Angabe>
+          <Angabe label="Straße">{customer.billing_street}</Angabe>
+          <Angabe label="PLZ / Ort">{customer.billing_zip} {customer.billing_city}</Angabe>
+          <Angabe label="Telefon">{customer.phone}</Angabe>
+          <Angabe label="E-Mail">{customer.email}</Angabe>
+          <Angabe label="E-Mail Rechnungen">{customer.invoice_email}</Angabe>
+          <Angabe label="Leitweg-ID (E-Rechnung)">{customer.erechnung_leitweg_id}</Angabe>
+          <Angabe label="Lieferantennr. beim Kunden">{customer.erechnung_lieferantennr}</Angabe>
+          <Angabe label="Quelle">{customer.source}</Angabe>
+          <Angabe label="Letzte Bestellung">{datumDe(customer.datum_letzte_lieferung)}</Angabe>
         </div>
-        {customer.info_sped && <div style={{ background:'rgba(74,127,212,.08)', border:'1px solid rgba(74,127,212,.2)', borderRadius:7, padding:'.5rem .75rem', marginBottom:'1rem', fontSize:'.8rem', color:'var(--text2)' }}>📋 {customer.info_sped}</div>}
+        {customer.info_sped && <div style={KASTEN}><b>Info für Fahrer:</b> {customer.info_sped}</div>}
         {(daLoading || deliveryAddresses.length > 0) && (
-          <div style={{ marginBottom:'1rem' }}>
-            <div style={{ fontSize:'.78rem', fontWeight:600, color:'var(--text1)', marginBottom:'.4rem' }}>
-              Abweichende Lieferadressen ({daLoading ? '…' : deliveryAddresses.length})
-            </div>
-            {daLoading ? (
-              <div style={{ color:'var(--text3)', fontSize:'.78rem' }}>Lade…</div>
-            ) : (
-              <div style={{ display:'flex', flexDirection:'column', gap:'.4rem' }}>
+          <div>
+            <h3 style={H3}>Abweichende Lieferadressen{daLoading ? '' : ` · ${deliveryAddresses.length}`}</h3>
+            {daLoading ? <span className="ui-table-sub">Lade…</span> : (
+              <div style={ZWEI}>
                 {deliveryAddresses.map(da => (
-                  <div key={da.id} style={{ background:'var(--bg2)', border:'1px solid var(--border)', borderRadius:7, padding:'.5rem .75rem', fontSize:'.8rem' }}>
-                    <div style={{ fontWeight:600, color:'var(--text1)', marginBottom:'.15rem' }}>
-                      {da.lieferadrnr && <span style={{ fontFamily:'DM Mono, monospace', fontSize:'.7rem', color:'var(--text3)', marginRight:'.4rem' }}>#{da.lieferadrnr}</span>}
-                      {da.name1}
-                      {da.name2 && <span style={{ color:'var(--text3)', marginLeft:'.3rem' }}>{da.name2}</span>}
-                    </div>
-                    {da.strasse && <div style={{ color:'var(--text2)' }}>{da.strasse}</div>}
-                    {(da.plz || da.ort) && <div style={{ color:'var(--text2)' }}>{da.plz} {da.ort}</div>}
-                    {da.tel && <div style={{ color:'var(--text3)', fontSize:'.75rem' }}>📞 {da.tel}</div>}
-                    {da.info && <div style={{ color:'var(--blue)', fontSize:'.75rem', marginTop:'.2rem' }}>📋 {da.info}</div>}
+                  <div key={da.id} style={{ ...KASTEN, fontSize: 15, color: 'var(--text1)' }}>
+                    <b>{da.name1}</b>{da.name2 && ` ${da.name2}`}{da.lieferadrnr && <span className="ui-table-sub"> #{da.lieferadrnr}</span>}
+                    {da.strasse && <div>{da.strasse}</div>}
+                    {(da.plz || da.ort) && <div>{da.plz} {da.ort}</div>}
+                    {da.tel && <div className="ui-table-sub">Tel. {da.tel}</div>}
+                    {da.info && <div className="ui-table-sub">Info: {da.info}</div>}
                   </div>
                 ))}
               </div>
             )}
           </div>
         )}
-        {msg && <div style={{ padding:'.4rem .75rem', borderRadius:7, marginBottom:'.75rem', fontSize:'.82rem', background: msg.startsWith('✓') ? 'rgba(46,189,122,.08)' : 'rgba(224,80,80,.08)', border:`1px solid ${msg.startsWith('✓') ? 'rgba(46,189,122,.3)' : 'rgba(224,80,80,.3)'}`, color: msg.startsWith('✓') ? 'var(--green)' : 'var(--red2)' }}>{msg}</div>}
-        <div style={{ display:'flex', gap:'.5rem', marginBottom:'1.5rem', flexWrap:'wrap' }}>
-          <button onClick={startEdit} style={{ padding:'.4rem .8rem', borderRadius:7, fontSize:'.78rem', cursor:'pointer', background:'var(--bg2)', border:'1px solid var(--border)', color:'var(--text2)' }}>✏ Bearbeiten</button>
-          {!customer.in_lexware && <button disabled={!!busy} onClick={() => pushLexware(false)} style={{ padding:'.4rem .8rem', borderRadius:7, fontSize:'.78rem', cursor:'pointer', background:'rgba(46,189,122,.1)', border:'1px solid rgba(46,189,122,.3)', color:'var(--green)' }}>{busy==='lex' ? '…' : '→ Lexware'}</button>}
-          <button disabled={!!busy} onClick={pushSer} style={{ padding:'.4rem .8rem', borderRadius:7, fontSize:'.78rem', cursor:'pointer', background: customer.in_ser_fvk ? 'rgba(74,127,212,.06)' : 'rgba(74,127,212,.1)', border:'1px solid rgba(74,127,212,.3)', color:'var(--blue)' }}>
-            {busy==='ser' ? '…' : customer.in_ser_fvk ? '↻ SER update' : '→ SER'}
-          </button>
-          {customer.in_lexware  && <button disabled={!!busy} onClick={() => pushLexware(true)}  style={{ padding:'.4rem .8rem', borderRadius:7, fontSize:'.78rem', cursor:'pointer', background:'rgba(46,189,122,.08)', border:'1px solid rgba(46,189,122,.2)', color:'var(--green)' }}>{busy==='lex' ? '…' : '↺ Lexware aktualisieren'}</button>}
-          <button onClick={() => setNewOrder(true)} style={{ padding:'.4rem .8rem', borderRadius:7, fontSize:'.78rem', cursor:'pointer', background:'rgba(184,49,31,.1)', border:'1px solid rgba(184,49,31,.3)', color:'var(--r)' }}>+ Bestellung</button>
-          <button disabled={qrBusy} onClick={loadQr} style={{ padding:'.4rem .8rem', borderRadius:7, fontSize:'.78rem', cursor:'pointer', background:'rgba(74,127,212,.1)', border:'1px solid rgba(74,127,212,.3)', color:'var(--blue)' }}>{qrBusy ? '…' : 'QR-Code'}</button>
-          <button disabled={!!busy} onClick={sendInfo} style={{ padding:'.4rem .8rem', borderRadius:7, fontSize:'.78rem', cursor:'pointer', background:'rgba(232,160,32,.08)', border:'1px solid rgba(232,160,32,.3)', color:'var(--amber)' }}>{busy==='info' ? '… sendet' : '✉ Info-Mail'}</button>
-          <button disabled={!!busy} onClick={sendReset} style={{ padding:'.4rem .8rem', borderRadius:7, fontSize:'.78rem', cursor:'pointer', background:'var(--bg2)', border:'1px solid var(--border)', color:'var(--text2)' }} title="Link für ein neues Passwort per Mail (altes bleibt bis dahin gültig)">{busy==='reset' ? '…' : '🔑 Passwort-Reset'}</button>
+        <div>
+          <h3 style={H3}>Bestellungen · {orders.length}</h3>
+          {orders.length === 0 ? <span className="ui-table-sub">Keine Bestellungen.</span> : (
+            <table className="ui-table">
+              <thead><tr><th>Nr</th><th>Datum</th><th className="r">Netto</th></tr></thead>
+              <tbody>
+                {orders.slice(0, 10).map(o => {
+                  const net = (o.items||[]).reduce((s,i) => s+(i.quantity*i.unitPriceNet),0);
+                  return <tr key={o.id}><td>#{o.id.slice(-8).toUpperCase()}</td><td>{datumDe(o.created_at)}</td><td className="r">{euro(net)}</td></tr>;
+                })}
+              </tbody>
+            </table>
+          )}
+          {orders.length > 10 && <p className="ui-hint" style={{ marginTop: 6 }}>Gezeigt werden die ersten 10.</p>}
         </div>
-        <div style={{ fontSize:'.78rem', fontWeight:600, color:'var(--text1)', marginBottom:'.5rem' }}>Bestellhistorie ({orders.length})</div>
-        {orders.length === 0 ? <div style={{ color:'var(--text3)', fontSize:'.8rem' }}>Keine Bestellungen.</div> : (
-          <div style={{ background:'var(--bg2)', borderRadius:8, overflow:'hidden' }}>
-            {orders.slice(0,10).map(o => {
-              const net = (o.items||[]).reduce((s,i) => s+(i.quantity*i.unitPriceNet),0);
-              return (
-                <div key={o.id} style={{ display:'flex', justifyContent:'space-between', padding:'.45rem .75rem', borderBottom:'1px solid rgba(255,255,255,.04)', alignItems:'center' }}>
-                  <div>
-                    <span style={{ fontFamily:'DM Mono, monospace', fontSize:'.7rem', color:'var(--text3)' }}>#{o.id.slice(-8).toUpperCase()}</span>
-                    <span style={{ fontSize:'.78rem', color:'var(--text2)', marginLeft:'.5rem' }}>{new Date(o.created_at).toLocaleDateString('de-DE')}</span>
-                  </div>
-                  <div style={{ fontFamily:'DM Mono, monospace', fontSize:'.8rem', color:'var(--green)' }}>{net.toFixed(2)} €</div>
-                </div>
-              );
-            })}
-          </div>
-        )}
         <BelegeZu kundenNr={[customer.lexware_customer_number, customer.customer_number]} titel="Lieferscheine und Barverkäufe" />
         <Flaschenkonto kundenNr={[customer.lexware_customer_number, customer.customer_number]} />
       </>) : (<>
-        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'.5rem .75rem', marginBottom:'1rem' }}>
+        <div style={ZWEI}>
           {[['name','Name'],['name2','Name2'],['name3','Name3'],['company_name','Firma'],['name_empfaenger','Empfänger'],['first_name','Vorname'],['last_name','Nachname'],['billing_street','Straße'],['billing_zip','PLZ'],['billing_city','Ort'],['email','E-Mail'],['invoice_email','E-Mail Rechnungen'],['phone','Telefon'],['mobile','Mobil'],['erechnung_leitweg_id','Leitweg-ID / Käuferreferenz (E-Rechnung)'],['erechnung_lieferantennr','Unsere Lieferantennr. beim Kunden'],['info_sped','Speditionsinfo']].map(([k,l]) => (
-            <div key={k} style={{ gridColumn: k==='info_sped' ? '1/-1' : undefined }}>
-              <div style={{ fontSize:'.68rem', color:'var(--text3)', marginBottom:'.2rem' }}>{l}</div>
-              <input {...inp(k)}/>
+            <div key={k} style={{ gridColumn: k==='info_sped' ? '1/-1' : undefined, alignSelf: 'end' }}>
+              <Feld label={l} breite="100%"><input {...inp(k)}/></Feld>
             </div>
           ))}
         </div>
-        {msg && <div style={{ padding:'.4rem .75rem', borderRadius:7, marginBottom:'.75rem', fontSize:'.82rem', background:'rgba(224,80,80,.08)', border:'1px solid rgba(224,80,80,.3)', color:'var(--red2)' }}>{msg}</div>}
-        <div style={{ borderTop:'1px solid var(--border)', marginTop:'1rem', paddingTop:'1rem' }}>
-          <div style={{ fontSize:'.78rem', fontWeight:600, color:'var(--text1)', marginBottom:'.6rem' }}>Abweichende Lieferadressen</div>
+        <Meldung msg={alsMeldung(msg)} />
+        <div className="ui-aktionen">
+          <button type="button" className="btn btn-primary" disabled={!!busy} onClick={saveEdit}>{busy === 'save' ? '…' : 'Kunde speichern'}</button>
+          <button type="button" className="btn btn-secondary" onClick={() => setEditing(false)}>Abbrechen</button>
+        </div>
+        <div className="ui-form" style={{ borderTop: '1px solid var(--border)', paddingTop: 14 }}>
+          <div>
+            <h3 style={{ ...H3, marginBottom: 2 }}>Abweichende Lieferadressen</h3>
+            <p className="ui-hint">Jede Lieferadresse wird einzeln gespeichert.</p>
+          </div>
           {deliveryAddresses.map((da, idx) => (
-            <div key={da.id} style={{ background:'var(--bg2)', border:'1px solid var(--border)', borderRadius:7, padding:'.6rem .75rem', marginBottom:'.5rem' }}>
-              <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'.4rem .6rem', marginBottom:'.4rem' }}>
+            <div key={da.id} className="ui-form" style={KASTEN}>
+              <div style={ZWEI}>
                 {[['name1','Name*'],['name2','Name2'],['strasse','Straße'],['plz','PLZ'],['ort','Ort'],['tel','Telefon']].map(([k,l]) => (
-                  <div key={k}>
-                    <div style={{ fontSize:'.68rem', color:'var(--text3)', marginBottom:'.15rem' }}>{l}</div>
-                    <input value={da[k] || ''} onChange={e => setDeliveryAddresses(prev => prev.map((a,i) => i===idx ? {...a,[k]:e.target.value} : a))}
-                      style={{ background:'var(--bg0)', border:'1px solid var(--border)', borderRadius:6, padding:'.3rem .6rem', color:'var(--text1)', fontSize:'.82rem', outline:'none', width:'100%' }}/>
-                  </div>
+                  <Feld key={k} label={l} breite="100%">
+                    <input className="form-input" value={da[k] || ''} onChange={e => setDeliveryAddresses(prev => prev.map((a,i) => i===idx ? {...a,[k]:e.target.value} : a))}/>
+                  </Feld>
                 ))}
               </div>
-              <div style={{ display:'flex', gap:'.4rem', justifyContent:'flex-end' }}>
-                <button onClick={() => saveDeliveryAddress(da)} disabled={!!busy}
-                  style={{ padding:'.25rem .6rem', borderRadius:6, fontSize:'.72rem', cursor:'pointer', background:'rgba(46,189,122,.1)', border:'1px solid rgba(46,189,122,.3)', color:'var(--green)' }}>
-                  {busy==='da-'+da.id ? '…' : '✓ Speichern'}
-                </button>
-                {!da._new && <button onClick={() => deleteDeliveryAddress(da.id)}
-                  style={{ padding:'.25rem .6rem', borderRadius:6, fontSize:'.72rem', cursor:'pointer', background:'rgba(224,80,80,.08)', border:'1px solid rgba(224,80,80,.3)', color:'var(--red2)' }}>
-                  ✕ Löschen
-                </button>}
+              <div className="ui-aktionen" style={{ justifyContent: 'flex-end' }}>
+                {!da._new && <button type="button" className="btn btn-ghost btn-sm" onClick={() => deleteDeliveryAddress(da.id)}>Löschen</button>}
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => saveDeliveryAddress(da)} disabled={!!busy}>{busy === 'da-' + da.id ? '…' : 'Adresse speichern'}</button>
               </div>
             </div>
           ))}
-          <button onClick={addDeliveryAddress}
-            style={{ padding:'.3rem .7rem', borderRadius:7, fontSize:'.75rem', cursor:'pointer', background:'var(--bg2)', border:'1px solid var(--border)', color:'var(--text2)', marginTop:'.25rem' }}>
-            + Lieferadresse hinzufügen
-          </button>
-        </div>
-        <div style={{ display:'flex', gap:'.5rem', marginTop:'1rem' }}>
-          <button disabled={!!busy} onClick={saveEdit} style={{ padding:'.4rem .9rem', borderRadius:7, fontSize:'.78rem', cursor:'pointer', background:'var(--r)', border:'none', color:'#fff' }}>{busy==='save' ? '…' : '✓ Speichern'}</button>
-          <button onClick={() => setEditing(false)} style={{ padding:'.4rem .8rem', borderRadius:7, fontSize:'.78rem', cursor:'pointer', background:'var(--bg2)', border:'1px solid var(--border)', color:'var(--text2)' }}>Abbrechen</button>
+          <button type="button" className="btn btn-secondary" style={{ justifySelf: 'start' }} onClick={addDeliveryAddress}>+ Lieferadresse</button>
         </div>
       </>)}
       {newOrder && <NewOrderModal customer={customer} deliveryAddresses={deliveryAddresses} onClose={() => setNewOrder(false)} onSaved={() => { setNewOrder(false); onRefresh(); }}/>}
@@ -547,59 +517,45 @@ function NewOrderModal({ customer, deliveryAddresses = [], initialItems, initial
     } catch(e) { setMsg('✗ ' + e.message); }
     finally { setBusy(false); }
   };
+  const letzteAnzahl = lastOrder ? (typeof lastOrder.items === 'string' ? JSON.parse(lastOrder.items) : (lastOrder.items || [])).length : 0;
   return (
-    <Modal title={'Neue Bestellung: ' + (customer.company_name||customer.name)} onClose={onClose} wide>
-      {notice && <div style={{ background:'rgba(232,160,32,.08)', border:'1px solid rgba(232,160,32,.3)', borderRadius:7, padding:'.5rem .75rem', color:'var(--amber)', fontSize:'.78rem', marginBottom:'.75rem' }}>{notice}</div>}
+    <Modal title={'Neue Bestellung: ' + (customer.company_name||customer.name)} onClose={onClose} breite={880} ebene={205}>
+      {notice && <div className="ui-meldung" style={{ background: 'var(--warn-bg)', color: 'var(--warn-fg)' }}>{notice}</div>}
       {isEmpty && lastOrder && (
-        <div style={{ background:'var(--bg2)', border:'1px solid var(--border)', borderRadius:7, padding:'.5rem .75rem', marginBottom:'.75rem', fontSize:'.78rem', color:'var(--text2)', display:'flex', justifyContent:'space-between', alignItems:'center', flexWrap:'wrap', gap:'.4rem' }}>
-          <span>Letzte Bestellung: {new Date(lastOrder.created_at).toLocaleDateString('de-DE')} \u00b7 {(typeof lastOrder.items === 'string' ? JSON.parse(lastOrder.items) : (lastOrder.items||[])).length} Position(en)</span>
-          <button type="button" disabled={reorderBusy} onClick={() => doReorder(lastOrder)}
-            style={{ background:'transparent', border:'1px solid rgba(184,49,31,.3)', borderRadius:5, color:'var(--r)', cursor:'pointer', padding:'.2rem .5rem', fontSize:'.75rem' }}>
-            {reorderBusy ? '\u2026' : '\u21ba Erneut bestellen'}
-          </button>
+        <div className="ui-aktionen" style={{ ...KASTEN, justifyContent: 'space-between', fontSize: 15 }}>
+          <span>Letzte Bestellung: {datumDe(lastOrder.created_at)} · {letzteAnzahl} {letzteAnzahl === 1 ? 'Position' : 'Positionen'}</span>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={reorderBusy} onClick={() => doReorder(lastOrder)}>{reorderBusy ? '…' : 'Erneut bestellen'}</button>
         </div>
       )}
-      {reorderNotice && <div style={{ fontSize:'.75rem', color:'var(--amber)', marginBottom:'.5rem' }}>{reorderNotice}</div>}
+      {reorderNotice && <div className="ui-meldung" style={{ background: 'var(--warn-bg)', color: 'var(--warn-fg)' }}>{reorderNotice}</div>}
       {items.map((item,i) => (
-        <div key={i} style={{ background:'var(--bg2)', borderRadius:8, padding:'.75rem', marginBottom:'.5rem' }}>
-          <div style={{ display:'grid', gridTemplateColumns:'2fr 1fr 1fr 1fr auto', gap:'.5rem', alignItems:'end' }}>
-            <div>
-              <div style={{ fontSize:'.68rem', color:'var(--text3)', marginBottom:'.2rem' }}>Artikel</div>
-              <ProductSearch value={item.productName} onChange={v => setItem(i,'productName',v)}
-                onSelect={p => setItems(prev => prev.map((it,idx) => idx===i ? {...it, product_id:p.articleNumber, productName:p.name, articleNumber:p.articleNumber, unitPriceNet:p.price} : it))}/>
-            </div>
-            <div><div style={{ fontSize:'.68rem', color:'var(--text3)', marginBottom:'.2rem' }}>Vollgut</div>
-              <input type="number" min="0" value={item.quantity} placeholder="0" onChange={e => setItem(i,'quantity',e.target.value)} style={{ background:'var(--bg0)', border:'1px solid var(--border)', borderRadius:6, padding:'.3rem .5rem', color:'var(--text1)', fontSize:'.8rem', outline:'none', width:'100%' }}/></div>
-            <div><div style={{ fontSize:'.68rem', color:'var(--text3)', marginBottom:'.2rem' }}>Preis netto</div>
-              <input type="number" step="0.01" value={item.unitPriceNet} onChange={e => setItem(i,'unitPriceNet',parseFloat(e.target.value)||0)} style={{ background:'var(--bg0)', border:'1px solid var(--border)', borderRadius:6, padding:'.3rem .5rem', color:'var(--text1)', fontSize:'.8rem', outline:'none', width:'100%' }}/></div>
-            <div><div style={{ fontSize:'.68rem', color:'var(--text3)', marginBottom:'.2rem' }}>Leergut</div>
-              <input type="number" min="0" value={item.emptyReturn} placeholder="0" onChange={e => setItem(i,'emptyReturn',e.target.value)} style={{ background:'var(--bg0)', border:'1px solid var(--border)', borderRadius:6, padding:'.3rem .5rem', color:'var(--text1)', fontSize:'.8rem', outline:'none', width:'100%' }}/></div>
-            {items.length > 1 && <button onClick={() => setItems(prev => prev.filter((_,idx) => idx!==i))} style={{ background:'transparent', border:'1px solid rgba(224,80,80,.3)', borderRadius:6, color:'var(--red2)', cursor:'pointer', padding:'.3rem .5rem', fontSize:'.8rem' }}>✕</button>}
-          </div>
+        <div key={i} style={{ ...KASTEN, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
+          <Feld label="Artikel" flex="3 1 240px">
+            <ProductSearch value={item.productName} onChange={v => setItem(i,'productName',v)}
+              onSelect={p => setItems(prev => prev.map((it,idx) => idx===i ? {...it, product_id:p.articleNumber, productName:p.name, articleNumber:p.articleNumber, unitPriceNet:p.price} : it))}/>
+          </Feld>
+          <Feld label="Vollgut" flex="1 1 80px"><input className="form-input" type="number" min="0" value={item.quantity} placeholder="0" onChange={e => setItem(i,'quantity',e.target.value)}/></Feld>
+          <Feld label="Leergut" flex="1 1 80px"><input className="form-input" type="number" min="0" value={item.emptyReturn} placeholder="0" onChange={e => setItem(i,'emptyReturn',e.target.value)}/></Feld>
+          <Feld label="Preis netto" flex="1 1 100px"><input className="form-input" type="number" step="0.01" value={item.unitPriceNet} onChange={e => setItem(i,'unitPriceNet',parseFloat(e.target.value)||0)}/></Feld>
+          {items.length > 1 && <button type="button" className="btn btn-ghost" aria-label={`Position ${i + 1} entfernen`} onClick={() => setItems(prev => prev.filter((_,idx) => idx!==i))}>✕</button>}
         </div>
       ))}
-      <button onClick={() => setItems(p => [...p, { productName:'', articleNumber:'', quantity:'', unitPriceNet:0, emptyReturn:'' }])} style={{ padding:'.3rem .7rem', borderRadius:7, fontSize:'.78rem', cursor:'pointer', background:'var(--bg2)', border:'1px solid var(--border)', color:'var(--text2)', marginBottom:'1rem' }}>+ Artikel</button>
+      <button type="button" className="btn btn-secondary" style={{ justifySelf: 'start' }} onClick={() => setItems(p => [...p, { productName:'', articleNumber:'', quantity:'', unitPriceNet:0, emptyReturn:'' }])}>+ Artikel</button>
       {deliveryAddresses.length > 0 && (
-        <div style={{ marginBottom:'1rem' }}>
-          <div style={{ fontSize:'.68rem', color:'var(--text3)', marginBottom:'.2rem' }}>Lieferadresse</div>
-          <select value={deliveryAddressId} onChange={e => setDeliveryAddressId(e.target.value)} style={{ background:'var(--bg0)', border:'1px solid var(--border)', borderRadius:6, padding:'.35rem .6rem', color:'var(--text1)', fontSize:'.82rem', outline:'none', width:'100%' }}>
+        <Feld label="Lieferadresse" breite="100%">
+          <select className="form-select" value={deliveryAddressId} onChange={e => setDeliveryAddressId(e.target.value)}>
             <option value="">Hauptadresse ({customer.billing_street}, {customer.billing_zip} {customer.billing_city})</option>
             {deliveryAddresses.map(da => (
               <option key={da.id} value={da.id}>{da.name1} – {da.strasse}, {da.plz} {da.ort}</option>
             ))}
           </select>
-        </div>
+        </Feld>
       )}
-      <div style={{ marginBottom:'1rem' }}>
-        <div style={{ fontSize:'.68rem', color:'var(--text3)', marginBottom:'.2rem' }}>Lieferhinweis</div>
-        <input value={note} onChange={e => setNote(e.target.value)} style={{ background:'var(--bg0)', border:'1px solid var(--border)', borderRadius:6, padding:'.35rem .6rem', color:'var(--text1)', fontSize:'.82rem', outline:'none', width:'100%' }}/>
-      </div>
-      <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center' }}>
-        <span style={{ fontFamily:'DM Mono, monospace', fontSize:'.9rem', color:'var(--green)' }}>Gesamt netto: {totalNet.toFixed(2)} €</span>
-        <div style={{ display:'flex', gap:'.5rem' }}>
-          {msg && <span style={{ fontSize:'.8rem', color: msg.startsWith('✓') ? 'var(--green)' : 'var(--red2)' }}>{msg}</span>}
-          <button disabled={busy} onClick={submit} style={{ padding:'.4rem .9rem', borderRadius:7, fontSize:'.78rem', cursor:'pointer', background:'var(--r)', border:'none', color:'#fff' }}>{busy ? '…' : '✓ Bestellung anlegen'}</button>
-        </div>
+      <Feld label="Lieferhinweis" breite="100%"><input className="form-input" value={note} onChange={e => setNote(e.target.value)}/></Feld>
+      <Meldung msg={alsMeldung(msg)} />
+      <div className="ui-aktionen" style={{ justifyContent: 'space-between', borderTop: '1px solid var(--border)', paddingTop: 14 }}>
+        <span style={{ fontSize: 17, color: 'var(--text1)' }}>Gesamt netto: <b style={{ fontVariantNumeric: 'tabular-nums' }}>{euro(totalNet)}</b></span>
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={submit}>{busy ? '…' : 'Bestellung anlegen'}</button>
       </div>
     </Modal>
   );
@@ -607,65 +563,57 @@ function NewOrderModal({ customer, deliveryAddresses = [], initialItems, initial
 
 export { NewOrderModal };
 
-function BulkResult({ job, pendingDups, onResolveDup, onResolveForce, onForceAll, onClose }) {
-  const [showErrors, setShowErrors] = useState(true);
+/** Ergebnis eines Laufs (Push nach Lexware oder Import): Kennzahlen, Duplikate zum Entscheiden, Fehler. */
+function LaufErgebnis({ titel, job, zahlen, dups, onVergleichen, onNeu, onAlleNeu, onClose, children }) {
   return (
-    <div style={{ background:'var(--bg1)', border:'1px solid var(--border)', borderRadius:9, padding:'1rem', marginBottom:'1rem' }}>
-      <div style={{ display:'flex', gap:'1rem', marginBottom:'.75rem', flexWrap:'wrap', alignItems:'center' }}>
-        <div style={{ display:'flex', gap:'1.25rem' }}>
-          {[
-            { label:'Erfolgreich',  val: job.success              ?? 0, color:'var(--green)' },
-            { label:'Schon in LEX', val: job.skippedAlreadyLinked ?? 0, color:'var(--text3)' },
-            { label:'Duplikate',    val: pendingDups?.length       ?? 0, color:'var(--amber)' },
-            { label:'Fehler',       val: job.errors               ?? 0, color:'var(--red2)'  },
-          ].map(({ label, val, color }) => (
-            <div key={label} style={{ textAlign:'center' }}>
-              <div style={{ fontSize:'1.15rem', fontWeight:700, color, fontFamily:'DM Mono, monospace' }}>{val}</div>
-              <div style={{ fontSize:'.65rem', color:'var(--text3)' }}>{label}</div>
-            </div>
-          ))}
-        </div>
-        <div style={{ marginLeft:'auto', display:'flex', gap:'.5rem', alignItems:'center' }}>
-          {job.processed < job.total && <span style={{ fontSize:'.72rem', color:'var(--text2)' }}>{job.processed}/{job.total} verarbeitet</span>}
-          {pendingDups?.length > 0 && <button onClick={onForceAll} style={{ padding:'.3rem .7rem', borderRadius:6, fontSize:'.75rem', cursor:'pointer', background:'rgba(255,255,255,.05)', border:'1px solid var(--border)', color:'var(--text3)' }}>Alle {pendingDups.length} neu anlegen</button>}
-          <button onClick={onClose} style={{ padding:'.3rem .65rem', borderRadius:6, fontSize:'.75rem', cursor:'pointer', background:'var(--bg2)', border:'1px solid var(--border)', color:'var(--text2)' }}>✕</button>
-        </div>
+    <Panel title={titel} actions={<>
+      {job.processed < job.total && <span className="ui-table-sub" style={{ alignSelf: 'center' }}>{job.processed}/{job.total} verarbeitet</span>}
+      {dups.length > 0 && <button type="button" className="btn btn-secondary btn-sm" onClick={onAlleNeu}>Alle {dups.length} neu anlegen</button>}
+      <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Ergebnis schließen">✕</button>
+    </>}>
+      <div className="ui-kz-leiste">
+        {zahlen.map(([label, wert]) => <div key={label} className="ui-kz"><b>{wert ?? 0}</b><span>{label}</span></div>)}
       </div>
-      {pendingDups?.length > 0 && (
-        <div style={{ marginBottom:'.75rem' }}>
-          <div style={{ fontSize:'.72rem', color:'var(--amber)', fontWeight:600, marginBottom:'.4rem', textTransform:'uppercase', letterSpacing:'.06em' }}>⚠ Duplikate — Entscheidung ausstehend</div>
-          {pendingDups.map(d => (
-            <div key={d.customerId} style={{ background:'rgba(232,160,32,.06)', border:'1px solid rgba(232,160,32,.2)', borderRadius:7, padding:'.5rem .75rem', marginBottom:'.35rem', display:'flex', alignItems:'center', justifyContent:'space-between', gap:'1rem', flexWrap:'wrap' }}>
-              <div>
-                <span style={{ fontSize:'.82rem', color:'var(--text1)', fontWeight:500 }}>{d.customerName}</span>
-                {(d.customerZip || d.customerCity) && <span style={{ fontSize:'.72rem', color:'var(--text3)', marginLeft:'.5rem' }}>{d.customerZip} {d.customerCity}</span>}
-                <span style={{ fontSize:'.7rem', color:'var(--amber)', marginLeft:'.5rem' }}>{d.duplicates?.length ?? 0} Treffer</span>
-              </div>
-              <div style={{ display:'flex', gap:'.35rem' }}>
-                <button onClick={() => onResolveDup(d)} style={{ padding:'.28rem .65rem', borderRadius:5, fontSize:'.73rem', cursor:'pointer', background:'rgba(74,127,212,.12)', border:'1px solid rgba(74,127,212,.3)', color:'var(--blue)' }}>Vergleichen</button>
-                <button onClick={() => onResolveForce(d.customerId)} style={{ padding:'.28rem .65rem', borderRadius:5, fontSize:'.73rem', cursor:'pointer', background:'rgba(255,255,255,.05)', border:'1px solid var(--border)', color:'var(--text3)' }}>Neu anlegen</button>
-              </div>
-            </div>
-          ))}
+      {dups.length > 0 && (
+        <div style={{ borderTop: '1px solid var(--border)' }}>
+          <div className="ui-panel-body" style={{ paddingBottom: 4 }}><Tag tone="warn">Duplikate: Entscheidung ausstehend</Tag></div>
+          <table className="ui-table">
+            <tbody>
+              {dups.map(d => (
+                <tr key={d.key}>
+                  <td><b>{d.name}</b><div className="ui-table-sub">{[d.zip, d.city].filter(Boolean).join(' ')}{(d.zip || d.city) && ' · '}{d.treffer} Treffer</div></td>
+                  <td><span className="ui-aktionen" style={{ gap: 6, justifyContent: 'flex-end' }}>
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => onVergleichen(d.roh)}>Vergleichen</button>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNeu(d.key)}>Neu anlegen</button>
+                  </span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
-      {job.errorList?.length > 0 && (
-        <div>
-          <button onClick={() => setShowErrors(s => !s)} style={{ background:'transparent', border:'none', cursor:'pointer', color:'var(--red2)', fontSize:'.75rem', padding:0, marginBottom:'.4rem' }}>
-            {showErrors ? '▲' : '▶'} {job.errorList.length} Fehler
-          </button>
-          {showErrors && job.errorList.map((e, i) => (
-            <div key={i} style={{ background:'rgba(224,80,80,.06)', border:'1px solid rgba(224,80,80,.2)', borderRadius:6, padding:'.4rem .75rem', marginBottom:'.3rem', fontSize:'.78rem', display:'flex', gap:'.75rem', flexWrap:'wrap' }}>
-              <span style={{ color:'var(--text1)' }}>{e.name || e.id}</span>
-              <span style={{ color:'var(--red2)' }}>{e.reason || e.message}</span>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
+      {children}
+    </Panel>
   );
 }
 
+function BulkResult({ job, pendingDups, onResolveDup, onResolveForce, onForceAll, onClose }) {
+  const [showErrors, setShowErrors] = useState(true);
+  return (
+    <LaufErgebnis titel="Push nach Lexware" job={job} onVergleichen={onResolveDup} onNeu={onResolveForce} onAlleNeu={onForceAll} onClose={onClose}
+      zahlen={[['Erfolgreich', job.success], ['Schon in Lexware', job.skippedAlreadyLinked], ['Duplikate', pendingDups?.length], ['Fehler', job.errors]]}
+      dups={(pendingDups || []).map(d => ({ key: d.customerId, name: d.customerName, zip: d.customerZip, city: d.customerCity, treffer: d.duplicates?.length ?? 0, roh: d }))}>
+      {job.errorList?.length > 0 && (
+        <div style={{ borderTop: '1px solid var(--border)' }}>
+          <button type="button" className="ui-klapp" aria-expanded={showErrors} onClick={() => setShowErrors(s => !s)}>{showErrors ? '▾' : '▸'} {job.errorList.length} Fehler</button>
+          {showErrors && <table className="ui-table"><tbody>
+            {job.errorList.map((e, i) => <tr key={i}><td>{e.name || e.id}</td><td style={{ color: 'var(--err-fg)' }}>{e.reason || e.message}</td></tr>)}
+          </tbody></table>}
+        </div>
+      )}
+    </LaufErgebnis>
+  );
+}
 
 // ─── F11: Neuer Kunde Modal ──────────────────────────────────────
 function NewCustomerModal({ onClose, onCreated }) {
@@ -679,10 +627,6 @@ function NewCustomerModal({ onClose, onCreated }) {
   const [err, setErr] = React.useState('');
 
   const inp = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
-  const inputStyle = { width: '100%', background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: 6, padding: '.4rem .6rem', color: 'var(--text1)', fontSize: '.85rem', boxSizing: 'border-box' };
-  const labelStyle = { fontSize: '.68rem', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '.06em', display: 'block', marginBottom: '.2rem' };
-  const rowStyle = { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '.75rem', marginBottom: '.75rem' };
-
   async function handleSubmit() {
     setErr('');
     if ((!form.company_name && !form.first_name && !form.last_name) || !form.billing_street || !form.billing_zip || !form.billing_city) {
@@ -706,202 +650,103 @@ function NewCustomerModal({ onClose, onCreated }) {
     }
   }
 
+  const feld = (k, label, platz, rest = {}) => <Feld label={label} breite="100%"><input className="form-input" value={form[k]} onChange={inp(k)} placeholder={platz} {...rest}/></Feld>;
+
   return (
-    <Modal title="Neuer Kunde anlegen" onClose={onClose} wide>
-      <div style={{ display: 'grid', gap: '.75rem' }}>
-        <div style={rowStyle}>
-          <div>
-            <label style={labelStyle}>Firma</label>
-            <input style={inputStyle} value={form.company_name} onChange={inp('company_name')} placeholder="Mustermann GmbH" />
-          </div>
-          <div>
-            <label style={labelStyle}>Name 2 (Zusatz)</label>
-            <input style={inputStyle} value={form.name2} onChange={inp('name2')} placeholder="z.B. c/o ..." />
-          </div>
-        </div>
-        <div style={rowStyle}>
-          <div>
-            <label style={labelStyle}>Vorname</label>
-            <input style={inputStyle} value={form.first_name} onChange={inp('first_name')} placeholder="nur falls keine Firma" />
-          </div>
-          <div>
-            <label style={labelStyle}>Nachname</label>
-            <input style={inputStyle} value={form.last_name} onChange={inp('last_name')} placeholder="nur falls keine Firma" />
-          </div>
-        </div>
-        <div>
-          <label style={labelStyle}>Name 3 (Ansprechpartner, optional)</label>
-          <input style={inputStyle} value={form.name3} onChange={inp('name3')} placeholder="z.Hd. Herr/Frau ..." />
-        </div>
-        <div>
-          <label style={labelStyle}>Straße + Nr *</label>
-          <input style={inputStyle} value={form.billing_street} onChange={inp('billing_street')} placeholder="Hauptstr. 1" />
-        </div>
-        <div style={rowStyle}>
-          <div>
-            <label style={labelStyle}>PLZ *</label>
-            <input style={inputStyle} value={form.billing_zip} onChange={inp('billing_zip')} placeholder="83022" />
-          </div>
-          <div>
-            <label style={labelStyle}>Ort *</label>
-            <input style={inputStyle} value={form.billing_city} onChange={inp('billing_city')} placeholder="Rosenheim" />
-          </div>
-        </div>
-        <div style={rowStyle}>
-          <div>
-            <label style={labelStyle}>Telefon</label>
-            <input style={inputStyle} value={form.phone} onChange={inp('phone')} placeholder="08031 123456" />
-          </div>
-          <div>
-            <label style={labelStyle}>E-Mail</label>
-            <input style={inputStyle} value={form.email} onChange={inp('email')} placeholder="info@firma.de" />
-          </div>
-        </div>
-        <div style={rowStyle}>
-          <div style={{ gridColumn:'1/-1' }}>
-            <label style={labelStyle}>E-Mail für Rechnungen (optional, nur Lexware)</label>
-            <input style={inputStyle} value={form.invoice_email} onChange={inp('invoice_email')} placeholder="rechnung@firma.de" />
-          </div>
-        </div>
-        <div style={rowStyle}>
-          <div>
-            <label style={labelStyle}>SER-Kundennummer</label>
-            <input style={{...inputStyle, background:'var(--bg3,#1a1a1a)', color:'var(--text3)', cursor:'default'}} value="wird automatisch vergeben" readOnly />
-          </div>
-          <div>
-            <label style={labelStyle}>Belegart</label>
-            <select style={inputStyle} value={form.belegart} onChange={inp('belegart')}>
-              <option value="L">L – Lieferschein</option>
-              <option value="R">R – Rechnung</option>
-              <option value="Q">Q – Quittung</option>
-            </select>
-          </div>
-        </div>
-        <div style={rowStyle}>
-          <div>
-            <label style={labelStyle}>Kategorie</label>
-            <select style={inputStyle} value={form.ser_kategorie} onChange={inp('ser_kategorie')}>
-              <option value="F">F – Festkunde</option>
-              <option value="T">T – Tauschkunde</option>
-              <option value="FT">FT – Fest/Tausch</option>
-            </select>
-          </div>
-          <div>
-            <label style={labelStyle}>Info für Fahrer (max 80 Z.)</label>
-            <input style={inputStyle} value={form.info_sped} onChange={inp('info_sped')} maxLength={80} placeholder="Zufahrt über Hintereingang" />
-          </div>
-        </div>
-        <div style={{ display: 'flex', gap: '1.5rem', alignItems: 'center', padding: '.5rem 0', borderTop: '1px solid var(--border)', borderBottom: '1px solid var(--border)' }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '.4rem', fontSize: '.82rem', color: 'var(--text2)', cursor: 'pointer' }}>
-            <input type="checkbox" checked={form.pfjn} onChange={inp('pfjn')} /> Pfand (pfjn)
-          </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '.4rem', fontSize: '.82rem', color: 'var(--text2)', cursor: 'pointer' }}>
-            <input type="checkbox" checked={form.mwstkz} onChange={inp('mwstkz')} /> MwSt (mwstkz)
-          </label>
-        </div>
-        {err && <div style={{ background: 'rgba(224,80,80,.08)', border: '1px solid rgba(224,80,80,.3)', borderRadius: 7, padding: '.6rem .8rem', color: 'var(--red2)', fontSize: '.82rem' }}>✗ {err}</div>}
-        <div style={{ display: 'flex', gap: '.6rem', justifyContent: 'flex-end', marginTop: '.25rem' }}>
-          <button onClick={onClose} style={{ padding: '.5rem 1rem', borderRadius: 7, background: 'transparent', border: '1px solid var(--border)', color: 'var(--text2)', cursor: 'pointer', fontSize: '.85rem' }}>Abbrechen</button>
-          <button onClick={handleSubmit} disabled={busy} style={{ padding: '.5rem 1.2rem', borderRadius: 7, background: 'var(--blue)', border: 'none', color: '#fff', cursor: busy ? 'not-allowed' : 'pointer', fontSize: '.85rem', fontWeight: 600, opacity: busy ? .7 : 1 }}>
-            {busy ? '⏳ Speichern…' : '✓ Kunde anlegen'}
-          </button>
-        </div>
+    <Modal title="Neuen Kunden anlegen" onClose={onClose} breite={760}>
+      <div style={ZWEI}>
+        {feld('company_name', 'Firma', 'Mustermann GmbH')}
+        {feld('name2', 'Name 2 (Zusatz)', 'z. B. c/o …')}
+        {feld('first_name', 'Vorname', 'nur falls keine Firma')}
+        {feld('last_name', 'Nachname', 'nur falls keine Firma')}
+      </div>
+      {feld('name3', 'Name 3 (Ansprechpartner, optional)', 'z. Hd. Herr/Frau …')}
+      {feld('billing_street', 'Straße + Nr *', 'Hauptstr. 1')}
+      <div style={ZWEI}>
+        {feld('billing_zip', 'PLZ *', '83022')}
+        {feld('billing_city', 'Ort *', 'Rosenheim')}
+        {feld('phone', 'Telefon', '08031 123456')}
+        {feld('email', 'E-Mail', 'info@firma.de')}
+      </div>
+      {feld('invoice_email', 'E-Mail für Rechnungen (optional, nur Lexware)', 'rechnung@firma.de')}
+      <div style={ZWEI}>
+        <Feld label="Belegart" breite="100%">
+          <select className="form-select" value={form.belegart} onChange={inp('belegart')}>
+            <option value="L">L – Lieferschein</option>
+            <option value="R">R – Rechnung</option>
+            <option value="Q">Q – Quittung</option>
+          </select>
+        </Feld>
+        <Feld label="Kategorie" breite="100%">
+          <select className="form-select" value={form.ser_kategorie} onChange={inp('ser_kategorie')}>
+            <option value="F">F – Festkunde</option>
+            <option value="T">T – Tauschkunde</option>
+            <option value="FT">FT – Fest/Tausch</option>
+          </select>
+        </Feld>
+      </div>
+      {feld('info_sped', 'Info für Fahrer (max. 80 Zeichen)', 'Zufahrt über Hintereingang', { maxLength: 80 })}
+      <div className="ui-aktionen" style={{ gap: 20 }}>
+        <label className="ui-check"><input type="checkbox" checked={form.pfjn} onChange={inp('pfjn')} /> Pfand (pfjn)</label>
+        <label className="ui-check"><input type="checkbox" checked={form.mwstkz} onChange={inp('mwstkz')} /> MwSt (mwstkz)</label>
+      </div>
+      <p className="ui-hint">Die SER-Kundennummer wird automatisch vergeben.</p>
+      <Meldung msg={err ? { ok: false, text: err } : null} />
+      <div className="ui-aktionen" style={{ justifyContent: 'flex-end' }}>
+        <button type="button" className="btn btn-secondary" onClick={onClose}>Abbrechen</button>
+        <button type="button" className="btn btn-primary" onClick={handleSubmit} disabled={busy}>{busy ? 'Speichern…' : 'Kunde anlegen'}</button>
       </div>
     </Modal>
   );
 }
 
 function LexwareDupModal({ lexwareCandidate, onLink, onOverwrite, onForce, onCancel }) {
-  const btnBase = { display:'flex', flexDirection:'column', alignItems:'flex-start', gap:'.15rem', padding:'.5rem .75rem', borderRadius:7, fontSize:'.8rem', cursor:'pointer', flex:1, minWidth:150 };
   return (
-    <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.85)', zIndex:260, display:'flex', alignItems:'center', justifyContent:'center' }}>
-      <div style={{ background:'var(--bg1)', border:'1px solid var(--border)', borderRadius:10, width:'92%', maxWidth:640, maxHeight:'85vh', overflow:'auto' }}>
-        <div style={{ padding:'1rem 1.25rem', borderBottom:'1px solid var(--border)' }}>
-          <div style={{ fontSize:'.95rem', fontWeight:600, color:'var(--text1)' }}>Moegliches Duplikat</div>
-          <div style={{ fontSize:'.78rem', color:'var(--text3)', marginTop:'.2rem' }}>Lexware: <strong style={{ color:'var(--text2)' }}>{lexwareCandidate.lexwareName}</strong></div>
+    <Modal title="Mögliches Duplikat" onClose={onCancel} breite={760} ebene={260}>
+      <p style={{ margin: 0, fontSize: 15, color: 'var(--text1)' }}>In Lexware: <b>{lexwareCandidate.lexwareName}</b></p>
+      {lexwareCandidate.duplicates.map(d => (
+        <div key={d.portalCustomerId} className="ui-form" style={KASTEN}>
+          <div style={{ fontSize: 15, color: 'var(--text1)' }}><b>{d.portalCustomerName}</b> <span className="ui-table-sub">#{d.portalCustomerNumber} · Score {d.score}</span></div>
+          <table className="ui-table">
+            <thead><tr><th /><th>Portal</th><th>Lexware</th></tr></thead>
+            <tbody>
+              {d.matches.map(m => (
+                <tr key={m.field}><td className="ui-table-sub">{m.field}</td><td style={{ overflowWrap: 'anywhere' }}>{m.local || '—'}</td><td style={{ overflowWrap: 'anywhere' }}>{m.lex || '—'}</td></tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="ui-aktionen">
+            <Wahl text="Verknüpfen" hinweis="Nur ID-Mapping" art="btn-primary" onClick={() => onLink(d.portalCustomerId)} />
+            <Wahl text="Überschreiben" hinweis="Lexware-Daten → Portal" onClick={() => onOverwrite(d.portalCustomerId)} />
+          </div>
         </div>
-        <div style={{ padding:'.5rem 1.25rem' }}>
-          {lexwareCandidate.duplicates.map((d, i) => (
-            <div key={d.portalCustomerId} style={{ padding:'.6rem 0', borderBottom: i < lexwareCandidate.duplicates.length-1 ? '1px solid rgba(255,255,255,.06)' : 'none' }}>
-              <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'.3rem' }}>
-                <span style={{ fontSize:'.85rem', color:'var(--text1)', fontWeight:500 }}>{d.portalCustomerName}</span>
-                <span style={{ fontSize:'.7rem', color:'var(--text3)' }}>#{d.portalCustomerNumber} · Score {d.score}</span>
-              </div>
-              <div style={{ marginBottom:'.4rem', border:'1px solid var(--border)', borderRadius:6, overflow:'hidden' }}>
-                {d.matches.map((m, mi) => (
-                  <div key={m.field} style={{ display:'flex', fontSize:'.75rem', borderTop: mi>0 ? '1px solid rgba(255,255,255,.06)' : 'none' }}>
-                    <div style={{ width:70, flexShrink:0, padding:'.35rem .5rem', color:'var(--text3)', background:'var(--bg2)' }}>{m.field}</div>
-                    <div style={{ flex:1, padding:'.35rem .5rem', color:'var(--text2)' }}>{m.local || '—'}</div>
-                    <div style={{ flex:1, padding:'.35rem .5rem', color:'var(--amber)', borderLeft:'1px solid var(--border)' }}>{m.lex || '—'}</div>
-                  </div>
-                ))}
-              </div>
-              <div style={{ display:'flex', gap:'.4rem', flexWrap:'wrap' }}>
-                <button style={{ ...btnBase, border:'1px solid rgba(74,127,212,.35)', background:'rgba(74,127,212,.1)', color:'var(--blue)' }} onClick={() => onLink(d.portalCustomerId)}>
-                  <span>🔗 Verknuepfen</span><span style={{ fontSize:'.63rem', opacity:.7 }}>Nur ID-Mapping</span>
-                </button>
-                <button style={{ ...btnBase, border:'1px solid rgba(232,160,32,.35)', background:'rgba(232,160,32,.08)', color:'var(--amber)' }} onClick={() => onOverwrite(d.portalCustomerId)}>
-                  <span>↺ Ueberschreiben</span><span style={{ fontSize:'.63rem', opacity:.7 }}>Lexware-Daten → Portal</span>
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-        <div style={{ display:'flex', gap:'.5rem', padding:'1rem 1.25rem', borderTop:'1px solid var(--border)' }}>
-          <button style={{ padding:'.4rem .8rem', borderRadius:7, fontSize:'.78rem', cursor:'pointer', background:'rgba(255,255,255,.04)', border:'1px solid var(--border)', color:'var(--text2)' }} onClick={onForce}>+ Trotzdem neu anlegen</button>
-          <button style={{ padding:'.4rem .8rem', borderRadius:7, fontSize:'.78rem', cursor:'pointer', background:'transparent', border:'1px solid var(--border)', color:'var(--text3)' }} onClick={onCancel}>Abbrechen</button>
-        </div>
+      ))}
+      <div className="ui-aktionen">
+        <button type="button" className="btn btn-secondary" onClick={onForce}>Trotzdem neu anlegen</button>
+        <button type="button" className="btn btn-ghost" onClick={onCancel}>Abbrechen</button>
       </div>
-    </div>
+    </Modal>
   );
 }
 
 function ImportBulkResult({ job, pendingLexDups, onResolveDup, onResolveForce, onForceAll, onClose }) {
   return (
-    <div style={{ background:'var(--bg1)', border:'1px solid var(--border)', borderRadius:9, padding:'1rem', marginBottom:'1rem' }}>
-      <div style={{ display:'flex', gap:'1rem', marginBottom:'.75rem', flexWrap:'wrap', alignItems:'center' }}>
-        <div style={{ display:'flex', gap:'1.25rem' }}>
-          {[
-            { label:'Neu angelegt',  val: job.success ?? 0, color:'var(--green)' },
-            { label:'Schon verknuepft', val: job.alreadyLinked ?? 0, color:'var(--text3)' },
-            { label:'Duplikate',    val: pendingLexDups?.length ?? 0, color:'var(--amber)' },
-            { label:'Fehler',       val: job.errors ?? 0, color:'var(--red2)' },
-          ].map(({ label, val, color }) => (
-            <div key={label} style={{ textAlign:'center' }}>
-              <div style={{ fontSize:'1.15rem', fontWeight:700, color, fontFamily:'DM Mono, monospace' }}>{val}</div>
-              <div style={{ fontSize:'.65rem', color:'var(--text3)' }}>{label}</div>
-            </div>
-          ))}
-        </div>
-        <div style={{ marginLeft:'auto', display:'flex', gap:'.5rem', alignItems:'center' }}>
-          {job.processed < job.total && <span style={{ fontSize:'.72rem', color:'var(--text2)' }}>{job.processed}/{job.total} verarbeitet</span>}
-          {pendingLexDups?.length > 0 && <button onClick={onForceAll} style={{ padding:'.3rem .7rem', borderRadius:6, fontSize:'.75rem', cursor:'pointer', background:'rgba(255,255,255,.05)', border:'1px solid var(--border)', color:'var(--text3)' }}>Alle {pendingLexDups.length} neu anlegen</button>}
-          <button onClick={onClose} style={{ padding:'.3rem .65rem', borderRadius:6, fontSize:'.75rem', cursor:'pointer', background:'var(--bg2)', border:'1px solid var(--border)', color:'var(--text2)' }}>✕</button>
-        </div>
-      </div>
-      {pendingLexDups?.length > 0 && (
-        <div>
-          <div style={{ fontSize:'.72rem', color:'var(--amber)', fontWeight:600, marginBottom:'.4rem', textTransform:'uppercase', letterSpacing:'.06em' }}>⚠ Duplikate — Entscheidung ausstehend</div>
-          {pendingLexDups.map(d => (
-            <div key={d.lexwareId} style={{ background:'rgba(232,160,32,.06)', border:'1px solid rgba(232,160,32,.2)', borderRadius:7, padding:'.5rem .75rem', marginBottom:'.35rem', display:'flex', alignItems:'center', justifyContent:'space-between', gap:'1rem', flexWrap:'wrap' }}>
-              <div>
-                <span style={{ fontSize:'.82rem', color:'var(--text1)', fontWeight:500 }}>{d.lexwareName}</span>
-                {(d.lexwareZip || d.lexwareCity) && <span style={{ fontSize:'.72rem', color:'var(--text3)', marginLeft:'.5rem' }}>{d.lexwareZip} {d.lexwareCity}</span>}
-                <span style={{ fontSize:'.7rem', color:'var(--amber)', marginLeft:'.5rem' }}>{d.duplicates?.length ?? 0} Treffer</span>
-              </div>
-              <div style={{ display:'flex', gap:'.35rem' }}>
-                <button onClick={() => onResolveDup(d)} style={{ padding:'.28rem .65rem', borderRadius:5, fontSize:'.73rem', cursor:'pointer', background:'rgba(74,127,212,.12)', border:'1px solid rgba(74,127,212,.3)', color:'var(--blue)' }}>Vergleichen</button>
-                <button onClick={() => onResolveForce(d.lexwareId)} style={{ padding:'.28rem .65rem', borderRadius:5, fontSize:'.73rem', cursor:'pointer', background:'rgba(255,255,255,.05)', border:'1px solid var(--border)', color:'var(--text3)' }}>Neu anlegen</button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-      {job.errorList?.length > 0 && (
-        <div style={{ marginTop:'.5rem', fontSize:'.75rem', color:'var(--red2)' }}>
-          {job.errorList.length} Fehler beim Import (Details im Backend-Log).
-        </div>
-      )}
+    <LaufErgebnis titel="Import aus Lexware" job={job} onVergleichen={onResolveDup} onNeu={onResolveForce} onAlleNeu={onForceAll} onClose={onClose}
+      zahlen={[['Neu angelegt', job.success], ['Schon verknüpft', job.alreadyLinked], ['Duplikate', pendingLexDups?.length], ['Fehler', job.errors]]}
+      dups={(pendingLexDups || []).map(d => ({ key: d.lexwareId, name: d.lexwareName, zip: d.lexwareZip, city: d.lexwareCity, treffer: d.duplicates?.length ?? 0, roh: d }))}>
+      {job.errorList?.length > 0 && <div className="ui-panel-body" style={{ color: 'var(--err-fg)', borderTop: '1px solid var(--border)' }}>{job.errorList.length} Fehler beim Import (Details im Backend-Log).</div>}
+    </LaufErgebnis>
+  );
+}
+
+function Fortschritt({ text, job }) {
+  const prozent = job?.total ? Math.round((job.processed / job.total) * 100) : 0;
+  return (
+    <div className="ui-aktionen" role="status" style={{ ...KASTEN, fontSize: 15, color: 'var(--text1)' }}>
+      <span>{text}{job ? ` ${job.processed}/${job.total}` : ''}</span>
+      {job && <div style={{ flex: '1 1 160px', height: 6, background: 'var(--bg3)', borderRadius: 3, overflow: 'hidden' }}>
+        <div style={{ height: '100%', background: 'var(--r)', width: `${prozent}%`, transition: 'width .5s' }}/>
+      </div>}
     </div>
   );
 }
@@ -1195,222 +1040,139 @@ function Customers() {
   useEffect(() => () => clearInterval(importPollRef.current), []);
 
   const totalPages = Math.ceil(total / LIMIT);
-  const cbStyle = { cursor:'pointer', accentColor:'var(--r)', width:14, height:14 };
+  const seite = (n) => { setPage(n); load(filters, n, showInactive); };
 
   return (
-    <div>
+    <div className="ui-form" style={{ gap: 16, maxWidth: 1400 }}>
       {detail && <CustomerDetail customer={detail} onClose={() => setDetail(null)} onRefresh={() => load(filters, page, showInactive)}/>}
       {dupModal && <DupModal portalCustomer={dupModal.customer} matches={dupModal.matches} onLink={handleBulkDupLink} onOverwrite={handleBulkDupOverwrite} onForce={handleBulkDupForce} onCancel={() => setDupModal(null)}/>}
       {lexDupModal && <LexwareDupModal lexwareCandidate={lexDupModal} onLink={handleLexLink} onOverwrite={handleLexOverwrite} onForce={handleLexForceFromModal} onCancel={() => setLexDupModal(null)}/>}
-
-      {/* Delete-Bestätigungs-Modal */}
+      {showNewCustomer && <NewCustomerModal onClose={() => setShowNewCustomer(false)} onCreated={() => { setShowNewCustomer(false); load(filters, page, showInactive); }} />}
       {deleteTarget && (
-        <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.85)', zIndex:250, display:'flex', alignItems:'center', justifyContent:'center' }}>
-          <div style={{ background:'var(--bg1)', border:'1px solid rgba(224,80,80,.3)', borderRadius:10, padding:'1.5rem', width:'90%', maxWidth:420 }}>
-            <div style={{ fontWeight:600, color:'var(--text1)', marginBottom:'.6rem', fontSize:'.95rem' }}>Kunde ausblenden?</div>
-            <p style={{ fontSize:'.85rem', color:'var(--text2)', marginBottom:'1.25rem', lineHeight:1.5 }}>
-              <strong style={{ color:'var(--text1)' }}>{deleteTarget.company_name || deleteTarget.name}</strong> wird als inaktiv markiert und aus der normalen Liste ausgeblendet. Keine Daten werden gelöscht.
-            </p>
-            <div style={{ display:'flex', gap:'.5rem' }}>
-              <button disabled={deleteBusy} onClick={() => softDelete(deleteTarget)}
-                style={{ padding:'.4rem .9rem', borderRadius:7, fontSize:'.78rem', cursor:'pointer', background:'var(--r)', border:'none', color:'#fff' }}>
-                {deleteBusy ? '…' : 'Ausblenden'}
-              </button>
-              <button onClick={() => setDeleteTarget(null)}
-                style={{ padding:'.4rem .8rem', borderRadius:7, fontSize:'.78rem', cursor:'pointer', background:'var(--bg2)', border:'1px solid var(--border)', color:'var(--text2)' }}>Abbrechen</button>
-            </div>
+        <Modal title="Kunde ausblenden?" onClose={() => setDeleteTarget(null)} breite={460} ebene={250}>
+          <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: 'var(--text1)' }}>
+            <b>{deleteTarget.company_name || deleteTarget.name}</b> wird als inaktiv markiert und aus der normalen Liste ausgeblendet. Keine Daten werden gelöscht.
+          </p>
+          <div className="ui-aktionen">
+            <button type="button" className="btn btn-primary" disabled={deleteBusy} onClick={() => softDelete(deleteTarget)}>{deleteBusy ? '…' : 'Ausblenden'}</button>
+            <button type="button" className="btn btn-secondary" onClick={() => setDeleteTarget(null)}>Abbrechen</button>
           </div>
-        </div>
+        </Modal>
       )}
 
-      {/* Header */}
-      <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:'1.2rem', flexWrap:'wrap', gap:'.75rem' }}>
-        <div>
-          <h1 style={{ fontSize:'1.15rem', fontWeight:600, color:'var(--text1)' }}>Kunden</h1>
-          <p style={{ color:'var(--text2)', fontSize:'.8rem', marginTop:'.2rem' }}>{total} gesamt</p>
+      <Seitenkopf titel="Kunden" text={`${total.toLocaleString('de-DE')} gesamt`}>
+        <div className="ui-aktionen">
+          <button type="button" className="btn btn-secondary" onClick={() => load(filters, page, showInactive)}>Aktualisieren</button>
+          <button type="button" className="btn btn-secondary" onClick={startLexwareImport} disabled={importBusy}>{importBusy ? 'Import läuft…' : 'Aus Lexware importieren'}</button>
+          <button type="button" className="btn btn-primary" onClick={() => setShowNewCustomer(true)}>+ Neuer Kunde</button>
         </div>
-        <div style={{ display:'flex', gap:'.5rem', flexWrap:'wrap', alignItems:'center' }}>
-          <input value={filters.q} onChange={e => applyFilter('q', e.target.value)} placeholder="Name, PLZ, Ort, E-Mail…"
-            style={{ background:'var(--bg0)', border:'1px solid var(--border)', borderRadius:7, padding:'.3rem .7rem', color:'var(--text1)', fontSize:'.8rem', outline:'none', width:220 }}/>
-          <select value={filters.in_lexware} onChange={e => applyFilter('in_lexware', e.target.value)}
-            style={{ background:'var(--bg0)', border:'1px solid var(--border)', borderRadius:7, padding:'.3rem .6rem', color: filters.in_lexware ? 'var(--text1)' : 'var(--text3)', fontSize:'.8rem', outline:'none' }}>
-            <option value="">Alle Kunden</option>
-            <option value="true">In Lexware</option>
-            <option value="false">Nicht in Lexware</option>
-          </select>
-          <select value={filters.in_ser_fvk} onChange={e => applyFilter('in_ser_fvk', e.target.value)}
-            style={{ background:'var(--bg0)', border:'1px solid var(--border)', borderRadius:7, padding:'.3rem .6rem', color: filters.in_ser_fvk ? 'var(--text1)' : 'var(--text3)', fontSize:'.8rem', outline:'none' }}>
-            <option value="">SER: alle</option>
-            <option value="true">Mit SER (Gaskunden)</option>
-            <option value="false">Ohne SER</option>
-          </select>
-          {/* Toggle: Inaktive anzeigen */}
-          <button onClick={toggleInactive}
-            style={{ padding:'.3rem .65rem', borderRadius:7, fontSize:'.75rem', cursor:'pointer',
-              background: showInactive ? 'rgba(232,160,32,.12)' : 'var(--bg2)',
-              border: showInactive ? '1px solid rgba(232,160,32,.35)' : '1px solid var(--border)',
-              color: showInactive ? 'var(--amber)' : 'var(--text3)' }}>
-            {showInactive ? '⊘ Inaktive ausblenden' : '⊘ Inaktive anzeigen'}
-          </button>
-          <button onClick={startLexwareImport} disabled={importBusy}
-            style={{ padding:'.4rem .8rem', background: importBusy ? 'var(--bg3)' : 'rgba(74,127,212,.1)', border:'1px solid rgba(74,127,212,.35)', borderRadius:8, color:'var(--blue)', fontSize:'.8rem', cursor: importBusy ? 'default' : 'pointer', opacity: importBusy ? .6 : 1 }}>
-            {importBusy ? '⏳ Import läuft…' : '⬇ Aus Lexware importieren'}
-          </button>
-          <button onClick={() => load(filters, page, showInactive)} style={{ padding:'.4rem .8rem', background:'var(--bg2)', border:'1px solid var(--border)', borderRadius:8, color:'var(--text2)', fontSize:'.8rem', cursor:'pointer' }}>↻</button>
-        </div>
-      </div>
+      </Seitenkopf>
 
-      {/* Bulk-Progress */}
-      {bulkBusy && bulkJob && (
-        <div style={{ background:'var(--bg2)', border:'1px solid var(--border)', borderRadius:8, padding:'.6rem 1rem', marginBottom:'.75rem', display:'flex', alignItems:'center', gap:'1rem', fontSize:'.82rem' }}>
-          <span style={{ color:'var(--text3)' }}>⏳</span>
-          <span style={{ color:'var(--text2)' }}>Push läuft… {bulkJob.processed}/{bulkJob.total}</span>
-          <div style={{ flex:1, height:4, background:'var(--bg3)', borderRadius:2, overflow:'hidden' }}>
-            <div style={{ height:'100%', background:'var(--r)', width: `${Math.round((bulkJob.processed/bulkJob.total)*100)}%`, transition:'width .5s' }}/>
-          </div>
-        </div>
-      )}
-      {bulkBusy && !bulkJob && (
-        <div style={{ background:'var(--bg2)', border:'1px solid var(--border)', borderRadius:8, padding:'.6rem 1rem', marginBottom:'.75rem', fontSize:'.82rem', color:'var(--text2)' }}>⏳ Starte Bulk-Push…</div>
-      )}
-
-      {/* Bulk-Ergebnis */}
+      {bulkBusy && <Fortschritt text={bulkJob ? 'Push nach Lexware läuft…' : 'Push nach Lexware startet…'} job={bulkJob} />}
       {bulkJob && !bulkBusy && (
         <BulkResult job={bulkJob} pendingDups={pendingDups} onResolveDup={openDupModal} onResolveForce={handleResolveForce} onForceAll={handleForceAll} onClose={() => { setBulkJob(null); setPendingDups([]); }}/>
       )}
-
-      {/* Lexware-Import Progress */}
-      {importBusy && importJob && (
-        <div style={{ background:'var(--bg2)', border:'1px solid var(--border)', borderRadius:8, padding:'.6rem 1rem', marginBottom:'.75rem', display:'flex', alignItems:'center', gap:'1rem', fontSize:'.82rem' }}>
-          <span style={{ color:'var(--text3)' }}>⏳</span>
-          <span style={{ color:'var(--text2)' }}>Lexware-Import läuft… {importJob.processed}/{importJob.total}</span>
-          <div style={{ flex:1, height:4, background:'var(--bg3)', borderRadius:2, overflow:'hidden' }}>
-            <div style={{ height:'100%', background:'var(--r)', width: `${Math.round((importJob.processed/importJob.total)*100)}%`, transition:'width .5s' }}/>
-          </div>
-        </div>
-      )}
-      {importBusy && !importJob && (
-        <div style={{ background:'var(--bg2)', border:'1px solid var(--border)', borderRadius:8, padding:'.6rem 1rem', marginBottom:'.75rem', fontSize:'.82rem', color:'var(--text2)' }}>⏳ Starte Lexware-Import…</div>
-      )}
-
-      {/* Lexware-Import Ergebnis */}
+      {importBusy && <Fortschritt text={importJob ? 'Lexware-Import läuft…' : 'Lexware-Import startet…'} job={importJob} />}
       {importJob && !importBusy && (
         <ImportBulkResult job={importJob} pendingLexDups={pendingLexDups} onResolveDup={openLexDupModal} onResolveForce={resolveLexForce} onForceAll={handleLexForceAll} onClose={() => { setImportJob(null); setPendingLexDups([]); }}/>
       )}
 
-      {/* Bulk Action Bar */}
-      {selected.size > 0 && (
-        <div style={{ display:'flex', alignItems:'center', gap:'.75rem', background:'var(--bg2)', border:'1px solid var(--border)', borderRadius:8, padding:'.5rem .85rem', marginBottom:'.75rem', flexWrap:'wrap' }}>
-          <span style={{ fontSize:'.82rem', color:'var(--text2)' }}>
-            <span style={{ color:'var(--text1)', fontWeight:600 }}>{selected.size}</span> ausgewählt
-          </span>
-          <button onClick={() => startBulkPush(false)} disabled={bulkBusy}
-            style={{ padding:'.35rem .8rem', borderRadius:7, fontSize:'.78rem', cursor:'pointer', background: bulkBusy ? 'var(--bg3)' : 'var(--r)', border:'none', color:'#fff', opacity: bulkBusy?.6:1 }}>
-            {bulkBusy ? '⏳ Läuft…' : '→ In Lexware pushen'}
-          </button>
-          <button onClick={startInfoMail} disabled={infoJob && !infoJob.finished}
-            style={{ padding:'.35rem .8rem', borderRadius:7, fontSize:'.78rem', cursor:'pointer', background:'rgba(232,160,32,.08)', border:'1px solid rgba(232,160,32,.3)', color:'var(--amber)' }}>
-            ✉ Info-Mail senden
-          </button>
-          <button onClick={() => setSelected(new Set())} style={{ padding:'.3rem .6rem', borderRadius:6, fontSize:'.75rem', cursor:'pointer', background:'transparent', border:'1px solid var(--border)', color:'var(--text3)' }}>Auswahl aufheben</button>
-          <button onClick={selectNonLex} style={{ padding:'.3rem .6rem', borderRadius:6, fontSize:'.75rem', cursor:'pointer', background:'transparent', border:'1px solid var(--border)', color:'var(--text3)' }}>Alle ohne LEX</button>
-        </div>
-      )}
-
       {/* Info-Mail-Versand aus der Auswahl */}
       {infoJob && (
-        <div style={{ display:'flex', alignItems:'flex-start', gap:'.75rem', background:'var(--bg2)', border:'1px solid var(--border)', borderRadius:8, padding:'.5rem .85rem', marginBottom:'.75rem', fontSize:'.82rem', color:'var(--text2)' }}>
-          <div style={{ flex:1 }}>
-            ✉ {infoJob.finished ? 'Info-Mail fertig: ' : 'Info-Mail wird versendet: '}{infoJob.done}/{infoJob.total} · {infoJob.sent} gesendet · {infoJob.errors.length} Fehler
+        <div role="status" style={{ ...KASTEN, display: 'flex', alignItems: 'flex-start', gap: 12, fontSize: 15, color: 'var(--text1)' }}>
+          <div style={{ flex: 1 }}>
+            {infoJob.finished ? 'Info-Mail fertig: ' : 'Info-Mail wird versendet: '}{infoJob.done}/{infoJob.total} · {infoJob.sent} gesendet · {infoJob.errors.length} Fehler
             {infoJob.skipped > 0 && <> · {infoJob.skipped} übersprungen (bereits angeschrieben oder ohne Mailadresse)</>}
             {infoJob.errors.length > 0 && (
-              <ul style={{ color:'var(--red2)', margin:'.3rem 0 0', paddingLeft:'1.1rem' }}>
+              <ul style={{ color: 'var(--err-fg)', margin: '6px 0 0', paddingLeft: 18 }}>
                 {infoJob.errors.map((e, i) => <li key={i}>{e.customer_number} · {e.recipient}: {e.error}</li>)}
               </ul>
             )}
           </div>
-          {infoJob.finished && <button onClick={() => setInfoJob(null)} style={{ padding:'.2rem .55rem', borderRadius:6, fontSize:'.75rem', cursor:'pointer', background:'transparent', border:'1px solid var(--border)', color:'var(--text3)' }}>✕</button>}
+          {infoJob.finished && <button type="button" className="btn btn-ghost btn-sm" aria-label="Meldung schließen" onClick={() => setInfoJob(null)}>✕</button>}
         </div>
       )}
 
-      {error && <div style={{ background:'rgba(224,80,80,.08)', border:'1px solid rgba(224,80,80,.3)', borderRadius:9, padding:'.75rem 1rem', color:'var(--red2)', fontSize:'.85rem', marginBottom:'1rem' }}>✗ {error}</div>}
+      {error && <Meldung msg={{ ok: false, text: error }} />}
 
-      {loading ? <div style={{ color:'var(--text3)', textAlign:'center', padding:'3rem' }}>Lade Kunden…</div> : (
-        <div style={{ background:'var(--bg1)', border:'1px solid var(--border)', borderRadius:9, overflow:'hidden' }}>
-          <div style={{ overflowX:'auto' }}>
-            <table style={{ width:'100%', borderCollapse:'collapse' }}>
+      <Panel>
+        <div className="ui-panel-body ui-aktionen">
+          <input className="form-input" type="search" style={{ flex: '1 1 240px', width: 'auto' }} aria-label="Kunden suchen" value={filters.q} onChange={e => applyFilter('q', e.target.value)} placeholder="Name, PLZ, Ort, E-Mail…"/>
+          <select className="form-select" style={{ width: 'auto' }} aria-label="Lexware" value={filters.in_lexware} onChange={e => applyFilter('in_lexware', e.target.value)}>
+            <option value="">Lexware: alle</option>
+            <option value="true">In Lexware</option>
+            <option value="false">Nicht in Lexware</option>
+          </select>
+          <select className="form-select" style={{ width: 'auto' }} aria-label="SER" value={filters.in_ser_fvk} onChange={e => applyFilter('in_ser_fvk', e.target.value)}>
+            <option value="">SER: alle</option>
+            <option value="true">Mit SER (Gaskunden)</option>
+            <option value="false">Ohne SER</option>
+          </select>
+          <label className="ui-check"><input type="checkbox" checked={showInactive} onChange={toggleInactive}/> Inaktive anzeigen</label>
+          <button type="button" className="ui-link" style={{ marginLeft: 'auto', fontSize: 14 }} disabled={bulkBusy} onClick={selectNonLex}>Alle ohne Lexware auswählen</button>
+        </div>
+
+        <SelectionBar count={selected.size} noun="Kunden" onClear={() => setSelected(new Set())}>
+          <button type="button" className="btn" onClick={() => startBulkPush(false)} disabled={bulkBusy}>{bulkBusy ? 'Läuft…' : 'In Lexware pushen'}</button>
+          <button type="button" className="btn" onClick={startInfoMail} disabled={infoJob && !infoJob.finished}>Info-Mail senden</button>
+        </SelectionBar>
+
+        {loading ? <Laedt text="Lade Kunden…" /> : (
+          <div style={{ overflowX: 'auto', borderTop: '1px solid var(--border)' }}>
+            <table className="ui-table" style={{ minWidth: 980 }}>
               <thead>
-                <tr style={{ background:'var(--bg2)', borderBottom:'1px solid var(--border)' }}>
-                  <th style={{ padding:'.5rem .65rem', width:32 }}>
-                    <input type="checkbox" style={cbStyle} checked={allSelected} onChange={toggleAll} title="Alle auf dieser Seite"/>
-                  </th>
-                  {['Name','PLZ / Ort','KD-Nr','SER','LEX','First Login','Letzte Best.',''].map(h => (
-                    <th key={h} style={{ textAlign:'left', padding:'.5rem .65rem', fontSize:'.65rem', textTransform:'uppercase', letterSpacing:'.08em', color:'var(--text3)', fontFamily:'DM Mono, monospace', whiteSpace:'nowrap' }}>{h}</th>
-                  ))}
+                <tr>
+                  <th style={{ width: 40 }}><input type="checkbox" style={CB} checked={allSelected} onChange={toggleAll} title="Alle auf dieser Seite" aria-label="Alle auf dieser Seite auswählen"/></th>
+                  <th>Name</th><th>PLZ / Ort</th><th>KD-Nr</th><th>SER</th><th>Lexware</th><th>Erster Login</th><th>Letzte Best.</th><th />
                 </tr>
               </thead>
               <tbody>
                 {customers.map(c => {
                   const isInactive = !!c.deleted_at;
+                  const name = c.company_name||c.name||`${c.last_name||''} ${c.first_name||''}`.trim();
                   return (
-                    <tr key={c.id}
-                      style={{ borderBottom:'1px solid rgba(255,255,255,.04)', cursor: isInactive ? 'default' : 'pointer',
-                        background: isInactive ? 'rgba(255,255,255,.01)' : selected.has(c.id) ? 'rgba(184,49,31,.06)' : 'transparent',
-                        opacity: isInactive ? 0.45 : 1 }}
+                    <tr key={c.id} className={selected.has(c.id) ? 'is-selected' : undefined}
+                      style={{ cursor: isInactive ? 'default' : 'pointer', opacity: isInactive ? .6 : 1 }}
                       onClick={() => !isInactive && setDetail(c)}>
-                      <td style={{ padding:'.5rem .65rem' }} onClick={e => { e.stopPropagation(); if (!isInactive) toggleOne(c.id); }}>
-                        {!isInactive && <input type="checkbox" style={cbStyle} checked={selected.has(c.id)} onChange={() => toggleOne(c.id)}/>}
+                      <td onClick={e => { e.stopPropagation(); if (!isInactive && e.target === e.currentTarget) toggleOne(c.id); }}>
+                        {!isInactive && <input type="checkbox" style={CB} aria-label={`${name} auswählen`} checked={selected.has(c.id)} onChange={() => toggleOne(c.id)}/>}
                       </td>
-                      <td style={{ padding:'.5rem .65rem', fontSize:'.85rem', color: isInactive ? 'var(--text3)' : 'var(--text1)', fontWeight:500, maxWidth:200, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
-                        {c.company_name||c.name||`${c.last_name||''} ${c.first_name||''}`.trim()}
-                        {isInactive && <span style={{ marginLeft:'.4rem', fontSize:'.65rem', color:'var(--text3)', fontFamily:'DM Mono, monospace' }}>inaktiv</span>}
-                        {c.barzahler && <span title="Barzahler" style={{ marginLeft:'.4rem', fontSize:'.62rem', fontWeight:700, color:'var(--r)', border:'1px solid var(--r)', borderRadius:4, padding:'0 .25rem' }}>BAR</span>}
+                      <td style={{ maxWidth: 320 }}>
+                        <span className="ui-aktionen" style={{ gap: 6 }}><b style={{ overflowWrap: 'anywhere' }}>{name}</b>{isInactive && <Tag>inaktiv</Tag>}{c.barzahler && <Tag tone="warn">Barzahler</Tag>}</span>
                       </td>
-                      <td style={{ padding:'.5rem .65rem', fontSize:'.8rem', color:'var(--text2)' }}>{c.billing_zip} {c.billing_city}</td>
-                      <td style={{ padding:'.5rem .65rem', fontFamily:'DM Mono, monospace', fontSize:'.75rem', color:'var(--text3)' }} title={c.customer_number ? 'SER-Nr ' + c.customer_number : ''}>{c.lexware_customer_number || c.customer_number}</td>
-                      <td style={{ padding:'.5rem .65rem' }}><SerBadge in_ser_fvk={c.in_ser_fvk}/></td>
-                      <td style={{ padding:'.5rem .65rem' }}><LexBadge in_lexware={c.in_lexware}/></td>
-                      <td style={{ padding:'.5rem .65rem', fontSize:'.78rem', whiteSpace:'nowrap', color: c.first_login_at ? 'var(--green)' : 'var(--text3)' }}
-                        title={c.first_login_at ? 'Erster Shop-Login am ' + new Date(c.first_login_at).toLocaleString('de-DE') : 'Noch nicht im Shop angemeldet'}>
-                        {c.first_login_at ? '✓ ' + new Date(c.first_login_at).toLocaleDateString('de-DE') : '✗'}
+                      <td>{c.billing_zip} {c.billing_city}</td>
+                      <td title={c.customer_number ? 'SER-Nr ' + c.customer_number : ''}>{c.lexware_customer_number || c.customer_number}</td>
+                      <td><SerTag an={c.in_ser_fvk}/></td>
+                      <td><LexTag an={c.in_lexware}/></td>
+                      <td style={{ whiteSpace: 'nowrap' }} title={c.first_login_at ? 'Erster Shop-Login am ' + new Date(c.first_login_at).toLocaleString('de-DE') : 'Noch nicht im Shop angemeldet'}>
+                        {c.first_login_at ? datumDe(c.first_login_at) : <span className="ui-table-sub">noch nie</span>}
                       </td>
-                      <td style={{ padding:'.5rem .65rem', fontSize:'.78rem', color:'var(--text2)' }}>{c.datum_letzte_lieferung ? new Date(c.datum_letzte_lieferung).toLocaleDateString('de-DE') : '—'}</td>
-                      <td style={{ padding:'.5rem .65rem', display:'flex', gap:'.35rem', alignItems:'center' }}>
-                        {!isInactive && (
-                          <>
-                            <button onClick={e => { e.stopPropagation(); setDetail(c); }} style={{ padding:'.2rem .5rem', borderRadius:5, fontSize:'.75rem', background:'transparent', border:'1px solid var(--border)', color:'var(--text2)', cursor:'pointer' }}>Detail</button>
-                            <button onClick={e => { e.stopPropagation(); setDeleteTarget(c); }} style={{ padding:'.2rem .45rem', borderRadius:5, fontSize:'.75rem', background:'transparent', border:'1px solid rgba(224,80,80,.2)', color:'var(--text3)', cursor:'pointer' }} title="Ausblenden">🗑</button>
-                          </>
-                        )}
-                        {isInactive && (
-                          <button onClick={e => { e.stopPropagation(); restoreCustomer(c); }} style={{ padding:'.2rem .5rem', borderRadius:5, fontSize:'.75rem', background:'rgba(46,189,122,.08)', border:'1px solid rgba(46,189,122,.25)', color:'var(--green)', cursor:'pointer' }}>↺ Wiederherstellen</button>
-                        )}
+                      <td>{datumDe(c.datum_letzte_lieferung)}</td>
+                      <td>
+                        <span className="ui-aktionen" style={{ gap: 6, justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
+                          {!isInactive && <>
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={e => { e.stopPropagation(); setDetail(c); }}>Öffnen</button>
+                            <button type="button" className="btn btn-ghost btn-sm" onClick={e => { e.stopPropagation(); setDeleteTarget(c); }}>Ausblenden</button>
+                          </>}
+                          {isInactive && <button type="button" className="btn btn-secondary btn-sm" onClick={e => { e.stopPropagation(); restoreCustomer(c); }}>Wiederherstellen</button>}
+                        </span>
                       </td>
                     </tr>
                   );
                 })}
-                {customers.length === 0 && <tr><td colSpan={9} style={{ padding:'2rem', textAlign:'center', color:'var(--text3)', fontSize:'.82rem' }}>Keine Kunden gefunden.</td></tr>}
+                {customers.length === 0 && <tr><td colSpan={9} style={{ padding: 28, textAlign: 'center', color: 'var(--text2)' }}>Keine Kunden gefunden.</td></tr>}
               </tbody>
             </table>
           </div>
-          {totalPages > 1 && (
-            <div style={{ display:'flex', justifyContent:'center', gap:'.5rem', padding:'.75rem', borderTop:'1px solid var(--border)' }}>
-              <button disabled={page===0} onClick={() => { setPage(p=>{const n=p-1; load(filters,n,showInactive); return n;})}} style={{ padding:'.3rem .7rem', borderRadius:6, background:'var(--bg2)', border:'1px solid var(--border)', color:'var(--text2)', cursor:'pointer', fontSize:'.8rem' }}>← Zurück</button>
-              <span style={{ fontSize:'.8rem', color:'var(--text3)', padding:'.3rem .5rem' }}>{page+1} / {totalPages}</span>
-              <button disabled={page>=totalPages-1} onClick={() => { setPage(p=>{const n=p+1; load(filters,n,showInactive); return n;})}} style={{ padding:'.3rem .7rem', borderRadius:6, background:'var(--bg2)', border:'1px solid var(--border)', color:'var(--text2)', cursor:'pointer', fontSize:'.8rem' }}>Weiter →</button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {showNewCustomer && <NewCustomerModal onClose={() => setShowNewCustomer(false)} onCreated={(c) => { setShowNewCustomer(false); load(filters, page, showInactive); }} />}
-
-      {selected.size === 0 && !bulkBusy && (
-        <div style={{ marginTop:'.75rem' }}>
-          <button onClick={selectNonLex} style={{ padding:'.3rem .65rem', borderRadius:6, fontSize:'.75rem', cursor:'pointer', background:'var(--bg2)', border:'1px solid var(--border)', color:'var(--text3)' }}>Alle ohne LEX auswählen</button>
-          <button onClick={() => setShowNewCustomer(true)} style={{ padding:'.3rem .75rem', borderRadius:6, fontSize:'.75rem', cursor:'pointer', background:'var(--blue)', border:'none', color:'#fff', fontWeight:600 }}>+ Neuer Kunde</button>
-        </div>
-      )}
+        )}
+        {!loading && totalPages > 1 && (
+          <div className="ui-panel-body ui-aktionen" style={{ justifyContent: 'center', borderTop: '1px solid var(--border)' }}>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={page === 0} onClick={() => seite(page - 1)}>← Zurück</button>
+            <span style={{ fontSize: 14, color: 'var(--text2)' }}>Seite {page + 1} von {totalPages}</span>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={page >= totalPages - 1} onClick={() => seite(page + 1)}>Weiter →</button>
+          </div>
+        )}
+      </Panel>
     </div>
   );
 }
