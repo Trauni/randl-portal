@@ -27,7 +27,6 @@ const financeCustomersRouter = require('./src/routes/api/finance/customers');
 const financeRhythmRouter = require('./src/routes/api/finance/delivery-rhythm');
 const financeNewsRouter = require('./src/routes/api/finance/news');
 const financeInfoMailRouter = require('./src/routes/api/finance/info-mail');
-const financeWidmannRouter = require('./src/routes/api/finance/widmann-bestand');
 const financeArticleContentRouter = require('./src/routes/api/finance/article-content');
 const financePriceToolRouter = require('./src/routes/api/finance/price-tool');
 const financeArtikelstammRouter = require('./src/routes/api/finance/artikelstamm');
@@ -142,7 +141,6 @@ app.use('/api/finance/customers', requireArea('gashandel'), financeCustomersRout
 app.use('/api/finance/delivery-rhythm', requireArea('gashandel'), financeRhythmRouter);
 app.use('/api/finance/news', requireArea('gashandel'), financeNewsRouter);
 app.use('/api/finance/info-mail', requireArea('gashandel'), financeInfoMailRouter);
-app.use('/api/finance/widmann-bestand', requireArea('gashandel'), financeWidmannRouter);
 app.use('/api/finance/article-content', requireArea('gashandel'), financeArticleContentRouter);
 app.use('/api/finance/price-tool', requireArea('gashandel.preise'), financePriceToolRouter);
 app.use('/api/finance/artikelstamm', requireArea('artikel.bearbeiten'), financeArtikelstammRouter);
@@ -154,7 +152,6 @@ app.use('/api/wawi', requireArea('artikel.lesen'), require('./src/routes/api/waw
   abgleich: require('./src/services/wawiAbgleich'),
   reservierung: require('./src/services/wawiReservierung'),
   warnung: require('./src/services/wawiWarnung'),
-  widmann: require('./src/services/wawiWidmann'),
   artikel: require('./src/services/wawiArtikel'),
   bild: require('./src/services/wawiArtikelBild'),
   einkauf: require('./src/services/wawiEinkauf'),
@@ -229,6 +226,8 @@ app.use('/api/fahrer-touren', requireArea('fahrer.geraete'), require('./src/rout
   store: require('./src/services/fahrerTourPlanung'),
   // Testphase (#518): erledigte, von SER akzeptierte Bestellungen bleiben für Touren wählbar. Abschalten mit TOUR_ERLEDIGTE_AKZEPTIERTE=0.
   erledigteAkzeptierte: process.env.TOUR_ERLEDIGTE_AKZEPTIERTE !== '0',
+  // Stichtag „Bestellungen ab“ (Disposition → Einstellungen): ältere Bestellungen sind für Touren und Reservierungen erledigt
+  einstellungen: require('./src/services/fahrerEinstellungen'),
   // #686: Telefon und Barzahler für den A4-Ausdruck
   holeKundenstamm,
   holeBestellungen: async () => {
@@ -367,11 +366,12 @@ internalApp.post('/internal/customers/:id/push-ser', async (req, res) => {
     return res.status(401).json({ error: 'Unauthorized' });
   }
   try {
-    const result = await pushCustomerToSer(req.params.id, req.body);
+    // Aus dem Shop nur Kunden, die schon mit SER verknuepft sind – neu anlegen bleibt Sache des Bueros.
+    const result = await pushCustomerToSer(req.params.id, req.body, { nurVerknuepfte: true });
     res.json({ success: true, ...result });
   } catch (err) {
     console.error('[Internal SER-Push] Fehler:', err.message);
-    if (err.statusCode === 404 || err.statusCode === 400) {
+    if (err.statusCode === 404 || err.statusCode === 400 || err.statusCode === 409) {
       return res.status(err.statusCode).json({ error: err.message });
     }
     res.status(500).json({ error: 'SER Push fehlgeschlagen: ' + err.message });

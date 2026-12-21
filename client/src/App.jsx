@@ -16,7 +16,6 @@ import Customers       from './components/pages/finance/Customers';
 import DeliveryRhythm from './components/pages/finance/DeliveryRhythm';
 import ShopNews from './components/pages/finance/ShopNews';
 import InfoMail from './components/pages/finance/InfoMail';
-import WidmannBestand from './components/pages/finance/WidmannBestand';
 import EinkaufspreiseWeiter from './components/pages/finance/EinkaufspreiseWeiter';
 import ArtikelListe from './components/pages/finance/ArtikelListe';
 import ArtikelDetail from './components/pages/finance/ArtikelDetail';
@@ -107,7 +106,6 @@ function AppRoutes() {
         <Route path="finance/rhythmus"  element={<DeliveryRhythm />} />
         <Route path="finance/mitteilungen" element={<ShopNews />} />
         <Route path="finance/info-mail" element={<InfoMail />} />
-        <Route path="finance/widmann-bestand" element={<WidmannBestand />} />
         {/* Alte Seiten Artikelstamm, Produkte und Einkaufspreise sind in „Artikel“ aufgegangen (#606) */}
         <Route path="gashandel/artikel" element={<Navigate to="/gashandel/artikel/liste" replace />} />
         <Route path="gashandel/artikel/liste" element={<ArtikelListe />} />

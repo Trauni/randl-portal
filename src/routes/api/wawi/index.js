@@ -11,8 +11,6 @@
  *   GET   /journal.csv               dasselbe als CSV (Filter auch bereich; Einstand nur mit artikel.einkauf)
  *   GET   /inventur/vorlage?ort=ID   Zählvorlage: Artikel mit Bestand oder Schwelle, Soll, Mindest, reserviert (lager.inventur, PR 7)
  *   GET   /inventuren?ort=ID         gebuchte Inventuren mit Summe nachliefern; /inventuren/:id Zeilen; /inventuren/:id.md Liste zum Bestellen
- *   GET   /widmann                   Widmann-Liste mit vorgeschlagenem Stamm-Artikel             (lager.einstellungen, PR 7)
- *   POST  /widmann/uebernehmen       { zuordnung: [{ itemId, artikelNr }] } → Mindestbestände am Ort Widmann (lager.einstellungen)
  *   GET   /bilder                    Vorschaubild je Artikel (Ansicht „Bilder“, PR 8)
  *   GET   /artikel/:nr/bilder        Bilder eines Artikels; POST hochladen (artikel.bearbeiten, Feld „bilder“)
  *   PUT   /bilder/:id/vorschaubild   DELETE /bilder/:id (weich)                   (artikel.bearbeiten)
@@ -70,7 +68,7 @@ const sicher = (fn) => async (req, res) => {
  * warnung: Schnittstelle wie services/wawiWarnung.js (pruefeBald, fuerOrt, warnungenJeOrt, uebersicht, pflege, schwellen, setzeSchwelle)
  * darf(req, recht): Recht der angemeldeten Person
  */
-function erstelleWawiRouter({ store, abgleich, reservierung, warnung, widmann, artikel, bild, einkauf, darf }) {
+function erstelleWawiRouter({ store, abgleich, reservierung, warnung, artikel, bild, einkauf, darf }) {
   const router = express.Router();
 
   const recht = (r) => (req, res, next) => (darf(req, r) ? next() : res.status(403).json({ error: 'Keine Berechtigung' }));
@@ -96,8 +94,6 @@ function erstelleWawiRouter({ store, abgleich, reservierung, warnung, widmann, a
       ich: req.session?.user?.username || null,
       rechte: { buchen: darf(req, 'lager.buchen'), inventur: darf(req, 'lager.inventur'), einstellungen: darf(req, 'lager.einstellungen'), artikelBearbeiten: darf(req, 'artikel.bearbeiten'), entnahme: darf(req, 'lager.entnahme'), einkauf: darf(req, 'artikel.einkauf') },
       standardLagerId: s.werte.standard_lager_id ? Number(s.werte.standard_lager_id) : null,
-      // PR 7: alte Widmann-Seite und -Kachel leiten auf die Inventur am Ort Widmann um, wenn der Schalter an ist
-      widmann: sichtbar && s.werte.widmann_neu === '1' ? { neu: true, ortId: (await store.orte()).find((o) => o.schluessel === 'widmann')?.id ?? null } : { neu: false, ortId: null },
       // #685: Flaschenkonto in der Kundenansicht nur mit eigenem Schalter
       flaschenkonto: sichtbar && s.werte.flaschenkonto === '1',
     });
@@ -201,12 +197,6 @@ function erstelleWawiRouter({ store, abgleich, reservierung, warnung, widmann, a
     const d = await store.inventurMitZeilen(req.params.id);
     if (!d) return res.status(404).json({ error: 'Inventur nicht gefunden' });
     res.json(d);
-  }));
-
-  // Widmann-Liste als Schwellen am Ort Widmann übernehmen (PR 7)
-  router.get('/widmann', recht('lager.einstellungen'), sicher(async (req, res) => res.json(await widmann.vorschlag())));
-  router.post('/widmann/uebernehmen', recht('lager.einstellungen'), sicher(async (req, res) => {
-    res.json(await widmann.uebernehmen(req.body?.zuordnung, benutzer(req)));
   }));
 
   // ---------- Artikel und Kunde (PR 8) ----------

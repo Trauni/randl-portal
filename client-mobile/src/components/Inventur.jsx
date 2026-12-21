@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ClipboardList, Check, Plus } from 'lucide-react'
 
-// #682 PR 7: Inventur am Handy für jeden Lagerort (Recht lager.inventur). Wie die Widmann-Zählung:
+// #682 PR 7: Inventur am Handy für jeden Lagerort (Recht lager.inventur).
 // je Artikel gezählt, bei Außenlagern „davon reserviert“, „nachliefern“ live. Gebucht wird nur die Differenz.
 // Suchfeld: filtert die Liste und fügt jeden Artikel mit Bestand hinzu, der an diesem Ort noch nicht steht (Soll 0).
 

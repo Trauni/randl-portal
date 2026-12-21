@@ -1,11 +1,10 @@
 /**
  * Warenwirtschaft (#682, PR 7): Regeln rund um die Inventur, ohne Datenbank.
- *   nachliefern        gleiche Rechnung wie die Widmann-Zählung (utils/widmannNachliefern.js), aber mit Dezimalzahlen
+ *   nachliefern        Mindest minus (gezählt minus reserviert), nie unter 0, mit Dezimalzahlen
  *   ueberfaellig       Lagerorte, deren Rhythmus (inventur_tage) abgelaufen ist
  *   pruefeReserviert   „davon reserviert“ aus der Zählung
  *   inventurZeilenKopf Zeilen für lager_inventur_zeile aus dem Ergebnis von inventurZeilen()
- *   widmannZuordnung   Widmann-Liste → Stamm-Artikel (Lexware-Nummer, sonst gleicher Name)
- *   inventurMarkdown   Liste zum Bestellen (wie der Markdown-Export der Widmann-Seite)
+ *   inventurMarkdown   Liste zum Bestellen (Markdown)
  */
 const { WawiFehler, menge } = require('./wawiRegeln');
 
@@ -77,29 +76,7 @@ function inventurZeilenKopf(gezaehlt, eingabe, artikel, mindest = new Map()) {
 const normal = (s) => String(s || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]/g, '');
 
 /**
- * Widmann-Liste → Stamm-Artikel. Zuerst die Lexware-Nummer (= artikel_nr), sonst gleicher Name (ohne Leerzeichen
- * und Satzzeichen). Mehrdeutig oder nichts gefunden: null, dann wählt der Mensch.
- * items: [{ id, name, mindestbestand, lexware_article_number }]; artikel: [{ artikel_nr, bezeichnung, typ }]
- * @returns [{ item, artikelNr|null, wie: 'nummer'|'name'|null }]
- */
-function widmannZuordnung(items, artikel) {
-  const nachNr = new Map(artikel.map((a) => [String(a.artikel_nr), a]));
-  const nachName = new Map();
-  for (const a of artikel) {
-    const k = normal(a.bezeichnung);
-    if (!k) continue;
-    nachName.set(k, nachName.has(k) ? null : a); // doppelt = mehrdeutig
-  }
-  return items.map((item) => {
-    const nr = String(item.lexware_article_number || '').trim();
-    if (nr && nachNr.has(nr)) return { item, artikelNr: nr, wie: 'nummer' };
-    const a = nachName.get(normal(item.name));
-    return a ? { item, artikelNr: a.artikel_nr, wie: 'name' } : { item, artikelNr: null, wie: null };
-  });
-}
-
-/**
- * Markdown zum Bestellen, wie der Export der Widmann-Seite.
+ * Markdown zum Bestellen.
  * kopf: { ort_name, wirksam_am, gezaehlt_von, von_name, notiz }; zeilen: [{ artikel_nr, bezeichnung, zustand, mindest, gezaehlt, reserviert }]
  */
 function inventurMarkdown(kopf, zeilen) {
@@ -121,4 +98,4 @@ function inventurMarkdown(kopf, zeilen) {
   return md;
 }
 
-module.exports = { nachliefern, basisZustand, ueberfaellig, pruefeReserviert, inventurZeilenKopf, widmannZuordnung, inventurMarkdown, normal };
+module.exports = { nachliefern, basisZustand, ueberfaellig, pruefeReserviert, inventurZeilenKopf, inventurMarkdown, normal };
