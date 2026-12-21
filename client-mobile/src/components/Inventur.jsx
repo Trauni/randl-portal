@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { ClipboardList, Check } from 'lucide-react'
+import { ClipboardList, Check, Plus } from 'lucide-react'
 
-// #682 PR 7: Inventur am Handy für jeden Lagerort (Recht lager.inventur). 
+// #682 PR 7: Inventur am Handy für jeden Lagerort (Recht lager.inventur).
 // je Artikel gezählt, bei Außenlagern „davon reserviert“, „nachliefern“ live. Gebucht wird nur die Differenz.
+// Suchfeld: filtert die Liste und fügt jeden Artikel mit Bestand hinzu, der an diesem Ort noch nicht steht (Soll 0).
 
 const ZUSTAND = { voll: 'Voll', leer: 'Leergut', stueck: 'Stück' }
 const MIT_BESTAND = ['lager', 'aussenlager', 'fahrzeug']
@@ -27,6 +28,8 @@ export default function Inventur({ startOrtId = null, titel = 'Inventur' }) {
   const [fehler, setFehler] = useState('')
   const [fertig, setFertig] = useState(null)
   const [runde, setRunde] = useState(0)
+  const [stamm, setStamm] = useState([])
+  const [suche, setSuche] = useState('')
 
   useEffect(() => {
     holen('/orte').then((d) => {
@@ -37,8 +40,12 @@ export default function Inventur({ startOrtId = null, titel = 'Inventur' }) {
   }, [])
 
   useEffect(() => {
+    holen('/artikel').then((d) => setStamm(d.artikel.filter((a) => a.aktiv))).catch(() => {})
+  }, [])
+
+  useEffect(() => {
     if (!ortId) return
-    setZeilen(null); setWerte({}); setFehler('')
+    setZeilen(null); setWerte({}); setFehler(''); setSuche('')
     holen(`/inventur/vorlage?ort=${ortId}`).then((d) => {
       setZeilen(d.zeilen)
       setWerte(Object.fromEntries(d.zeilen.filter((z) => z.reserviert != null).map((z) => [z.artikel_nr, { reserviert: String(z.reserviert) }])))
@@ -52,6 +59,14 @@ export default function Inventur({ startOrtId = null, titel = 'Inventur' }) {
   const nachJe = (z) => nachliefern(z.mindest, zahl(werte[z.artikel_nr]?.[basis(z.typ)]), zahl(werte[z.artikel_nr]?.reserviert))
   const offen = gezaehlt.map((z) => ({ z, n: nachJe(z) })).filter((x) => x.n > 0)
   const summe = offen.reduce((s, x) => s + x.n, 0)
+  const q = suche.trim().toLowerCase()
+  const passt = (a) => !q || `${a.artikel_nr} ${a.bezeichnung} ${a.gasart || ''}`.toLowerCase().includes(q)
+  const imZaehlen = new Set((zeilen || []).map((z) => z.artikel_nr))
+  const zumHinzufuegen = q ? stamm.filter((a) => !imZaehlen.has(a.artikel_nr) && passt(a)).slice(0, 15) : []
+  const hinzufuegen = (a) => {
+    setZeilen((zs) => [{ artikel_id: a.id, artikel_nr: a.artikel_nr, bezeichnung: a.bezeichnung, typ: a.typ, gasart: a.gasart, zustaende: a.zustaende, soll: { voll: 0, leer: 0, stueck: 0 }, mindest: null, reserviert: null }, ...zs])
+    setSuche('')
+  }
 
   const buchen = async () => {
     setBusy(true); setFehler('')
@@ -75,7 +90,7 @@ export default function Inventur({ startOrtId = null, titel = 'Inventur' }) {
         <div className="card">
           <strong>Nachliefern: {fertig.summe}</strong>
           {fertig.offen.length ? <ul>{fertig.offen.map((t) => <li key={t}>{t}</li>)}</ul> : <span className="card-sub">Nichts nachzuliefern.</span>}
-          <span className="card-sub">{fertig.differenzen} {fertig.differenzen === 1 ? 'Differenz' : 'Differenzen'} zum Bestand gebucht. Die Liste zum Bestellen steht am PC unter Warenwirtschaft → Inventur.</span>
+          <span className="card-sub">{fertig.differenzen} {fertig.differenzen === 1 ? 'Differenz' : 'Differenzen'} zum Bestand gebucht. Bestellen am PC unter Warenwirtschaft → Bestellvorschlag.</span>
         </div>
         <button type="button" className="link-btn" onClick={() => { setFertig(null); setNotiz(''); setRunde((r) => r + 1) }}>Neue Zählung</button>
       </section>
@@ -99,9 +114,22 @@ export default function Inventur({ startOrtId = null, titel = 'Inventur' }) {
       {zeilen && (
         <>
           {summe > 0 && <div className="card"><strong>Nachliefern: {summe}</strong><span className="card-sub">{offen.map((x) => `${x.z.bezeichnung}: ${x.n}`).join(' · ')}</span></div>}
-          <p className="hint">Nur Eingetragenes wird gezählt; leer bleibt, wie es ist.</p>
+          <p className="hint">Nur Eingetragenes wird gezählt; leer bleibt, wie es ist. Fehlt ein Artikel, oben suchen und hinzufügen.</p>
+          <input type="search" className="qty-input" style={{ width: '100%', marginBottom: 8 }} placeholder="Artikel suchen (Name, Nummer, Gasart)" value={suche} onChange={(e) => setSuche(e.target.value)} />
+          {zumHinzufuegen.length > 0 && (
+            <ul className="card-list">
+              {zumHinzufuegen.map((a) => (
+                <li key={a.artikel_nr} className="card">
+                  <button type="button" className="link-btn" style={{ display: 'flex', alignItems: 'center', gap: 6, textAlign: 'left' }} onClick={() => hinzufuegen(a)}>
+                    <Plus size={16} /><span>{a.bezeichnung}<span className="card-sub"> · {a.artikel_nr}</span></span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {q && !zumHinzufuegen.length && !zeilen.some(passt) && <p className="hint">Kein Artikel mit Bestand gefunden.</p>}
           <ul className="card-list">
-            {zeilen.map((z) => {
+            {zeilen.filter(passt).map((z) => {
               const w = werte[z.artikel_nr] || {}
               const n = nachJe(z)
               return (
@@ -125,7 +153,7 @@ export default function Inventur({ startOrtId = null, titel = 'Inventur' }) {
                 </li>
               )
             })}
-            {!zeilen.length && <li className="card"><span>An diesem Ort ist noch nichts gebucht und keine Schwelle gesetzt. Bitte am PC zählen (Warenwirtschaft → Inventur).</span></li>}
+            {!zeilen.length && <li className="card"><span>An diesem Ort ist noch nichts gebucht und keine Schwelle gesetzt. Oben Artikel suchen und hinzufügen.</span></li>}
           </ul>
           <label className="note-label">Notiz
             <textarea value={notiz} maxLength={500} onChange={(e) => setNotiz(e.target.value)} rows={2} style={{ width: '100%' }} />
