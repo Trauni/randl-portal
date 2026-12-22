@@ -146,7 +146,7 @@ function Stopp({ s, index, anzahl, gesperrt, namen, onHoch, onRunter, onEntferne
   );
 }
 
-function OffeneBestellungen({ offen, auswahl, setAuswahl, onHinzu, aktiv }) {
+function OffeneBestellungen({ offen, auswahl, setAuswahl, onHinzu, aktiv, onAusgeliefert, zuletztRaus, onZurueckholen }) {
   const [q, setQ] = useState('');
   const gefiltert = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -163,11 +163,18 @@ function OffeneBestellungen({ offen, auswahl, setAuswahl, onHinzu, aktiv }) {
         <input type="search" className="form-input" style={{ width: 220 }} placeholder="Kunde, Nummer oder Ort" aria-label="Bestellungen suchen" value={q} onChange={(e) => setQ(e.target.value)} />
         {/* Auch oben, damit man bei langer Liste nicht bis ganz unten scrollen muss */}
         {zurTour('btn-primary')}
+        <button className="btn btn-secondary" disabled={!auswahl.length} onClick={onAusgeliefert} title="Schon gefahren, z. B. mit SER: nur aus dieser Liste nehmen">Schon ausgeliefert{auswahl.length ? ` (${auswahl.length})` : ''}</button>
       </div>
-      {!aktiv && <div className="ui-table-sub" style={{ padding: '0 16px 10px' }}>Tour im Entwurf wählen, um Bestellungen zuzuordnen.</div>}
+      {zuletztRaus.length > 0 && (
+        <div className="ui-table-sub" role="status" style={{ padding: '0 16px 10px', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span>✓ {zuletztRaus.length === 1 ? '1 Bestellung' : `${zuletztRaus.length} Bestellungen`} als ausgeliefert aus der Liste genommen.</span>
+          <button className="btn btn-secondary btn-sm" onClick={onZurueckholen}>Rückgängig</button>
+        </div>
+      )}
+      {!aktiv && <div className="ui-table-sub" style={{ padding: '0 16px 10px' }}>Zum Zuordnen eine Tour im Entwurf wählen. „Schon ausgeliefert“ geht auch ohne.</div>}
       {gefiltert.map((b) => (
-        <label key={b.id} style={{ display: 'grid', gridTemplateColumns: '24px minmax(0, 1fr) auto', gap: 12, alignItems: 'start', padding: '12px 16px', borderTop: '1px solid var(--border)', cursor: aktiv ? 'pointer' : 'default' }}>
-          <input type="checkbox" disabled={!aktiv} checked={auswahl.includes(b.id)} onChange={() => umschalten(b.id)} aria-label={`${b.kundeName || 'Bestellung'} zuordnen`} style={{ width: 18, height: 18, accentColor: 'var(--r)', marginTop: 2 }} />
+        <label key={b.id} style={{ display: 'grid', gridTemplateColumns: '24px minmax(0, 1fr) auto', gap: 12, alignItems: 'start', padding: '12px 16px', borderTop: '1px solid var(--border)', cursor: 'pointer' }}>
+          <input type="checkbox" checked={auswahl.includes(b.id)} onChange={() => umschalten(b.id)} aria-label={`${b.kundeName || 'Bestellung'} auswählen`} style={{ width: 18, height: 18, accentColor: 'var(--r)', marginTop: 2 }} />
           <div>
             <b>{b.kundeName || '—'}</b> <span className="ui-table-sub">#{b.kundeNr || 'ohne Nr.'}</span>
             <div className="ui-table-sub">{[b.adresse, b.lieferzeit, b.hinweis].filter(Boolean).join(' · ')}</div>
@@ -424,6 +431,14 @@ export default function Disposition() {
     setAuswahl([]);
     await alles(tour.id);
   });
+  // Von Hand aus der Liste nehmen (schon gefahren) und zurückholen; Shop und SER bleiben unverändert
+  const [zuletztRaus, setZuletztRaus] = useState([]);
+  const vermerke = (ids, vermerk) => sicher(async () => {
+    await api('/api/fahrer-touren/bestell-vermerk', 'POST', { bestellIds: ids, vermerk });
+    setZuletztRaus(vermerk === 'ausgeliefert' ? ids : []);
+    setAuswahl([]);
+    await ladeOffen();
+  });
   // #576: Drag und Drop der Stopps im Entwurf, gleiche API wie die Pfeile
   const [zug, setZug] = useState({ quelle: null, ziel: null });
   const ziehen = entwurf ? {
@@ -557,7 +572,8 @@ export default function Disposition() {
               )}
             </>
           ) : <div className="ui-panel-body ui-table-sub">Tour links wählen oder oben neu anlegen.</div>}
-          <OffeneBestellungen offen={offen} auswahl={auswahl} setAuswahl={setAuswahl} onHinzu={hinzufuegen} aktiv={entwurf} />
+          <OffeneBestellungen offen={offen} auswahl={auswahl} setAuswahl={setAuswahl} onHinzu={hinzufuegen} aktiv={entwurf}
+            onAusgeliefert={() => vermerke(auswahl, 'ausgeliefert')} zuletztRaus={zuletztRaus} onZurueckholen={() => vermerke(zuletztRaus, 'offen')} />
         </section>
 
         <aside style={{ alignSelf: 'start', display: 'flex', flexDirection: 'column', gap: 16 }}><Ladeliste l={ladeliste} />{bestandSichtbar && <Bestand b={bestand} check={tour?.bueroCheck} />}<Zugeladen z={zugeladen} /></aside>
