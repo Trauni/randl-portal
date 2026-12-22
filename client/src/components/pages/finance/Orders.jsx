@@ -107,7 +107,7 @@ function EditOrderModal({ order, onClose, onSaved }) {
 
   return (
     <Modal title={'Bestellung bearbeiten #' + nr(order)} onClose={onClose} breite={880}>
-      {order.ser_status && order.ser_status !== 'upload_error' && (
+      {order.ser_status && !['none', 'upload_error'].includes(order.ser_status) && (
         <div className="ui-meldung" style={WARNUNG}>Die Bestellung wurde bereits an SER übermittelt. Eine Änderung hier löst automatisch eine erneute Übertragung aus.</div>
       )}
       {items.map((item, i) => (
@@ -463,11 +463,11 @@ export default function Orders() {
 
         {loading ? <Laedt text="Lade Bestellungen…" /> : (
           <div style={{ overflowX: 'auto', borderTop: '1px solid var(--border)' }}>
-            <table className="ui-table" style={{ minWidth: dispo ? 1180 : 940 }}>
+            <table className="ui-table" style={{ minWidth: dispo ? 1150 : 900 }}>
               <thead>
                 <tr>
                   <th style={{ width: 40 }}><input type="checkbox" style={CB} aria-label="Alle Bestellungen auswählen" checked={selected.size === activeOrders.length && activeOrders.length > 0} onChange={toggleAll}/></th>
-                  <th>Nr</th><th>Datum</th><th>Kunde</th><th>Bestellt über</th><th>Artikel</th><th className="r">Netto</th><th>Status</th>{dispo && <th>Dispo</th>}<th />
+                  <th>Datum / Nr</th><th>Kunde</th><th>Bestellt über</th><th>Artikel</th><th className="r">Netto</th><th>Status</th>{dispo && <th>Dispo</th>}<th />
                 </tr>
               </thead>
               <tbody>
@@ -477,9 +477,8 @@ export default function Orders() {
                   return (
                     <tr key={o.id} className={isSelected ? 'is-selected' : undefined} style={{ opacity: o.status === 'cancelled' ? .6 : 1 }}>
                       <td>{o.status !== 'cancelled' && <input type="checkbox" style={CB} aria-label={`Bestellung ${nr(o)} auswählen`} checked={isSelected} onChange={() => toggleSelect(o.id)}/>}</td>
-                      <td className="ui-table-sub">{nr(o)}</td>
-                      <td style={{ whiteSpace: 'nowrap' }}>{datumDe(o.created_at)}</td>
-                      <td style={{ maxWidth: 260, overflowWrap: 'anywhere' }}><b>{o.customer_name || '—'}</b></td>
+                      <td style={{ whiteSpace: 'nowrap' }}>{datumDe(o.created_at)}<div className="ui-table-sub">{nr(o)}</div></td>
+                      <td style={{ minWidth: 180, maxWidth: 300, overflowWrap: 'break-word' }}><b>{o.customer_name || '—'}</b></td>
                       <td>{channelLabel(o)}</td>
                       <td style={{ whiteSpace: 'nowrap' }}>{(o.items||[]).length} Pos.{(o.kunden_bestellnr || o.hat_bestell_pdf) && <span style={{ marginLeft: 6 }} title={[o.kunden_bestellnr && 'Bestellnummer des Kunden: ' + o.kunden_bestellnr, o.hat_bestell_pdf && 'Bestell-PDF vorhanden'].filter(Boolean).join(' · ')}><Tag tone="warn">{o.kunden_bestellnr ? 'Best.-Nr.' : 'PDF'}</Tag></span>}</td>
                       <td className="r" style={{ whiteSpace: 'nowrap' }}>{euro(net)}</td>
@@ -499,7 +498,7 @@ export default function Orders() {
                     </tr>
                   );
                 })}
-                {orders.length === 0 && <tr><td colSpan={dispo ? 10 : 9} style={{ padding: 28, textAlign: 'center', color: 'var(--text2)' }}>Keine Bestellungen gefunden.</td></tr>}
+                {orders.length === 0 && <tr><td colSpan={dispo ? 9 : 8} style={{ padding: 28, textAlign: 'center', color: 'var(--text2)' }}>Keine Bestellungen gefunden.</td></tr>}
               </tbody>
             </table>
           </div>
