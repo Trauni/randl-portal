@@ -81,6 +81,8 @@ const stoppAnsicht = (s) => ({
   status: s.status, positionen: s.positionen,
   // #544: „schon erledigt“ gemeldet, der Beleg ist aber noch nicht da (liegt ungesendet auf dem ausgefallenen Gerät)
   belegFehlt: s.status === 'beliefert' && s.belege != null && Number(s.belege) === 0,
+  // #544: dieselbe Bestellung ist in einer anderen Tour schon beliefert (Beleg kam erst nach dem Neueinplanen)
+  schonGeliefertTour: s.status !== 'beliefert' && s.geliefert_tour ? s.geliefert_tour : null,
 });
 
 /**

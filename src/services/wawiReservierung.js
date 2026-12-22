@@ -76,7 +76,8 @@ async function lauf({ pool = getPool(), jetzt = new Date(), holen = holeBestellu
     if (auto) {
       const [artikelKarte, orte, stopps, [belegtRows], [alt]] = [
         await lager.artikelKarte(conn), await lager.orte(conn), await geplanteStopps(conn),
-        await conn.query('SELECT bestell_sperre FROM fahrer_stopp WHERE bestell_sperre IS NOT NULL'),
+        // wie fahrerTourPlanung.belegteBestellungen (#544)
+        await conn.query("SELECT COALESCE(bestell_sperre, bestell_id) AS bestell_sperre FROM fahrer_stopp WHERE bestell_sperre IS NOT NULL OR (status = 'beliefert' AND bestell_id IS NOT NULL)"),
         await conn.query("SELECT id, quelle, quelle_ref, artikel_id, lager_ort_id, menge, faellig_am, status FROM lager_reservierung WHERE quelle IN ('shop', 'tour')"),
       ];
       const belegt = new Set(belegtRows.map((r) => String(r.bestell_sperre)));
