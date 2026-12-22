@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Panel } from '../../ui';
+import { Panel, SelectionBar } from '../../ui';
+import { VORSCHLAG_FILTER, filtereVorschlag } from '../../../utils/wawiFilter';
 import { wawi, useWawiStatus, useLieferanten, zahl, datum } from './wawiApi';
 
 // Warenwirtschaft (#682): Bestellvorschlag je Lieferant. Bestand aller eigenen Lager zusammen, Vorschlag = auffüllen bis Mindest,
@@ -18,12 +19,15 @@ export default function Bestellvorschlag() {
   const lieferantId = params.get('lieferant') || '';
   const [daten, setDaten] = useState(null);
   const [mengen, setMengen] = useState({});
-  const [alle, setAlle] = useState(false);
+  const [filter, setFilter] = useState('fehlt');
+  const [suche, setSuche] = useState('');
+  const [auswahl, setAuswahl] = useState(new Set()); // Artikel-IDs, bleibt beim Filtern und Suchen erhalten
+  const [pdfLaeuft, setPdfLaeuft] = useState(false);
   const [fehler, setFehler] = useState('');
   const [kopiert, setKopiert] = useState(false);
 
   useEffect(() => {
-    setDaten(null); setFehler(''); setKopiert(false);
+    setDaten(null); setFehler(''); setKopiert(false); setAuswahl(new Set());
     if (!status?.aktiv || !lieferantId) return;
     wawi(`/bestellvorschlag?lieferant=${encodeURIComponent(lieferantId)}`)
       .then((d) => { setDaten(d); setMengen(Object.fromEntries(d.zeilen.map((z) => [z.artikelId, z.vorschlag ? String(z.vorschlag) : '']))); })
@@ -31,8 +35,12 @@ export default function Bestellvorschlag() {
   }, [status?.aktiv, lieferantId]);
 
   const mitArtikeln = useMemo(() => lieferanten.filter((l) => l.aktiv && l.artikel > 0), [lieferanten]);
-  const sichtbar = daten ? daten.zeilen.filter((z) => alle || z.fehlt > 0 || Number(mengen[z.artikelId]) > 0) : [];
-  const summe = daten ? daten.zeilen.filter((z) => Number(mengen[z.artikelId]) > 0).length : 0;
+  const sichtbar = daten ? filtereVorschlag(daten.zeilen, { filter, suche, mengen }) : [];
+  // Text und Druck: nur Zeilen mit Menge; sind Artikel angehakt, nur diese
+  const bestellung = daten ? daten.zeilen.filter((z) => Number(mengen[z.artikelId]) > 0 && (!auswahl.size || auswahl.has(z.artikelId))) : [];
+  const summe = bestellung.length;
+  const alleGewaehlt = sichtbar.length > 0 && sichtbar.every((z) => auswahl.has(z.artikelId));
+  const waehle = (ids, an) => { setKopiert(false); setAuswahl((alt) => { const neu = new Set(alt); ids.forEach((id) => (an ? neu.add(id) : neu.delete(id))); return neu; }); };
 
   if (status && !status.aktiv) return <div className="alert alert-info">Die Warenwirtschaft ist ausgeschaltet.</div>;
   if (status && !status.rechte?.buchen) return <div className="alert alert-info">Für den Bestellvorschlag fehlt das Recht „Lager buchen“.</div>;
@@ -40,7 +48,7 @@ export default function Bestellvorschlag() {
   // Eigenes Fenster nur mit der Bestellung (ohne Menü), dann Druckdialog
   const drucken = () => {
     const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-    const pos = daten.zeilen.filter((z) => Number(mengen[z.artikelId]) > 0);
+    const pos = bestellung;
     const w = window.open('', '_blank');
     if (!w) { setFehler('Das Druckfenster wurde blockiert'); return; }
     w.document.write(`<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Bestellung ${esc(daten.lieferant.name)}</title>
@@ -55,8 +63,25 @@ export default function Bestellvorschlag() {
   };
 
   const kopieren = async () => {
-    try { await navigator.clipboard.writeText(text(daten.lieferant, daten.zeilen, mengen)); setKopiert(true); } catch { setFehler('Kopieren ging nicht, bitte „Drucken“ nehmen'); }
+    try { await navigator.clipboard.writeText(text(daten.lieferant, bestellung, mengen)); setKopiert(true); } catch { setFehler('Kopieren ging nicht, bitte „Bestellung drucken“ nehmen'); }
   };
+
+  const pdf = async (liste, beschreibung) => {
+    setPdfLaeuft(true); setFehler('');
+    try {
+      const { ladePdf } = await import('../../../utils/tabellePdf');
+      const jetzt = new Date();
+      await ladePdf(`Bestellvorschlag ${daten.lieferant.name} ${jetzt.toLocaleDateString('sv-SE')}`, {
+        titel: `Bestellvorschlag ${daten.lieferant.name}`,
+        info: [`Stand ${jetzt.toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })} Uhr · Bestand aller eigenen Lager zusammen`, `${beschreibung} · ${liste.length} Artikel`,
+          ...(daten.ungezaehlt?.length ? [`Noch nicht gezählt, zählt nicht mit: ${daten.ungezaehlt.join(', ')}`] : [])],
+        spalten: [{ titel: 'Nr.', breite: 70, fett: true }, { titel: 'Artikel' }, ...['Verfügbar', 'Mindest', 'Fehlt', 'Bestellen'].map((titel) => ({ titel, breite: 60, rechts: true, fett: titel === 'Bestellen' }))],
+        zeilen: liste.map((z) => [z.artikelNr, z.bezeichnung, zahl(z.verfuegbar), z.mindest == null ? '–' : zahl(z.mindest), z.fehlt > 0 ? zahl(z.fehlt) : '–', Number(mengen[z.artikelId]) > 0 ? zahl(mengen[z.artikelId]) : '–']),
+      });
+    } catch (e) { setFehler(`PDF ging nicht: ${e.message}`); } finally { setPdfLaeuft(false); }
+  };
+  const pdfListe = () => pdf(sichtbar, `${VORSCHLAG_FILTER.find((f) => f.id === filter).label}${suche.trim() ? `, Suche „${suche.trim()}“` : ''}`);
+  const pdfAuswahl = () => pdf(daten.zeilen.filter((z) => auswahl.has(z.artikelId)), 'Eigene Auswahl');
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -77,11 +102,13 @@ export default function Bestellvorschlag() {
         {lieferanten.length === 0 && status?.rechte?.einstellungen && <span className="ui-table-sub">Noch keine Lieferanten: <Link to="/wawi/einstellungen?tab=lieferanten">Einstellungen → Lieferanten</Link> → „Aus Lexware abgleichen“.</span>}
         {daten && (
           <>
-            <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 14 }}>
-              <input type="checkbox" checked={alle} onChange={(e) => setAlle(e.target.checked)} style={{ accentColor: 'var(--r)' }} /> auch Artikel, die nicht fehlen
-            </label>
-            <button type="button" className="btn btn-primary btn-sm" disabled={!summe} onClick={kopieren}>Als Text kopieren</button>
-            <button type="button" className="btn btn-secondary btn-sm" disabled={!summe} onClick={drucken}>Drucken</button>
+            <select className="form-select" style={{ width: 'auto' }} aria-label="Welche Artikel" value={filter} onChange={(e) => setFilter(e.target.value)}>
+              {VORSCHLAG_FILTER.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+            </select>
+            <input className="form-input" style={{ maxWidth: 220 }} placeholder="Artikel suchen" aria-label="Artikel suchen" value={suche} onChange={(e) => setSuche(e.target.value)} />
+            <button type="button" className="btn btn-primary btn-sm" disabled={!summe} onClick={kopieren}>Bestellung kopieren ({summe})</button>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={!summe} onClick={drucken}>Bestellung drucken ({summe})</button>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={!sichtbar.length || pdfLaeuft} onClick={pdfListe}>{pdfLaeuft ? 'PDF …' : 'Liste als PDF'}</button>
             {kopiert && <span style={{ color: 'var(--ok-fg)' }}>✓ kopiert</span>}
           </>
         )}
@@ -92,12 +119,16 @@ export default function Bestellvorschlag() {
 
       {daten && (
         <Panel title={`${daten.lieferant.name}${daten.lieferant.nummer ? ` (${daten.lieferant.nummer})` : ''} · ${datum(new Date())}`}>
+          <SelectionBar count={auswahl.size} onClear={() => { setKopiert(false); setAuswahl(new Set()); }}>
+            <button type="button" className="btn" disabled={pdfLaeuft} onClick={pdfAuswahl}>Auswahl als PDF</button>
+          </SelectionBar>
           <table className="ui-table">
-            <thead><tr><th>Artikel</th><th style={{ textAlign: 'right' }}>Verfügbar</th><th style={{ textAlign: 'right' }}>Mindest</th><th style={{ textAlign: 'right' }}>Fehlt</th><th style={{ textAlign: 'right' }}>Bestellen</th></tr></thead>
+            <thead><tr><th style={{ width: 40 }}><input type="checkbox" style={{ width: 18, height: 18, accentColor: 'var(--r)', cursor: 'pointer', display: 'block' }} aria-label="Alle angezeigten Artikel auswählen" checked={alleGewaehlt} onChange={(e) => waehle(sichtbar.map((z) => z.artikelId), e.target.checked)} /></th><th>Artikel</th><th style={{ textAlign: 'right' }}>Verfügbar</th><th style={{ textAlign: 'right' }}>Mindest</th><th style={{ textAlign: 'right' }}>Fehlt</th><th style={{ textAlign: 'right' }}>Bestellen</th></tr></thead>
             <tbody>
-              {!sichtbar.length ? <tr><td colSpan={5} className="ui-table-sub">Es fehlt nichts.{!alle && ' Mit „auch Artikel, die nicht fehlen“ lässt sich trotzdem etwas dazunehmen.'}</td></tr>
+              {!sichtbar.length ? <tr><td colSpan={6} className="ui-table-sub">{suche.trim() || filter !== 'fehlt' ? 'Kein Artikel passt zu Suche und Filter.' : 'Es fehlt nichts. Mit dem Filter „Alle Artikel“ lässt sich trotzdem etwas dazunehmen.'}</td></tr>
                 : sichtbar.map((z) => (
-                  <tr key={z.artikelId}>
+                  <tr key={z.artikelId} className={auswahl.has(z.artikelId) ? 'is-selected' : undefined}>
+                    <td><input type="checkbox" style={{ width: 18, height: 18, accentColor: 'var(--r)', cursor: 'pointer', display: 'block' }} aria-label={`${z.artikelNr} auswählen`} checked={auswahl.has(z.artikelId)} onChange={(e) => waehle([z.artikelId], e.target.checked)} /></td>
                     <td><Link to={`/gashandel/artikel/${encodeURIComponent(z.artikelNr)}`} style={{ fontWeight: 700 }}>{z.artikelNr}</Link><div className="ui-table-sub">{z.bezeichnung}</div></td>
                     <td style={{ textAlign: 'right' }}>{zahl(z.verfuegbar)}</td>
                     <td style={{ textAlign: 'right' }}>{z.mindest == null ? <span className="ui-table-sub">–</span> : zahl(z.mindest)}</td>
