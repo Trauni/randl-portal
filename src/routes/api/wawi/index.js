@@ -4,7 +4,7 @@
  *   GET   /status                    { aktiv, aus, rechte }       immer, auch ausgeschaltet (für das Menü)
  *   GET   /orte                      Lagerorte mit Zählstand
  *   GET   /artikel                   Artikel, die Bestand führen (Auswahl beim Buchen)
- *   GET   /bestand?ort=ID            Bestand je Artikel an einem Ort, mit reserviert und verfügbar (PR 4)
+ *   GET   /bestand?ort=ID            Bestand je Artikel an einem Ort, mit reserviert und verfügbar (PR 4); alle=1 auch nie gebuchte Artikel mit 0
  *   POST  /buchungen/vorschau        was eine Buchung bewirkt, ohne zu schreiben
  *   POST  /buchungen                 buchen (lager.buchen; Inventur: lager.inventur; Eigenverbrauch: lager.entnahme)
  *   GET   /journal                   Filter: von, bis, artikel, ort, quelle (hand|auto), art, limit, offset
@@ -111,7 +111,13 @@ function erstelleWawiRouter({ store, abgleich, reservierung, warnung, artikel, b
     if (!Number.isInteger(id)) throw new WawiFehler('Lagerort fehlt');
     const ort = await store.ortNachId(id);
     if (!ort) return res.status(404).json({ error: 'Lagerort nicht gefunden' });
-    const [zeilen, reserviert, schwellen] = await Promise.all([store.bestand(id), reservierung.reserviertAmOrt(id), warnung.fuerOrt(id)]);
+    const [gebucht, reserviert, schwellen, stamm] = await Promise.all([
+      store.bestand(id), reservierung.reserviertAmOrt(id), warnung.fuerOrt(id), req.query.alle === '1' ? store.artikelMitBestand() : []]);
+    // alle=1: Artikel, die hier nie gebucht wurden (auch mit 0 gezählte), mit Bestand 0 dazu, z. B. für „Mit Mindestbestand“
+    const da = new Set(gebucht.map((z) => Number(z.artikel_id)));
+    const zeilen = [...gebucht, ...stamm.filter((a) => a.aktiv && !da.has(Number(a.id)))
+      .map((a) => ({ artikel_id: a.id, artikel_nr: a.artikel_nr, bezeichnung: a.bezeichnung, typ: a.typ, gasart: a.gasart, voll: 0, leer: 0, stueck: 0, letzte: null }))];
+    if (stamm.length) zeilen.sort((a, b) => String(a.artikel_nr).localeCompare(String(b.artikel_nr)));
     res.json({
       ort: { ...ort, aktiv: !!ort.aktiv },
       zeilen: zeilen.map((z) => {

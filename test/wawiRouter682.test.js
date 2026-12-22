@@ -248,6 +248,13 @@ test('Warnungen: Übersicht, Pflegeliste, Schwellen nur mit lager.einstellungen;
   assert.equal(gesetzteSchwellen.length, 1);
   const b = await rufe('mitarbeiter', 'GET', '/bestand?ort=10');
   assert.deepEqual([b.daten.zeilen[0].mindest, b.daten.zeilen[0].stufe], [5, 'mindest']);
+  // alle=1: nie gebuchte aktive Artikel mit 0 dazu, nichts doppelt, inaktive nicht
+  const stamm = store.artikelMitBestand;
+  store.artikelMitBestand = async () => [{ id: 1, artikel_nr: '7801100', typ: 'F', aktiv: true }, { id: 8, artikel_nr: '7801150', bezeichnung: 'Nie gebucht', typ: 'F', aktiv: true }, { id: 9, artikel_nr: '7801160', typ: 'F', aktiv: false }];
+  const alle = (await rufe('mitarbeiter', 'GET', '/bestand?ort=10&alle=1')).daten.zeilen;
+  store.artikelMitBestand = stamm;
+  assert.deepEqual(alle.map((z) => z.artikel_nr), ['7801100', '7801150', '7801200']);
+  assert.deepEqual([alle[1].voll, alle[1].verfuegbar], [0, 0]);
   assert.equal((await rufe('mitarbeiter', 'GET', '/orte')).daten.orte.find((o) => o.id === 10).warnungen, 2);
   const vorher = pruefungen;
   await rufe('zelt', 'POST', '/reservierungen', { artikel_nr: '7801100', menge: 1, lager_ort_id: 10 });
