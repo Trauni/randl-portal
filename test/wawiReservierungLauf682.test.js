@@ -17,7 +17,7 @@ function antwort(sql, werte = []) {
   if (s.includes("WHERE t.status IN ('entwurf', 'freigegeben')")) return [db.stopps];
   if (s.startsWith('SELECT stopp_id, artikel_nr, soll_menge FROM fahrer_stopp_position')) return [db.stoppPos];
   if (s.startsWith('SELECT bestell_id, vermerk FROM fahrer_bestell_vermerk')) return [db.vermerke || []];
-  if (s.startsWith('SELECT COALESCE(bestell_sperre, bestell_id) AS bestell_sperre FROM fahrer_stopp')) return [db.belegt.map((b) => ({ bestell_sperre: b }))];
+  if (s.startsWith('SELECT COALESCE(s.bestell_sperre, s.bestell_id) AS bestell_sperre FROM fahrer_stopp')) return [db.belegt.map((b) => ({ bestell_sperre: b }))];
   if (s.startsWith('SELECT s.id, s.status, t.status AS tour_status')) return [db.stoppStand];
   if (s.startsWith("SELECT wert FROM fahrer_einstellung WHERE schluessel = 'bestellungen_ab'")) return [db.bestellungenAb ? [{ wert: db.bestellungenAb }] : []];
   if (s.includes("FROM lager_reservierung WHERE quelle IN ('shop', 'tour')") && s.startsWith('SELECT id, quelle')) return [db.res.filter((r) => r.quelle !== 'hand')];

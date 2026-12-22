@@ -74,7 +74,7 @@ function adresseHinweis(adresse) {
   return a.includes(',') ? null : 'ohne_strasse';
 }
 
-const stoppAnsicht = (s) => ({
+const stoppAnsicht = (s, tourStatus) => ({
   id: s.id, reihenfolge: s.reihenfolge, auftragRef: s.auftrag_ref, bestellId: s.bestell_id || null, kundeNr: s.kunde_nr,
   kundeName: s.kunde_name, adresse: s.kunde_adresse || null, adresseHinweis: adresseHinweis(s.kunde_adresse),
   hinweise: s.hinweise || null, lieferzeit: s.lieferzeit || null,
@@ -82,7 +82,8 @@ const stoppAnsicht = (s) => ({
   // #544: „schon erledigt“ gemeldet, der Beleg ist aber noch nicht da (liegt ungesendet auf dem ausgefallenen Gerät)
   belegFehlt: s.status === 'beliefert' && s.belege != null && Number(s.belege) === 0,
   // #544: dieselbe Bestellung ist in einer anderen Tour schon beliefert (Beleg kam erst nach dem Neueinplanen)
-  schonGeliefertTour: s.status !== 'beliefert' && s.geliefert_tour ? s.geliefert_tour : null,
+  // Nur an offenen Stopps laufender Planung: Eine alte Tour, deren Rest später normal geliefert wurde, braucht keinen Hinweis.
+  schonGeliefertTour: s.status === 'offen' && ['entwurf', 'freigegeben', 'unterwegs'].includes(tourStatus) && s.geliefert_tour ? s.geliefert_tour : null,
 });
 
 /**
@@ -305,7 +306,7 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
 
   router.get('/:id', sicher(async (req, res) => {
     const t = await oder404(req.params.id);
-    res.json({ ...tourAnsicht(t), stoppListe: (await store.stopps(t.id)).map(stoppAnsicht) });
+    res.json({ ...tourAnsicht(t), stoppListe: (await store.stopps(t.id)).map((s) => stoppAnsicht(s, t.status)) });
   }));
 
   router.get('/:id/ladeliste', sicher(async (req, res) => {

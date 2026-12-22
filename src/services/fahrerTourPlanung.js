@@ -37,7 +37,8 @@ async function stopps(tourId) {
   const [rows] = await getPool().execute(
     `SELECT s.id, s.reihenfolge, s.auftrag_ref, s.bestell_id, s.kunde_nr, s.kunde_name, s.kunde_adresse, s.hinweise, s.lieferzeit, s.status,
             (SELECT COUNT(*) FROM fahrer_beleg b WHERE b.stopp_id = s.id) AS belege,
-            (SELECT MAX(a.tour_id) FROM fahrer_stopp a WHERE a.bestell_id = s.bestell_id AND a.id <> s.id AND a.status = 'beliefert') AS geliefert_tour
+            IF(s.status = 'offen', (SELECT MAX(a.tour_id) FROM fahrer_stopp a JOIN fahrer_tour t ON t.id = a.tour_id
+               WHERE a.bestell_id = s.bestell_id AND a.id <> s.id AND a.status = 'beliefert' AND t.status <> 'storniert'), NULL) AS geliefert_tour
        FROM fahrer_stopp s WHERE s.tour_id = ? ORDER BY s.reihenfolge, s.id`, [tourId]);
   if (!rows.length) return [];
   const [pos] = await getPool().query(
@@ -71,10 +72,11 @@ async function tourGeraete() {
 /**
  * Bestell-IDs, die schon in einer aktiven Tour stecken. Dazu gelieferte ohne eigene Sperre (#544): Kam der Beleg erst nach,
  * als die Bestellung schon neu eingeplant war, bleibt sie belegt, auch wenn der neue Stopp entfernt oder storniert wird.
+ * Wird die Tour der Lieferung selbst storniert, ist sie wie bisher frei.
  */
 async function belegteBestellungen() {
   const [rows] = await getPool().execute(
-    "SELECT COALESCE(bestell_sperre, bestell_id) AS bestell_sperre FROM fahrer_stopp WHERE bestell_sperre IS NOT NULL OR (status = 'beliefert' AND bestell_id IS NOT NULL)");
+    "SELECT COALESCE(s.bestell_sperre, s.bestell_id) AS bestell_sperre FROM fahrer_stopp s JOIN fahrer_tour t ON t.id = s.tour_id WHERE s.bestell_sperre IS NOT NULL OR (s.status = 'beliefert' AND s.bestell_id IS NOT NULL AND t.status <> 'storniert')");
   return new Set(rows.map((r) => r.bestell_sperre));
 }
 
@@ -83,7 +85,7 @@ async function tourenZuBestellungen() {
   const [rows] = await getPool().execute(
     `SELECT COALESCE(s.bestell_sperre, s.bestell_id) AS bestell_sperre, t.id, t.bezeichnung, DATE_FORMAT(t.datum, '%Y-%m-%d') AS datum
        FROM fahrer_stopp s JOIN fahrer_tour t ON t.id = s.tour_id
-      WHERE s.bestell_sperre IS NOT NULL OR (s.status = 'beliefert' AND s.bestell_id IS NOT NULL)
+      WHERE s.bestell_sperre IS NOT NULL OR (s.status = 'beliefert' AND s.bestell_id IS NOT NULL AND t.status <> 'storniert')
       ORDER BY s.bestell_sperre IS NOT NULL, s.id`);
   return new Map(rows.map((r) => [String(r.bestell_sperre), { id: r.id, bezeichnung: r.bezeichnung, datum: r.datum }]));
 }
