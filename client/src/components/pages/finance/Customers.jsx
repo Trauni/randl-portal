@@ -89,7 +89,7 @@ function DupModal({ portalCustomer, matches = [], onLink, onOverwrite, onForce, 
   );
 }
 
-// Info-Mail (Welle 1) aus dem Kundenreiter – gleicher Versand wie unter „Info-Mail Rollout“
+// Info-Mail (Welle 1) aus dem Kundenreiter – gleicher Versand wie im Reiter „Info-Mail“
 async function sendInfoMail(body) {
   const r = await fetch('/api/finance/info-mail/send', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ wave: 1, ...body }) });
   const d = await r.json().catch(() => ({}));
@@ -717,7 +717,7 @@ function Fortschritt({ text, job }) {
 }
 
 export default
-function Customers() {
+function Customers({ reiter }) {
   const [customers,    setCustomers]    = useState([]);
   const [total,        setTotal]        = useState(0);
   const [loading,      setLoading]      = useState(true);
@@ -1032,6 +1032,7 @@ function Customers() {
           <button type="button" className="btn btn-primary" onClick={() => setShowNewCustomer(true)}>+ Neuer Kunde</button>
         </div>
       </Seitenkopf>
+      {reiter}
 
       {bulkBusy && <Fortschritt text={bulkJob ? 'Push nach Lexware läuft…' : 'Push nach Lexware startet…'} job={bulkJob} />}
       {bulkJob && !bulkBusy && (

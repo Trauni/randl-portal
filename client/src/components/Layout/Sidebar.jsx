@@ -229,7 +229,6 @@ export default function Sidebar({ user }) {
             <NavItem to="/finance/bestellungen" icon="orders"    label="Bestellungen"      collapsed={collapsed}/>
             <NavItem to="/finance/rhythmus"     icon="calendar"  label="Lieferrhythmus"    collapsed={collapsed}/>
             <NavItem to="/finance/mitteilungen" icon="bell"      label="Mitteilungen"      collapsed={collapsed}/>
-            <NavItem to="/finance/info-mail"    icon="documents" label="Info-Mail Rollout" collapsed={collapsed}/>
             {showLadebasen && <NavItem to="/gashandel/disposition" icon="documents" label="Disposition" collapsed={collapsed}/>}
             {showLadebasen && <NavItem to="/gashandel/belege" icon="documents" label="Belege" collapsed={collapsed}/>}
             {showLadebasen && <NavItem to="/gashandel/einstellungen" icon="products" label="Einstellungen" collapsed={collapsed}/>}

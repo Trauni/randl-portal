@@ -185,7 +185,7 @@ function printLetters(customers, letter) {
   w.document.close();
 }
 
-export default function InfoMail() {
+export default function InfoMail({ reiter }) {
   const [tpl, setTpl] = useState(null);
   const [saving, setSaving] = useState(false);
   const [wave, setWave] = useState(1);
@@ -281,7 +281,8 @@ export default function InfoMail() {
 
   return (
     <div className="ui-form" style={{ gap: 16, maxWidth: 1400 }}>
-      <Seitenkopf titel="Info-Mail Rollout" text={<>Kunden über den neuen Gasshop informieren. Versand als <b>bestellung@randl.group</b>. Jeder Kunde wird pro Welle nur einmal angeschrieben.</>} />
+      <Seitenkopf titel="Kunden" text={<>Kunden über den neuen Gasshop informieren. Versand als <b>bestellung@randl.group</b>. Jeder Kunde wird pro Welle nur einmal angeschrieben.</>} />
+      {reiter}
 
       {error && <Meldung msg={{ ok: false, text: '✗ ' + error }} />}
       {info && <Meldung msg={{ ok: true, text: '✓ ' + info }} />}
