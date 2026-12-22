@@ -5,49 +5,14 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import ProductSearch from "./ProductSearch";
 import { Panel, Tag, SelectionBar } from '../../ui';
 import { Seitenkopf, Meldung, Laedt, Feld } from '../content/bausteine';
+import { datumDe, euro, alsMeldung, ZWEI, ANGABEN, KASTEN, H3, CB, Modal, Angabe } from './gemeinsam';
 import { bereinigePositionen } from "../../../utils/bestellPositionen";
 import { letzteBestellungAus, letzteBestellungUrl } from '../../../utils/letzteBestellung.js';
 
 // Aussehen: Bausteine des neuen Looks (#609), Abläufe und API-Aufrufe unverändert.
 
-const datumDe = (iso) => (iso ? new Date(iso).toLocaleDateString('de-DE') : '—');
-const euro = (n) => `${n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
-/** Meldungstexte beginnen mit ✓ oder ✗ (Abläufe unten) → Baustein Meldung */
-const alsMeldung = (t) => (t ? { ok: t.startsWith('✓'), text: t } : null);
-const ZWEI = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px 16px' };
-const ANGABEN = { ...ZWEI, gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }; // am Handy zwei Spalten
-const KASTEN = { background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: 8, padding: '10px 12px' };
-const H3 = { fontFamily: 'var(--font-head)', fontSize: 18, fontWeight: 700, color: 'var(--text1)', margin: '0 0 8px' };
-
-const CB = { width: 18, height: 18, accentColor: 'var(--r)', cursor: 'pointer', display: 'block' };
-
 const LexTag = ({ an }) => (an ? <Tag tone="ok">Lexware</Tag> : <span className="ui-table-sub">—</span>);
 const SerTag = ({ an }) => (an ? <Tag>SER</Tag> : <span className="ui-table-sub">—</span>);
-
-/** Dialog. Schließt absichtlich nur über ✕ (nicht über Esc oder Klick daneben), damit keine Eingaben verloren gehen. */
-function Modal({ title, children, onClose, breite = 620, ebene = 200 }) {
-  return (
-    <div role="dialog" aria-modal="true" aria-label={title}
-      style={{ position: 'fixed', inset: 0, zIndex: ebene, background: 'rgba(0,0,0,.55)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '4vh 12px', overflowY: 'auto', cursor: 'default' }}>
-      <div className="ui-panel" style={{ width: '100%', maxWidth: breite, boxShadow: '0 20px 60px rgba(0,0,0,.3)' }}>
-        <div className="ui-panel-head" style={{ flexWrap: 'nowrap' }}>
-          <h2 className="ui-panel-title" style={{ overflowWrap: 'anywhere', minWidth: 0 }}>{title}</h2>
-          <button type="button" className="btn btn-ghost btn-sm" style={{ marginLeft: 'auto' }} onClick={onClose} aria-label="Schließen">✕</button>
-        </div>
-        <div className="ui-panel-body ui-form">{children}</div>
-      </div>
-    </div>
-  );
-}
-
-function Angabe({ label, children }) {
-  return (
-    <div style={{ minWidth: 0 }}>
-      <div className="form-label" style={{ margin: 0 }}>{label}</div>
-      <div style={{ fontSize: 15, color: 'var(--text1)', overflowWrap: 'anywhere' }}>{children || '—'}</div>
-    </div>
-  );
-}
 
 /** Auswahl im Duplikat-Dialog: Knopf mit Erklärung darunter */
 function Wahl({ text, hinweis, onClick, art = 'btn-secondary' }) {
