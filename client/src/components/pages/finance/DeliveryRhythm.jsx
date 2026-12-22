@@ -222,7 +222,7 @@ export default function DeliveryRhythm() {
   if (loading) return <Laedt />;
 
   return (
-    <div className="ui-form" style={{ gap: 16, maxWidth: 1500 }}>
+    <div className="ui-form" style={{ gap: 16 }}>
       {addingTo && <KundenSuche titel="Kunde hinzufügen" onClose={() => setAddingTo(null)} onSelect={(c) => addCustomer(c, addingTo)}/>}
       <Seitenkopf titel="Lieferrhythmus" text={`Stammkunden nach Lieferrhythmus, ${entries.length} zugeordnet. 1. Woche = gerade KW, 2. Woche = ungerade KW. Kunden können ihren Rhythmus im Shop selbst ändern.`} />
       {error && <Meldung msg={{ ok: false, text: '✗ ' + error }} />}
