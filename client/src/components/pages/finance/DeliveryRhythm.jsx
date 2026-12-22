@@ -232,7 +232,7 @@ export default function DeliveryRhythm() {
           <Panel key={key}
             title={<>{RHYTHMUS_LABELS[key]} <span className="ui-table-sub" style={{ fontFamily: 'var(--font-body)', fontWeight: 400, marginLeft: 6 }}>{[RHYTHMUS_HINTS[key], `${gruppe.length} ${gruppe.length === 1 ? 'Kunde' : 'Kunden'}`].filter(Boolean).join(' · ')}</span></>}
             actions={<button type="button" className="btn btn-secondary btn-sm" aria-label={`Kunde zu „${RHYTHMUS_LABELS[key]}“ hinzufügen`} onClick={() => setAddingTo(key)}>+ Kunde</button>}>
-            <div className="ui-panel-body" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))', gap: 12, alignItems: 'start' }}>
+            <div className="ui-panel-body" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 320px), 1fr))', gap: 12, alignItems: 'start' }}>
               {gruppe.map(e => (
                 <CustomerCard key={e.customer_id} entry={e} onUpdate={patchEntry} onRemove={removeEntry} onSend={sendOrder}/>
               ))}
