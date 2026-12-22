@@ -42,10 +42,11 @@ const schluessel = (z) => `${z.quelle}|${z.quelleRef}|${z.artikelId}`;
  * artikel:      { [artikel_nr]: Stammzeile }
  * kontext:      { orte: Map(id → Ort), ladebasisOrte: Map(ladebasis_id → Ort), standardLagerId }
  * abMs:         Stichtag „Bestellungen ab“ wie in der Disposition (ältere Bestellungen werden nicht reserviert), null = alle
+ * vermerke:     von Hand „ausgeliefert“ oder „offen“ aus der Disposition, Map wie bei istOffen
  * @returns { zeilen, hinweise, shopBekannt }
  */
-function sollReservierungen({ bestellungen, belegt, stopps, artikel, kontext, abMs = null }) {
-  const offen = (b) => istOffen(b, belegt, { abMs });
+function sollReservierungen({ bestellungen, belegt, stopps, artikel, kontext, abMs = null, vermerke = null }) {
+  const offen = (b) => istOffen(b, belegt, { abMs, vermerke });
   const m = new Map();
   const hinweise = new Set();
   const standard = kontext.standardLagerId ? kontext.orte.get(Number(kontext.standardLagerId)) : null;

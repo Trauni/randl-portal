@@ -51,9 +51,12 @@ function stornoGrund(wert) {
  * Mit erledigteAkzeptierte zählen auch erledigte Bestellungen mit SER-Status „akzeptiert“ als offen (Testphase).
  * abMs: Stichtag „Bestellungen ab“ (Einstellung bestellungen_ab); ältere Bestellungen gelten als erledigt.
  * Ohne lesbare Anlagezeit bleibt eine Bestellung offen, damit nichts still verschwindet.
+ * vermerke: Map(Bestell-ID → { vermerk: 'ausgeliefert' | 'offen' }), von Hand gesetzt; geht vor Stichtag und Shop-Status.
  */
-function istOffen(bestellung, belegteIds, { erledigteAkzeptierte = false, abMs = null } = {}) {
+function istOffen(bestellung, belegteIds, { erledigteAkzeptierte = false, abMs = null, vermerke = null } = {}) {
   if (bestellung.status === 'cancelled' || belegteIds.has(String(bestellung.id))) return false;
+  const vermerk = vermerke?.get(String(bestellung.id))?.vermerk;
+  if (vermerk) return vermerk === 'offen';
   if (abMs != null) {
     const angelegt = Date.parse(bestellung.created_at || '');
     if (Number.isFinite(angelegt) && angelegt < abMs) return false;
@@ -61,6 +64,22 @@ function istOffen(bestellung, belegteIds, { erledigteAkzeptierte = false, abMs =
   // Testphase: von SER akzeptierte Bestellungen bleiben wählbar, auch wenn sie als erledigt markiert sind.
   if (bestellung.done === true) return erledigteAkzeptierte && bestellung.ser_status === 'ok';
   return true;
+}
+
+/**
+ * Stand einer Bestellung in der Disposition, für die Seite Bestellungen.
+ * touren: Map(Bestell-ID → { id, bezeichnung, datum }) der Touren, in denen Bestellungen stecken; opts wie istOffen.
+ * @returns {{ status: 'offen'|'tour'|'ausgeliefert'|'nicht_offen', tour?, grund?, von?, am? } | null}  null = storniert
+ */
+function dispoStatus(bestellung, touren, opts = {}) {
+  if (bestellung.status === 'cancelled') return null;
+  const id = String(bestellung.id);
+  if (touren.has(id)) return { status: 'tour', tour: touren.get(id) };
+  const v = opts.vermerke?.get(id);
+  if (v?.vermerk === 'ausgeliefert') return { status: 'ausgeliefert', von: v.von || null, am: v.am ? new Date(v.am).toISOString() : null };
+  if (istOffen(bestellung, touren, opts)) return { status: 'offen' };
+  const angelegt = Date.parse(bestellung.created_at || '');
+  return { status: 'nicht_offen', grund: opts.abMs != null && angelegt < opts.abMs ? 'vor dem Stichtag' : 'im Shop erledigt' };
 }
 
 /**
@@ -226,4 +245,4 @@ function abMs(wert) {
 
 module.exports = {
   AB_FORMAT, abMs,
-  stornoGrund, lieferadresse, kundeAnsicht, vorlageKundenAusStopps, stoppsAusVorlage, wechsel, pruefeBearbeitbar, pruefeLoeschbar, istOffen, artikelNr, bestellAnsicht, stoppAusBestellung };
+  stornoGrund, lieferadresse, kundeAnsicht, vorlageKundenAusStopps, stoppsAusVorlage, wechsel, pruefeBearbeitbar, pruefeLoeschbar, istOffen, dispoStatus, artikelNr, bestellAnsicht, stoppAusBestellung };

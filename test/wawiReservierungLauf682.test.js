@@ -16,6 +16,7 @@ function antwort(sql, werte = []) {
   if (s.includes('FROM lager_ort ORDER BY')) return [db.orte];
   if (s.includes("WHERE t.status IN ('entwurf', 'freigegeben')")) return [db.stopps];
   if (s.startsWith('SELECT stopp_id, artikel_nr, soll_menge FROM fahrer_stopp_position')) return [db.stoppPos];
+  if (s.startsWith('SELECT bestell_id, vermerk FROM fahrer_bestell_vermerk')) return [db.vermerke || []];
   if (s.startsWith('SELECT bestell_sperre FROM fahrer_stopp')) return [db.belegt.map((b) => ({ bestell_sperre: b }))];
   if (s.startsWith('SELECT s.id, s.status, t.status AS tour_status')) return [db.stoppStand];
   if (s.startsWith("SELECT wert FROM fahrer_einstellung WHERE schluessel = 'bestellungen_ab'")) return [db.bestellungenAb ? [{ wert: db.bestellungenAb }] : []];
@@ -118,4 +119,13 @@ test('Warenwirtschaft aus: nichts', async () => {
   db.schalter.aktiv = '0';
   assert.deepEqual(await res.lauf({ jetzt: t0 }), { aus: true });
   assert.equal(shopAufrufe, 0);
+});
+
+test('Von Hand „ausgeliefert“ in der Disposition: keine Reservierung mehr', async () => {
+  await res.lauf({ jetzt: new Date('2026-12-14T08:00:00') });
+  const shop = db.res.filter((r) => r.quelle === 'shop' && r.status === 'offen');
+  assert.ok(shop.length, 'Ausgangslage: es gibt eine Shop-Reservierung');
+  db.vermerke = shop.map((r) => ({ bestell_id: r.quelle_ref, vermerk: 'ausgeliefert' }));
+  await res.lauf({ jetzt: new Date('2026-12-14T08:01:00') });
+  assert.equal(db.res.filter((r) => r.quelle === 'shop' && r.status === 'offen').length, 0);
 });

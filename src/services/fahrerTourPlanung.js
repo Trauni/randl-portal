@@ -62,6 +62,41 @@ async function belegteBestellungen() {
   return new Set(rows.map((r) => r.bestell_sperre));
 }
 
+/** Touren zu belegten Bestellungen: Map(Bestell-ID → { id, bezeichnung, datum }). */
+async function tourenZuBestellungen() {
+  const [rows] = await getPool().execute(
+    `SELECT s.bestell_sperre, t.id, t.bezeichnung, DATE_FORMAT(t.datum, '%Y-%m-%d') AS datum
+       FROM fahrer_stopp s JOIN fahrer_tour t ON t.id = s.tour_id WHERE s.bestell_sperre IS NOT NULL`);
+  return new Map(rows.map((r) => [String(r.bestell_sperre), { id: r.id, bezeichnung: r.bezeichnung, datum: r.datum }]));
+}
+
+/** Vermerke von Hand: Map(Bestell-ID → { vermerk, von, am }). */
+async function bestellVermerke() {
+  const [rows] = await getPool().execute('SELECT bestell_id, vermerk, von, am FROM fahrer_bestell_vermerk');
+  return new Map(rows.map((r) => [String(r.bestell_id), { vermerk: r.vermerk, von: r.von, am: r.am }]));
+}
+
+/** eintraege: [{ id, vermerk }], vermerk null entfernt den Vermerk (es gilt wieder der Automatismus). Alles oder nichts. */
+async function setzeBestellVermerke(eintraege, { von, jetzt }) {
+  const conn = await getPool().getConnection();
+  try {
+    await conn.beginTransaction();
+    for (const e of eintraege) {
+      if (e.vermerk) {
+        await conn.execute(
+          `INSERT INTO fahrer_bestell_vermerk (bestell_id, vermerk, von, am) VALUES (?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE vermerk = VALUES(vermerk), von = VALUES(von), am = VALUES(am)`, [e.id, e.vermerk, von, jetzt]);
+      } else await conn.execute('DELETE FROM fahrer_bestell_vermerk WHERE bestell_id = ?', [e.id]);
+    }
+    await conn.commit();
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
 async function unbekannteArtikel(nummern) {
   if (!nummern.length) return [];
   const [rows] = await getPool().query('SELECT artikel_nr FROM gas_artikel WHERE artikel_nr IN (?)', [nummern]);
@@ -323,6 +358,6 @@ async function protokoll(tourId) {
 module.exports = {
   lexwareBelege, protokolliere, protokoll,
   vorlagen, vorlageNachId, speichereVorlage, loescheVorlage,
-  fahrer, touren, tourNachId, stopps, legeAn, aendereKopf, belegteBestellungen, unbekannteArtikel, artikelFuerLadeliste, zuladungen, geliefertJeArtikel, setzeBueroCheck, loescheBueroCheck,
+  fahrer, touren, tourNachId, stopps, legeAn, aendereKopf, belegteBestellungen, tourenZuBestellungen, bestellVermerke, setzeBestellVermerke, unbekannteArtikel, artikelFuerLadeliste, zuladungen, geliefertJeArtikel, setzeBueroCheck, loescheBueroCheck,
   fuegeStoppHinzu, entferneStopp, aendereStopp, sortiere, setzeStatus, loesche,
 };

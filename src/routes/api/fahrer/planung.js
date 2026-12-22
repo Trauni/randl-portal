@@ -6,6 +6,8 @@
  *   GET    /api/fahrer-touren/fahrer                 Fahrer-Auswahl (aktive Mitarbeiter)
  *   GET    /api/fahrer-touren/kunden?q=              Kundensuche für Vorlagen (ab 2 Zeichen, nur Kunden mit Nummer)
  *   GET    /api/fahrer-touren/offene-bestellungen    Bestellungen, die in keiner aktiven Tour stecken
+ *   GET    /api/fahrer-touren/dispo-status           Stand je Bestellung: offen, in Tour, von Hand ausgeliefert, nicht offen
+ *   POST   /api/fahrer-touren/bestell-vermerk        { bestellIds, vermerk: ausgeliefert | offen } – von Hand aus der Dispo nehmen oder hineinholen
  *   GET    /api/fahrer-touren/vorlagen               Vorlagen mit Kunden in Reihenfolge
  *   POST   /api/fahrer-touren/vorlagen               { name, employeeId, fahrzeug?, ladebasisId?, kunden: [{ kundeNr, kundeName, lieferzeit?, hinweise? }] }
  *   PUT    /api/fahrer-touren/vorlagen/:vid          dasselbe, ersetzt die Vorlage
@@ -86,9 +88,12 @@ const stoppAnsicht = (s) => ({
 function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async () => [], holeKunde = async () => null, holeKundenstamm = async () => [], erledigteAkzeptierte = false, einstellungen = null, uhr = Date.now }) {
   // Stichtag „Bestellungen ab“: je Anfrage einmal gelesen, gilt für Auswahlliste, Vorlage und Übernahme gleich
   const bestellungenAb = async () => (einstellungen ? (await einstellungen.lesen('bestellungen_ab')) || null : null);
+  const offenOptionen = async () => ({
+    erledigteAkzeptierte, abMs: plan.abMs(await bestellungenAb()), vermerke: store.bestellVermerke ? await store.bestellVermerke() : null,
+  });
   const offenPruefer = async () => {
-    const abMs = plan.abMs(await bestellungenAb());
-    return (b, belegt) => plan.istOffen(b, belegt, { erledigteAkzeptierte, abMs });
+    const opts = await offenOptionen();
+    return (b, belegt) => plan.istOffen(b, belegt, opts);
   };
 
   // Adresse aus dem Kundenstamm nachladen, wenn die Bestellung keine eigene Lieferadresse hat. Kurz gemerkt, damit die Liste nicht je Aufruf alle Kunden holt.
@@ -174,6 +179,35 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
     // #607: Hinweis an Bestellungen, deren Artikel für die Ladeliste noch ADR-Angaben brauchen
     const stamm = store.artikelFuerLadeliste ? await store.artikelFuerLadeliste(ansicht.flatMap((b) => b.positionen.map((p) => p.artikelNr))) : null;
     res.json(stamm ? ansicht.map((b) => ({ ...b, adrFehlt: adrLuecken(b.positionen.map((p) => p.artikelNr), stamm) })) : ansicht);
+  }));
+
+  const dispoStand = async (liste) => {
+    const [touren, opts] = [await store.tourenZuBestellungen(), await offenOptionen()];
+    return Object.fromEntries(liste.filter((b) => b && b.id != null).map((b) => [String(b.id), plan.dispoStatus(b, touren, opts)]).filter(([, s]) => s));
+  };
+  router.get('/dispo-status', sicher(async (req, res) => res.json(await dispoStand(await holeBestellungen()))));
+
+  /** Von Hand: schon ausgeliefert (z. B. mit SER gefahren) oder doch noch offen. Ändert nur das Portal, nicht Shop oder SER. */
+  router.post('/bestell-vermerk', sicher(async (req, res) => {
+    const vermerk = req.body?.vermerk;
+    if (!['ausgeliefert', 'offen'].includes(vermerk)) throw new FahrerFehler(400, 'ungueltig', 'vermerk muss ausgeliefert oder offen sein');
+    const ids = [...new Set((Array.isArray(req.body?.bestellIds) ? req.body.bestellIds : []).map(String))];
+    if (!ids.length) throw new FahrerFehler(400, 'ungueltig', 'bestellIds fehlt');
+    const alle = new Map((await holeBestellungen()).filter((b) => b && b.id != null).map((b) => [String(b.id), b]));
+    const [touren, opts] = [await store.tourenZuBestellungen(), await offenOptionen()];
+    const eintraege = ids.map((id) => {
+      const b = alle.get(id);
+      const name = b?.customer_name || id;
+      if (!b) throw new FahrerFehler(404, 'bestellung_nicht_gefunden', `Bestellung ${id} nicht gefunden`);
+      if (b.status === 'cancelled') throw new FahrerFehler(409, 'bestellung_storniert', `Bestellung ${name} ist storniert`);
+      const t = touren.get(id);
+      if (t) throw new FahrerFehler(409, 'bestellung_belegt', `Bestellung ${name} steckt in der Tour „${t.bezeichnung}“ vom ${t.datum.split('-').reverse().join('.')}`);
+      // „offen“ nur festhalten, wenn die Bestellung ohne Vermerk nicht offen wäre
+      return { id, vermerk: vermerk === 'offen' && plan.istOffen(b, touren, { ...opts, vermerke: null }) ? null : vermerk };
+    });
+    await store.setzeBestellVermerke(eintraege, { von: wer(req), jetzt: new Date(uhr()) });
+    console.log(`[Tourplanung] ${ids.length} Bestellung(en) auf „${vermerk}“ von ${req.session?.user?.username}`);
+    res.json(await dispoStand(ids.map((id) => alle.get(id))));
   }));
 
   // ── Vorlagen (müssen vor '/:id' stehen) ──

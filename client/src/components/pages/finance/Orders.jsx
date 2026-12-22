@@ -57,6 +57,24 @@ function OrderStatusBadge({ order }) {
   return <span style={{ fontSize:'.7rem', color:c.color, fontFamily:'DM Mono, monospace' }}>{c.label}</span>;
 }
 
+// Stand in der Disposition und Knopf zum Umschalten. Ändert nur die Dispo-Liste im Portal, nicht Shop oder SER.
+function DispoStand({ stand, busy, onSetze }) {
+  if (!stand) return <span style={{ color:'var(--text3)', fontSize:'.75rem' }}>—</span>;
+  const datum = iso => new Date(iso).toLocaleDateString('de-DE', { day:'2-digit', month:'2-digit' });
+  if (stand.status === 'tour') return <span style={{ fontSize:'.75rem', color:'var(--text2)' }} title={`Tour vom ${datum(stand.tour.datum + 'T12:00:00')}`}>in Tour „{stand.tour.bezeichnung}“</span>;
+  const offen = stand.status === 'offen';
+  const text = offen ? 'offen' : stand.status === 'ausgeliefert' ? 'ausgeliefert' : stand.grund;
+  return (
+    <span style={{ display:'inline-flex', alignItems:'center', gap:'.45rem' }}>
+      <span style={{ fontSize:'.75rem', color: offen ? 'var(--amber)' : 'var(--text2)' }} title={stand.am ? `vermerkt am ${datum(stand.am)}${stand.von ? ` von ${stand.von}` : ''}` : undefined}>{text}</span>
+      <button disabled={busy} onClick={() => onSetze(offen ? 'ausgeliefert' : 'offen')}
+        title={offen ? 'Aus der Dispo-Liste nehmen, z. B. mit SER gefahren' : 'In die Dispo-Liste holen'}
+        style={{ padding:'.22rem .55rem', borderRadius:5, fontSize:'.75rem', background:'transparent', border:'1px solid var(--border)', color:'var(--text2)', cursor:'pointer' }}>
+        {busy ? '…' : offen ? 'Schon ausgeliefert' : 'Dispo noch offen'}</button>
+    </span>
+  );
+}
+
 function Modal({ title, children, onClose, wide }) {
   return (
     <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.85)', zIndex:200, display:'flex', alignItems:'center', justifyContent:'center' }}>
@@ -440,6 +458,22 @@ export default function Orders() {
   // Lieferscheine der Fahrer-App je Bestellung (über den Stopp der Tourplanung). Ohne Recht fahrer.geraete leer.
   const [belegeJe, setBelegeJe] = useState({});
   const [belegOffen, setBelegOffen] = useState(null);
+  // Stand in der Disposition je Bestellung; ohne Recht fahrer.geraete null, dann fehlt die Spalte
+  const [dispo, setDispo] = useState(null);
+  const [dispoBusy, setDispoBusy] = useState('');
+  const ladeDispo = useCallback(async () => {
+    try { const r = await fetch('/api/fahrer-touren/dispo-status'); setDispo(r.ok ? await r.json() : null); } catch { setDispo(null); }
+  }, []);
+  const setzeDispo = async (o, vermerk) => {
+    setDispoBusy(o.id); setError('');
+    try {
+      const r = await fetch('/api/fahrer-touren/bestell-vermerk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bestellIds: [o.id], vermerk }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Fehler');
+      setDispo(alt => ({ ...alt, ...d }));
+    } catch (e) { setError(e.message); ladeDispo(); }
+    finally { setDispoBusy(''); }
+  };
   const belegZu = useCallback(() => setBelegOffen(null), []);
 
   const loadAutoPush = useCallback(async () => {
@@ -464,7 +498,7 @@ export default function Orders() {
   };
 
   const load = useCallback(async (f) => {
-    loadAutoPush();
+    loadAutoPush(); ladeDispo();
     setLoading(true); setError(''); setSelected(new Set());
     try {
       const params = new URLSearchParams();
@@ -606,7 +640,7 @@ export default function Orders() {
                     <input type="checkbox" checked={selected.size === activeOrders.length && activeOrders.length > 0}
                       onChange={toggleAll} style={{ cursor:'pointer' }}/>
                   </th>
-                  {['#','Datum','Kunde','Bestellt über','Artikel','Netto','Status','Aktionen'].map(h => (
+                  {['#','Datum','Kunde','Bestellt über','Artikel','Netto','Status', ...(dispo ? ['Dispo'] : []), 'Aktionen'].map(h => (
                     <th key={h} style={{ textAlign:'left', padding:'.5rem .65rem', fontSize:'.65rem', textTransform:'uppercase', letterSpacing:'.08em', color:'var(--text3)', fontFamily:'DM Mono, monospace', whiteSpace:'nowrap' }}>{h}</th>
                   ))}
                 </tr>
@@ -635,13 +669,14 @@ export default function Orders() {
                           </button>
                         ))}
                       </td>
+                      {dispo && <td style={{ padding:'.5rem .65rem', whiteSpace:'nowrap' }}><DispoStand stand={dispo[o.id]} busy={dispoBusy === o.id} onSetze={v => setzeDispo(o, v)}/></td>}
                       <td style={{ padding:'.5rem .65rem' }}>
                         <button onClick={() => setDetail(o)} style={{ padding:'.22rem .55rem', borderRadius:5, fontSize:'.75rem', background:'transparent', border:'1px solid var(--border)', color:'var(--text2)', cursor:'pointer' }}>Detail</button>
                       </td>
                     </tr>
                   );
                 })}
-                {orders.length === 0 && <tr><td colSpan={9} style={{ padding:'2rem', textAlign:'center', color:'var(--text3)', fontSize:'.82rem' }}>Keine Bestellungen gefunden.</td></tr>}
+                {orders.length === 0 && <tr><td colSpan={dispo ? 10 : 9} style={{ padding:'2rem', textAlign:'center', color:'var(--text3)', fontSize:'.82rem' }}>Keine Bestellungen gefunden.</td></tr>}
               </tbody>
             </table>
           </div>

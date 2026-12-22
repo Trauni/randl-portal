@@ -77,6 +77,7 @@ let touren; let stopps; let bestellungen; let naechsteId; let vorlagen; let erei
 const lexwareBelegeJeTour = new Map(); // #644: Belege der Tour, die schon in Lexware stehen
 const belegeJeTour = new Map(); // #625: Belege der Tour (dann nur stornieren)
 let protokollZeilen = [];
+const vermerke = new Map();
 const aktive = () => new Set(stopps.filter((s) => s.sperre).map((s) => s.sperre));
 const ramStore = {
   async touren() { return touren.map((t) => ({ ...t, stopps: stopps.filter((s) => s.tour_id === t.id).length, belege: belegeJeTour.get(t.id) || 0 })); },
@@ -85,6 +86,9 @@ const ramStore = {
   async legeAn(k) { const t = { id: naechsteId++, datum: k.datum, bezeichnung: k.bezeichnung, employee_id: k.employeeId, fahrzeug: k.fahrzeug, ladebasis_id: k.ladebasisId, status: 'entwurf', version: 1 }; touren.push(t); return t; },
   async aendereKopf(id, k) { const t = touren.find((x) => x.id === id); if (t.status !== 'entwurf') return false; Object.assign(t, { datum: k.datum, bezeichnung: k.bezeichnung, employee_id: k.employeeId, fahrzeug: k.fahrzeug, ladebasis_id: k.ladebasisId, version: t.version + 1 }); return true; },
   async belegteBestellungen() { return aktive(); },
+  async tourenZuBestellungen() { return new Map(stopps.filter((s) => s.sperre).map((s) => { const t = touren.find((x) => x.id === s.tour_id); return [s.sperre, { id: t.id, bezeichnung: t.bezeichnung, datum: t.datum }]; })); },
+  async bestellVermerke() { return vermerke; },
+  async setzeBestellVermerke(l, { von, jetzt }) { for (const e of l) { if (e.vermerk) vermerke.set(e.id, { vermerk: e.vermerk, von, am: jetzt }); else vermerke.delete(e.id); } },
   async geliefertJeArtikel() { return geliefert; },
   async zuladungen(id) { return ereignisse.filter((e) => e.tour_id === id && e.typ === 'tour.zugeladen' && e.status === 'ok'); },
   async unbekannteArtikel(nr) { return nr.filter((n) => n === 'XXX'); },
@@ -134,7 +138,7 @@ let server; let basis;
 const einstellungWerte = new Map();
 const ramEinstellungen = { lesen: async (k) => einstellungWerte.get(k) ?? null, setzen: async (k, w) => { einstellungWerte.set(k, w); } };
 beforeEach(() => {
-  einstellungWerte.clear();
+  einstellungWerte.clear(); vermerke.clear();
   naechsteId = 100; touren = []; stopps = []; vorlagen = []; protokollZeilen = [];
   bestellungen = [bestellung(B1), bestellung(B2, { customer_name: 'Zweiter' })];
 });
@@ -506,4 +510,34 @@ test('Stichtag (#682): Einstellung lesen, setzen, prüfen; wirkt auf Auswahl und
   assert.equal((await rufe('POST', `/${t.id}/bestellungen`, { bestellIds: [B1] })).status, 409);
   assert.equal((await rufe('PUT', '/einstellungen', { bestellungenAb: '' })).daten.bestellungenAb, null);
   assert.equal((await rufe('GET', '/offene-bestellungen')).daten.length, 2);
+});
+
+test('Vermerk von Hand: ausgeliefert nimmt aus der Dispo, offen holt trotz Stichtag und erledigt hinein', async () => {
+  bestellungen = [bestellung(B1, { created_at: '2026-12-14T08:00:00Z', done: true }), bestellung(B2, { created_at: '2026-12-16T08:00:00Z' })];
+  await rufe('PUT', '/einstellungen', { bestellungenAb: '2026-12-15T00:00' });
+  const offene = async () => (await rufe('GET', '/offene-bestellungen')).daten.map((b) => b.id);
+  assert.deepEqual(await offene(), [B2]);
+  let s = (await rufe('GET', '/dispo-status')).daten;
+  assert.deepEqual([s[B1], s[B2]], [{ status: 'nicht_offen', grund: 'vor dem Stichtag' }, { status: 'offen' }]);
+
+  s = (await rufe('POST', '/bestell-vermerk', { bestellIds: [B2], vermerk: 'ausgeliefert' })).daten;
+  assert.equal(s[B2].status, 'ausgeliefert');
+  assert.deepEqual(await offene(), []);
+  assert.equal((await rufe('POST', '/bestell-vermerk', { bestellIds: [B1], vermerk: 'offen' })).daten[B1].status, 'offen');
+  assert.deepEqual(await offene(), [B1]);
+  // Rückgängig: ohne Vermerk ist B2 ohnehin offen, also bleibt keiner stehen
+  await rufe('POST', '/bestell-vermerk', { bestellIds: [B2], vermerk: 'offen' });
+  assert.equal(vermerke.has(B2), false);
+  assert.deepEqual(await offene(), [B1, B2]);
+
+  const t = await neueTour();
+  assert.equal((await rufe('POST', `/${t.id}/bestellungen`, { bestellIds: [B1] })).status, 201, 'hereingeholte Bestellung geht in die Tour');
+  assert.equal((await rufe('GET', '/dispo-status')).daten[B1].tour.id, t.id);
+  const belegt = await rufe('POST', '/bestell-vermerk', { bestellIds: [B2, B1], vermerk: 'ausgeliefert' });
+  assert.equal(belegt.status, 409);
+  assert.equal(vermerke.has(B2), false, 'alles oder nichts');
+  assert.equal((await rufe('POST', '/bestell-vermerk', { bestellIds: ['gibtsnicht'], vermerk: 'offen' })).status, 404);
+  assert.equal((await rufe('POST', '/bestell-vermerk', { bestellIds: [B2], vermerk: 'quatsch' })).status, 400);
+  bestellungen[1].status = 'cancelled';
+  assert.equal((await rufe('POST', '/bestell-vermerk', { bestellIds: [B2], vermerk: 'offen' })).status, 409);
 });

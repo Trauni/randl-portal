@@ -83,8 +83,11 @@ async function lauf({ pool = getPool(), jetzt = new Date(), holen = holeBestellu
       // Stichtag aus Disposition → Einstellungen (fahrer_einstellung, nur gelesen)
       const [abRows] = await conn.query("SELECT wert FROM fahrer_einstellung WHERE schluessel = 'bestellungen_ab'");
       const abMs = istOffenAb(abRows[0]?.wert);
+      // von Hand in der Disposition vermerkt: ausgeliefert oder offen (nur gelesen)
+      const [vermerkRows] = await conn.query('SELECT bestell_id, vermerk FROM fahrer_bestell_vermerk');
+      const vermerke = new Map(vermerkRows.map((r) => [String(r.bestell_id), { vermerk: r.vermerk }]));
       const kontext = { orte: new Map(orte.map((o) => [o.id, o])), ladebasisOrte: ladebasisOrte(orte), standardLagerId: schalter.werte.standard_lager_id };
-      const soll = R.sollReservierungen({ bestellungen: shop.liste, belegt, stopps, artikel: artikelKarte, kontext, abMs });
+      const soll = R.sollReservierungen({ bestellungen: shop.liste, belegt, stopps, artikel: artikelKarte, kontext, abMs, vermerke });
       const offeneTour = alt.filter((r) => r.quelle === 'tour' && r.status === 'offen').map((r) => r.quelle_ref);
       const info = {
         bestellungen: new Map((shop.liste || []).filter((b) => b && b.id != null).map((b) => [String(b.id), b])),
