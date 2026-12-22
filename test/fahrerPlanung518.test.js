@@ -563,6 +563,11 @@ test('Anderes Gerät (#544): laufende Tour umsetzen, Auswahl ohne Handys anderer
   assert.deepEqual((await rufe('GET', `/${t.id}`)).daten.geraet, { id: 1, kennung: 'T1', letzterKontakt: null });
   assert.deepEqual((await rufe('GET', `/${t.id}/geraete`)).daten.map((g) => [g.kennung, g.hier]), [['HSEPP', false], ['T1', true], ['T2', false]]);
 
+  const datum = touren[0].datum;
+  touren[0].datum = '2020-01-02';
+  assert.equal((await rufe('POST', `/${t.id}/geraet`, { geraetId: 2 })).daten.code, 'nicht_heute', 'Geräte laden nur Touren von heute');
+  touren[0].datum = datum;
+
   assert.equal((await rufe('POST', `/${t.id}/geraet`, { geraetId: 3 })).daten.code, 'geraet_ungeeignet');
   assert.equal((await rufe('POST', `/${t.id}/geraet`, {})).daten.code, 'geraet_ungeeignet');
   assert.equal((await rufe('POST', `/${t.id}/geraet`, { geraetId: 1 })).daten.code, 'schon_hier');

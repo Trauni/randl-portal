@@ -456,6 +456,8 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
     const t = await oder404(req.params.id);
     // Vor dem Start gehört eine Tour keinem Gerät: Jedes Gerät des Fahrers kann sie laden.
     if (t.status !== 'unterwegs') throw new FahrerFehler(409, 'status_unpassend', `Tour ist „${t.status}“, ein anderes Gerät geht nur bei einer laufenden Tour`);
+    // Ein Gerät lädt nur Touren von heute; eine ältere wäre dort nicht zu sehen und das alte Gerät könnte sie nicht mehr beenden.
+    if (t.datum !== heute(uhr())) throw new FahrerFehler(409, 'nicht_heute', 'Nur eine Tour von heute kann auf ein anderes Gerät. Diese bitte im Büro beenden');
     const ziel = (await geraeteFuer(t)).find((g) => g.id === ganzzahl(req.body?.geraetId));
     if (!ziel) throw new FahrerFehler(400, 'geraet_ungeeignet', 'Dieses Gerät kann die Tour nicht übernehmen (nicht gekoppelt, gesperrt oder von einem anderen Fahrer)');
     if (ziel.id === t.geraet_id) throw new FahrerFehler(409, 'schon_hier', `Die Tour läuft schon auf ${ziel.kennung}`);

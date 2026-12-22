@@ -78,7 +78,7 @@ async function setzeGeraet({ tourId, vonGeraetId, nachGeraetId, jetzt, von = nul
         WHERE id = ? AND status = 'unterwegs' AND geraet_id <=> ?`,
       [vonGeraetId, jetzt, nachGeraetId, tourId, vonGeraetId]);
     if (!r.affectedRows) { await conn.rollback(); return false; }
-    await conn.execute("INSERT INTO fahrer_tour_protokoll (tour_id, aktion, von, am, grund) VALUES (?, 'uebergabe', ?, ?, ?)", [tourId, von, jetzt, grund]);
+    await conn.execute("INSERT INTO fahrer_tour_protokoll (tour_id, aktion, von, am, grund, geraet_id) VALUES (?, 'uebergabe', ?, ?, ?, ?)", [tourId, von, jetzt, grund, vonGeraetId]);
     await conn.commit();
     return true;
   } catch (err) {
@@ -87,6 +87,15 @@ async function setzeGeraet({ tourId, vonGeraetId, nachGeraetId, jetzt, von = nul
   } finally {
     conn.release();
   }
+}
+
+/** Geräte, von denen die Touren schon übergeben wurden (#544), je Gerät und Tour einmal: [{ tour_id, geraet_id, kennung, zuletzt_gesehen }] */
+async function uebergabenZuTouren(tourIds) {
+  if (!tourIds.length) return [];
+  const [rows] = await getPool().query(
+    `SELECT DISTINCT p.tour_id, p.geraet_id, g.kennung, g.zuletzt_gesehen FROM fahrer_tour_protokoll p JOIN fahrer_geraet g ON g.id = p.geraet_id
+      WHERE p.tour_id IN (?) AND p.aktion = 'uebergabe' ORDER BY p.tour_id, g.kennung`, [tourIds]);
+  return rows;
 }
 
 /** Alle aktiven Artikel; zusätzlich inaktive, die in den geladenen Touren noch vorkommen (#552). */
@@ -146,6 +155,24 @@ async function gibNichtGelieferteFrei(conn, tourId) {
   await conn.execute("UPDATE fahrer_stopp SET bestell_sperre = NULL WHERE tour_id = ? AND status IN ('offen', 'nicht_angetroffen')", [tourId]);
 }
 
+/**
+ * Bestellung nach einem Stopp-Ereignis, das erst nach dem Tourende ankommt (#544): Beim Tourende wurde sie frei, weil der
+ * Stopp nicht beliefert war. Kommt der Beleg vom ausgefallenen Tablet nach, ist sie wieder belegt, sonst würde sie ein
+ * zweites Mal ausgeliefert. Ist sie schon neu eingeplant, bleibt es dabei (IGNORE: eindeutiger Index auf bestell_sperre),
+ * der Beleg wird trotzdem angenommen. Umgekehrt gibt „nicht ausgeliefert“ sie nach dem Tourende frei.
+ */
+async function gleicheBestellSperreAb(conn, { stoppId, status }) {
+  if (status === 'beliefert') {
+    const [r] = await conn.execute(
+      "UPDATE IGNORE fahrer_stopp SET bestell_sperre = bestell_id WHERE id = ? AND status = 'beliefert' AND bestell_id IS NOT NULL AND bestell_sperre IS NULL", [stoppId]);
+    if (r.warningStatus) console.warn(`[Fahrer] Stopp ${stoppId} ist beliefert, seine Bestellung steckt aber schon in einer anderen Tour`);
+  } else if (status === 'nicht_angetroffen') {
+    await conn.execute(
+      `UPDATE fahrer_stopp s JOIN fahrer_tour t ON t.id = s.tour_id SET s.bestell_sperre = NULL
+        WHERE s.id = ? AND s.status = 'nicht_angetroffen' AND t.status IN ('beendet', 'storniert')`, [stoppId]);
+  }
+}
+
 /** Eine Änderung aus der Fachlogik innerhalb der Buchungs-Transaktion anwenden. */
 async function wendeAn(conn, a, ereignisId) {
   switch (a.art) {
@@ -164,12 +191,16 @@ async function wendeAn(conn, a, ereignisId) {
       if (r.affectedRows) await gibNichtGelieferteFrei(conn, a.tourId);
       return;
     }
-    case 'stoppStatus':
+    case 'stoppStatus': {
+      // auchOhneBeleg (#544): „schon erledigt“ zurücknehmen. Mit Beleg bleibt der Stopp beliefert.
+      const ohneBeleg = a.auchOhneBeleg ? " OR (status = 'beliefert' AND NOT EXISTS (SELECT 1 FROM fahrer_beleg b WHERE b.stopp_id = fahrer_stopp.id))" : '';
       await conn.execute(
-        `UPDATE fahrer_stopp SET status = ? WHERE id = ? AND status IN (${platzhalter(a.nurAus.length)})`,
+        `UPDATE fahrer_stopp SET status = ? WHERE id = ? AND (status IN (${platzhalter(a.nurAus.length)})${ohneBeleg})`,
         [a.status, a.stoppId, ...a.nurAus]
       );
+      await gleicheBestellSperreAb(conn, a);
       return;
+    }
     case 'beleg': {
       const b = a.beleg;
       await conn.execute(
@@ -258,6 +289,7 @@ module.exports = {
   positionenZuStopps,
   gebuchtZuTouren,
   setzeGeraet,
+  uebergabenZuTouren,
   artikel,
   tourNachId,
   stoppNachId,

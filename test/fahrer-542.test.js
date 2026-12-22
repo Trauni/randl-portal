@@ -15,7 +15,7 @@ function ramSpeicher() {
     touren: [], stopps: [], positionen: [], ereignisse: [], belege: [], belegPositionen: [],
     geraete: [{ id: 1, kennung: 'T1', ls_stand: 3, bv_stand: 0 }, { id: 2, kennung: 'HSEPP', ls_stand: 0, bv_stand: 0 },
       { id: 3, kennung: 'L1', ls_stand: 0, bv_stand: 0 }, { id: 4, kennung: 'L2', ls_stand: 0, bv_stand: 0 }],
-    einstellungen: {}, protokoll: [],
+    einstellungen: {}, protokoll: [], uebergaben: [],
     artikelListe: [
       { artikel_nr: '7801200', bezeichnung: 'Propan 11 kg', typ: 'F', aktiv: 1, gasart: 'Propan', kategorie: 'propan', kg_fuellung: '11.00',
         un_nr: '1965', gefahrklasse: '2.1', ggvs_faktor: 3, befoerderungskategorie: 2, preis_netto_cent: 2926, mwst_satz: '19.0', pfand_artikel_nr: '2801200' },
@@ -46,7 +46,12 @@ function ramSpeicher() {
       if (t.status !== 'unterwegs' || t.geraet_id !== vonGeraetId) return false;
       Object.assign(t, { geraet_id: nachGeraetId, uebergeben_von: vonGeraetId, uebergeben_am: jetzt, version: t.version + 1 });
       s.protokoll.push({ tourId, von, grund });
+      s.uebergaben.push({ tour_id: tourId, geraet_id: vonGeraetId });
       return true;
+    },
+    async uebergabenZuTouren(ids) {
+      const je = new Map(s.uebergaben.filter((u) => ids.includes(u.tour_id)).map((u) => [`${u.tour_id}|${u.geraet_id}`, u]));
+      return [...je.values()].map((u) => ({ ...u, kennung: geraet(u.geraet_id).kennung, zuletzt_gesehen: geraet(u.geraet_id).gesehen || null }));
     },
     async positionenZuStopps(ids) { return s.positionen.filter((p) => ids.includes(p.stopp_id)); },
     async artikel(auch = []) { return s.artikelListe.filter((a) => a.aktiv !== 0 || auch.includes(a.artikel_nr)); },
@@ -78,7 +83,8 @@ function ramSpeicher() {
           if (t.status === 'unterwegs' && t.geraet_id === a.geraetId) Object.assign(t, { status: 'beendet', beendet_durch: 'fahrer' });
         } else if (a.art === 'stoppStatus') {
           const x = s.stopps.find((y) => y.id === a.stoppId);
-          if (a.nurAus.includes(x.status)) x.status = a.status;
+          const ohneBeleg = a.auchOhneBeleg && x.status === 'beliefert' && !s.belege.some((b) => b.stoppId === x.id);
+          if (a.nurAus.includes(x.status) || ohneBeleg) x.status = a.status;
         } else if (a.art === 'beleg') {
           s.belege.push({ ...a.beleg, ereignisId: id });
           s.belegPositionen.push(...a.positionen.map((p) => ({ ...p, lsNummer: a.beleg.lsNummer })));
@@ -975,4 +981,33 @@ test('schon erledigt (#544): nur vom Gerät, auf dem die Tour läuft, und nur f�
   assert.equal(daten.ergebnisse[0].code, 'tour_auf_anderem_geraet');
   assert.equal(daten.ergebnisse[1].code, 'stopp_unbekannt');
   assert.equal(store.stopps.find((s) => s.id === 12).status, 'offen');
+});
+
+test('schon erledigt (#544): irrtümlich gemeldet, danach „nicht ausgeliefert“ gilt; mit Beleg bleibt der Stopp beliefert', async () => {
+  await senden([ev('tour.gestartet', { tour_id: '1' })]);
+  await uebernehmen(1);
+  const vomHandy = (typ, stopp) => ev(typ, { tour_id: '1', stopp_id: stopp }, { geraet: 'HSEPP' });
+  await senden([vomHandy('stopp.schon_erledigt', '11'), vomHandy('stopp.nicht_angetroffen', '11')], 'sepp-handy');
+  assert.equal(store.stopps.find((s) => s.id === 11).status, 'nicht_angetroffen');
+
+  await senden([beleg('LS-T1-0004')]);
+  assert.equal(store.stopps.find((s) => s.id === 11).status, 'beliefert', 'der Beleg vom Tablet gewinnt');
+  await senden([vomHandy('stopp.nicht_angetroffen', '11')], 'sepp-handy');
+  assert.equal(store.stopps.find((s) => s.id === 11).status, 'beliefert');
+});
+
+test('übernehmen (#544): nach zwei Übergaben nennt /heute alle früheren Geräte und den ältesten letzten Kontakt', async () => {
+  await senden([ev('tour.gestartet', { tour_id: '1' })]);
+  store.geraete[0].gesehen = new Date(uhrMs);
+  store.geraete[1].gesehen = new Date(uhrMs + 3600 * 1000);
+  await uebernehmen(1);
+  store.geraete.push({ id: 5, kennung: 'T2', ls_stand: 0, bv_stand: 0 });
+  await store.setzeGeraet({ tourId: 1, vonGeraetId: 2, nachGeraetId: 5, jetzt: new Date(uhrMs), von: 'Büro', grund: 'HSEPP → T2 (Büro)' });
+  angemeldet.set('sepp-t2', { ...SEPP, geraetId: 5, kennung: 'T2' });
+  let t = (await rufe('/heute', { fahrer: 'sepp-t2' })).daten.touren.find((x) => x.id === '1');
+  assert.deepEqual([t.uebernommen.von, t.uebernommen.letzterKontakt], ['T1, HSEPP', '2026-11-13T05:00:00.000Z']);
+
+  await uebernehmen(1, 'sepp');
+  t = (await rufe('/heute')).daten.touren.find((x) => x.id === '1');
+  assert.equal(t.uebernommen.von, 'HSEPP, T2', 'zurück auf T1: T1 selbst zählt nicht mit');
 });

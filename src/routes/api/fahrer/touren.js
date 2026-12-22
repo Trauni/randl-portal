@@ -190,10 +190,10 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
 
   async function stoppNichtAngetroffen(e, fahrer) {
     const { t, s, markierung } = await stoppDerTour(e, fahrer);
-    // Ein schon belieferter Stopp bleibt beliefert, der Beleg gewinnt.
+    // Ein Stopp mit Beleg bleibt beliefert, der Beleg gewinnt. Ohne Beleg war es ein irrtümliches „schon erledigt“ (#544).
     return {
       tourId: t.id, stoppId: s.id, markierung,
-      aenderungen: [{ art: 'stoppStatus', stoppId: s.id, status: 'nicht_angetroffen', nurAus: ['offen'] }],
+      aenderungen: [{ art: 'stoppStatus', stoppId: s.id, status: 'nicht_angetroffen', nurAus: ['offen'], auchOhneBeleg: true }],
     };
   }
 
@@ -421,6 +421,7 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
     const alleStopps = await store.stoppsZuTouren(alle.map((t) => t.id));
     const stopps = alleStopps.filter((s) => touren.some((t) => t.id === s.tour_id));
     const gebucht = await store.gebuchtZuTouren(touren.map((t) => t.id));
+    const uebergaben = await store.uebergabenZuTouren(touren.filter((t) => t.uebergeben_am).map((t) => t.id));
     const positionen = await store.positionenZuStopps(stopps.map((s) => s.id));
     const standDesGeraets = typeof req.query.kundenstammStand === 'string' ? req.query.kundenstammStand : null;
     const [artikel, staende, kundenstamm, app] = await Promise.all([
@@ -445,7 +446,7 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
         status: t.status, version: id(t.version),
         ladebasis: ladebasisFuerApp(t),
         gebucht: gebuchtFuerApp(gebucht, t.id),
-        uebernommen: t.uebergeben_am ? { von: t.uebergeben_von_kennung || null, am: isoZeit(t.uebergeben_am), letzterKontakt: isoZeit(t.uebergeben_von_gesehen) } : null,
+        uebernommen: uebernommenFuerApp(t, uebergaben),
         stopps: stopps.filter((s) => s.tour_id === t.id).map((s) => ({
           id: id(s.id), reihenfolge: s.reihenfolge, auftragId: s.auftrag_ref || null, kundeId: s.kunde_nr,
           lieferzeit: s.lieferzeit || null, status: s.status,
@@ -508,6 +509,20 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
 }
 
 const isoZeit = (v) => (v ? new Date(v).toISOString() : null);
+
+/**
+ * Von welchen Geräten eine Tour kam (#544). Nach mehreren Übergaben (T1 → HSEPP → T2) können Belege auf jedem früheren
+ * Gerät liegen: alle nennen, dazu den ältesten letzten Kontakt, denn ab da können Belege fehlen.
+ */
+function uebernommenFuerApp(t, uebergaben) {
+  if (!t.uebergeben_am) return null;
+  const andere = uebergaben.filter((u) => u.tour_id === t.id && u.geraet_id !== t.geraet_id);
+  const kontakte = andere.map((u) => u.zuletzt_gesehen).filter(Boolean).map((z) => new Date(z).getTime());
+  return {
+    von: andere.map((u) => u.kennung).join(', ') || t.uebergeben_von_kennung || null, am: isoZeit(t.uebergeben_am),
+    letzterKontakt: kontakte.length ? new Date(Math.min(...kontakte)).toISOString() : isoZeit(t.uebergeben_von_gesehen),
+  };
+}
 
 /** Gebuchte Belege und Zuladungen einer Tour für die App (#544). Die App lässt weg, was sie selbst gespeichert hat. */
 function gebuchtFuerApp({ belege, zuladungen }, tourId) {
