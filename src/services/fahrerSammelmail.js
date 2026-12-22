@@ -42,7 +42,7 @@ function mailHtml({ tag, belege }) {
     + `${s.saetze.map((x) => `, MwSt. ${x.satz} % ${euro(x.mwstCent)}`).join('')}, <b>bar eingenommen ${euro(s.bruttoCent)}</b>.</p>`
     + (tour.length ? `<p>Davon auf Tour kassiert: ${tour.length} Quittung${tour.length === 1 ? '' : 'en'}, ${euro(summen(tour.flatMap((b) => b.positionen || [])).bruttoCent)}.</p>` : '')
     + (alt.length ? `<p>Dabei sind ${alt.length} Barverkauf/Barverkäufe von früher, die nach dem letzten Versand storniert wurden.</p>` : '')
-    + '<p>Diese Mail kommt automatisch aus dem Mitarbeiterportal (Gashandel → Einstellungen → Lagerverkauf).</p>';
+    + '<p>Diese Mail kommt automatisch aus dem Mitarbeiterportal (Einstellungen → Lagerverkauf).</p>';
 }
 
 /**

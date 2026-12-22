@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Panel, Tag } from '../../../ui';
+import { Panel, Tag } from '../../ui';
 
 // #550 Fahrer-Geräte im Büro: anlegen, Kopplungscode anzeigen, sperren. API seit #541 (/api/fahrer-geraete).
 // #516: Rolle „Lager-Tablet“ – festes Tablet am Lager, nach dem Koppeln dauerhaft angemeldet (ohne Authentik).
@@ -174,7 +174,7 @@ export default function GeraeteTab() {
                   <td>{g.angemeldet || '–'}</td>
                   <td>{zeit(g.zuletztGesehen)}</td>
                   <td style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>LS {g.lsStand}{(g.rolle === 'lager' || g.bvStand > 0) && <> · BV {g.bvStand}</>}</td>
-                  <td style={{ whiteSpace: 'nowrap' }}>
+                  <td className="ui-knoepfe">
                     {!g.gesperrtAm && <><button className="btn btn-secondary btn-sm" onClick={() => neuerCode(g)}>{g.gekoppelt ? 'Neu koppeln' : 'Code'}</button>{' '}</>}
                     <button className="btn btn-secondary btn-sm" onClick={() => setBearbeite({ id: g.id, rolle: g.rolle, bezeichnung: g.bezeichnung || '', employeeId: g.employeeId ?? '' })}>Ändern</button>{' '}
                     {g.gesperrtAm

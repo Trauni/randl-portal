@@ -1,12 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useSearchParams, Link } from 'react-router-dom';
-import { Panel, Tabs, Tag } from '../../ui';
+import { Link } from 'react-router-dom';
+import { Panel, Tag } from '../../ui';
 import { wawi, useWawiStatus, STATUS_EVENT, ORT_ART, datum, datumZeit, ORT_MIT_BESTAND } from './wawiApi';
 
 // #682 Warenwirtschaft, Einstellungen (Recht lager.einstellungen, nur Geschäftsführung).
-// Erreichbar auch, solange die Warenwirtschaft aus ist: hier wird sie eingeschaltet.
+// Angezeigt unter /einstellungen (components/pages/einstellungen/Einstellungen.jsx). Erreichbar auch, solange die
+// Warenwirtschaft aus ist: hier wird sie eingeschaltet.
 
-const TABS = [{ id: 'schalter', label: 'Schalter' }, { id: 'orte', label: 'Lagerorte' }, { id: 'schwellen', label: 'Schwellen' }, { id: 'lieferanten', label: 'Lieferanten' }, { id: 'abgleich', label: 'Abgleich' }];
 const lab = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 14, color: 'var(--text2)' };
 
 // Was jeder Schalter tut; „kommt mit“ = noch ohne Wirkung, wird mit dem genannten Schritt änderbar
@@ -289,7 +289,7 @@ function OrteTab({ daten, onGeaendert }) {
                   <td>{!ORT_MIT_BESTAND.includes(o.art) ? <span className="ui-table-sub">ohne Bestand</span> : o.gezaehlt_am ? datum(o.gezaehlt_am) : <Tag tone="warn">nicht gezählt</Tag>}</td>
                   <td className="ui-table-sub">{o.inventur_tage ? `${o.inventur_tage} Tage` : '–'}</td>
                   <td>{o.aktiv ? <Tag tone="ok">aktiv</Tag> : <Tag>deaktiviert</Tag>}</td>
-                  <td style={{ whiteSpace: 'nowrap' }}>
+                  <td className="ui-knoepfe">
                     <button className="btn btn-secondary btn-sm" onClick={() => setBearbeite({ id: o.id, name: o.name, fahrzeug: o.fahrzeug || '', geraet_id: o.geraet_id ?? null, art: o.art === 'zaehler' ? null : o.art, inventur_tage: ORT_MIT_BESTAND.includes(o.art) ? (o.inventur_tage ?? '') : undefined })}>Ändern</button>{' '}
                     <button className="btn btn-secondary btn-sm" onClick={() => umschalten(o)}>{o.aktiv ? 'Deaktivieren' : 'Aktivieren'}</button>
                     {o.art !== 'zaehler' && <>{' '}<button className="btn btn-secondary btn-sm" onClick={() => { setMeldung(''); setLoesche({ ort: o, nach: '' }); }}>Löschen</button></>}
@@ -450,35 +450,22 @@ function SchwellenTab({ daten }) {
   );
 }
 
-export default function WawiEinstellungen() {
-  const [params, setParams] = useSearchParams();
-  const tab = TABS.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'schalter';
-  const setTab = (id) => setParams({ tab: id });
+/** Ein Punkt der Warenwirtschaft: schalter | lagerorte | schwellen | lieferanten | abgleich */
+export default function WawiEinstellung({ punkt }) {
   const [daten, setDaten] = useState(null);
   const [fehler, setFehler] = useState('');
   const laden = useCallback(() => { wawi('/einstellungen').then(setDaten).catch((e) => setFehler(e.message)); }, []);
   useEffect(() => { laden(); }, [laden]);
 
   return (
-    <div style={{ maxWidth: 1100, display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div>
-        <h1 className="page-title">Einstellungen Warenwirtschaft</h1>
-        <p className="page-subtitle" style={{ fontSize: 15, color: 'var(--text2)' }}>Schalter, Lagerorte und Schwellen. Alles Neue ist zuerst aus und wird hier Schritt für Schritt eingeschaltet.</p>
-      </div>
+    <>
       {fehler && <div className="alert alert-error" role="alert">✗ {fehler}</div>}
       {!daten && !fehler && <div style={{ color: 'var(--text3)' }}>Lade …</div>}
-      {daten && (
-        <Panel>
-          <Tabs items={TABS} value={tab} onChange={setTab} label="Einstellungen Warenwirtschaft" />
-          <div style={{ padding: 18 }}>
-            {tab === 'schalter' && <SchalterTab daten={daten} onGeaendert={laden} />}
-            {tab === 'orte' && <OrteTab daten={daten} onGeaendert={laden} />}
-            {tab === 'schwellen' && <SchwellenTab daten={daten} />}
-            {tab === 'lieferanten' && <LieferantenTab />}
-            {tab === 'abgleich' && <AbgleichTab />}
-          </div>
-        </Panel>
-      )}
-    </div>
+      {daten && punkt === 'schalter' && <SchalterTab daten={daten} onGeaendert={laden} />}
+      {daten && punkt === 'lagerorte' && <OrteTab daten={daten} onGeaendert={laden} />}
+      {daten && punkt === 'schwellen' && <SchwellenTab daten={daten} />}
+      {daten && punkt === 'lieferanten' && <LieferantenTab />}
+      {daten && punkt === 'abgleich' && <AbgleichTab />}
+    </>
   );
 }

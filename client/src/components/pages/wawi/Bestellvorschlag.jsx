@@ -99,7 +99,7 @@ export default function Bestellvorschlag() {
           {mitArtikeln.map((l) => <option key={l.id} value={l.id}>{l.name} ({l.artikel} Artikel)</option>)}
         </select>
         {mitArtikeln.length === 0 && lieferanten.length > 0 && <span className="ui-table-sub">Noch keinem Lieferanten Artikel zugeordnet: in der Artikelliste „Felder bearbeiten“ → Lieferant.</span>}
-        {lieferanten.length === 0 && status?.rechte?.einstellungen && <span className="ui-table-sub">Noch keine Lieferanten: <Link to="/wawi/einstellungen?tab=lieferanten">Einstellungen → Lieferanten</Link> → „Aus Lexware abgleichen“.</span>}
+        {lieferanten.length === 0 && status?.rechte?.einstellungen && <span className="ui-table-sub">Noch keine Lieferanten: <Link to="/einstellungen/lieferanten">Einstellungen → Lieferanten</Link> → „Aus Lexware abgleichen“.</span>}
         {daten && (
           <>
             <select className="form-select" style={{ width: 'auto' }} aria-label="Welche Artikel" value={filter} onChange={(e) => setFilter(e.target.value)}>

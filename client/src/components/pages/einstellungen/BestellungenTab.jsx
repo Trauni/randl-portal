@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Panel, Tag } from '../../../ui';
+import { Panel, Tag } from '../../ui';
 
 // #682 Neustart: Stichtag „Bestellungen ab“. Ältere Shop-Bestellungen sind für die Tourplanung und die
 // Reservierungen erledigt. Der Shop selbst bleibt unverändert, das Portal liest ihn nur.

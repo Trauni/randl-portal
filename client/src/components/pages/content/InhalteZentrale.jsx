@@ -57,7 +57,7 @@ export function InhalteShop() {
   return (
     <Sammelseite basis="/content/shop" tabs={SHOP_TABS} titel="Gasshop"
       text="Texte, Bilder und Aussehen von shop.randl.group. Änderungen wirken sofort.">
-      <Link className="btn btn-secondary" to="/finance/mitteilungen">Mitteilungen an Shop-Kunden →</Link>
+      <Link className="btn btn-secondary" to="/finance/kunden/mitteilungen">Mitteilungen an Shop-Kunden →</Link>
       <a className="btn btn-secondary" href="https://shop.randl.group" target="_blank" rel="noreferrer">Shop öffnen ↗</a>
     </Sammelseite>
   )

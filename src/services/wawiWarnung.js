@@ -287,7 +287,7 @@ async function uebersicht({ jetzt = new Date(), reservierung, darfEinstellungen 
     { key: 'mindest', anzahl: n(warn.mindest), text: 'Artikel unter Mindestbestand', link: '/wawi/bestand', ton: 'err' },
     { key: 'melde', anzahl: n(warn.melde), text: 'Artikel mit Vorwarnung', link: '/wawi/bestand', ton: 'warn' },
     { key: 'reservierung', anzahl: nichtGedeckt, text: 'Reservierungen nicht gedeckt', link: '/wawi/reservierungen', ton: 'err' },
-    { key: 'abgleich', anzahl: abgleichOffen, text: 'Belege oder Touren nicht (ganz) gebucht', link: darfEinstellungen ? '/wawi/einstellungen?tab=abgleich' : null, ton: 'warn' },
+    { key: 'abgleich', anzahl: abgleichOffen, text: 'Belege oder Touren nicht (ganz) gebucht', link: darfEinstellungen ? '/einstellungen/abgleich' : null, ton: 'warn' },
     { key: 'buero_check', anzahl: n(ohneCheck.n), text: 'beendete Touren ohne Büro-Check (Rückladung fehlt)', link: '/gashandel/disposition', ton: 'warn' },
     { key: 'inventur', anzahl: ungezaehlt.length, text: `Lagerorte ohne Anfangsinventur${ungezaehlt.length ? `: ${ungezaehlt.slice(0, 4).map((o) => o.name).join(', ')}${ungezaehlt.length > 4 ? ' …' : ''}` : ''}`, link: '/wawi/inventur', ton: 'warn' },
     { key: 'inventur_faellig', anzahl: faellig.length, text: `Inventur überfällig${faellig.length ? `: ${faellig.slice(0, 4).map((o) => `${o.name} (vor ${o.seitTagen} Tagen)`).join(', ')}${faellig.length > 4 ? ' …' : ''}` : ''}`, link: faellig.length === 1 ? `/wawi/inventur?ort=${faellig[0].id}` : '/wawi/inventur', ton: 'warn' },
