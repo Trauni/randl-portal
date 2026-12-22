@@ -1,6 +1,11 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../../../context/AuthContext';
 import ProductSearch from './ProductSearch';
+import { Panel, Tag } from '../../ui';
+import { Seitenkopf, Meldung, Laedt, Feld } from '../content/bausteine';
+import { euro, alsMeldung, KASTEN, KundenSuche } from './gemeinsam';
+
+// Aussehen: Bausteine des neuen Looks (#609), Abläufe und API-Aufrufe unverändert.
 
 // 1. Woche = gerade KW, 2. Woche = ungerade KW (Festlegung 08.10.2026, gasshop #230)
 const RHYTHMUS_LABELS = { woechentlich: 'Wöchentlich', woche_1: '1. Woche', woche_2: '2. Woche', alle_3: 'Alle 3 Wochen', alle_4: 'Alle 4 Wochen' };
@@ -35,70 +40,22 @@ function fmtNext(next) {
 }
 const EMPTY_ITEM = { productName:'', articleNumber:'', quantity:1, unitPriceNet:0, emptyReturn:0 };
 
-function Modal({ title, children, onClose }) {
-  return (
-    <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.85)', zIndex:200, display:'flex', alignItems:'center', justifyContent:'center' }}>
-      <div style={{ background:'var(--bg1)', border:'1px solid var(--border)', borderRadius:10, padding:'1.5rem', width:'90%', maxWidth:480, maxHeight:'90vh', overflowY:'auto' }}>
-        <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'1rem' }}>
-          <span style={{ fontWeight:600, color:'var(--text1)', fontSize:'.95rem' }}>{title}</span>
-          <button onClick={onClose} style={{ background:'var(--bg2)', border:'1px solid var(--border)', borderRadius:6, color:'var(--text2)', cursor:'pointer', padding:'.2rem .55rem', fontSize:'.8rem' }}>✕</button>
-        </div>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function CustomerSearch({ onSelect, onClose }) {
-  const [q, setQ] = useState('');
-  const [results, setResults] = useState([]);
-  const [busy, setBusy] = useState(false);
-  let timer;
-  const search = (val) => {
-    setQ(val);
-    clearTimeout(timer);
-    if (val.length < 2) { setResults([]); return; }
-    timer = setTimeout(async () => {
-      setBusy(true);
-      const r = await fetch('/api/finance/customers?q=' + encodeURIComponent(val));
-      const d = await r.json();
-      setResults(d.customers || []);
-      setBusy(false);
-    }, 300);
-  };
-  return (
-    <Modal title="Kunde hinzufügen" onClose={onClose}>
-      <input autoFocus value={q} onChange={e => search(e.target.value)}
-        placeholder="Name, Firma, Kundennummer…"
-        style={{ background:'var(--bg0)', border:'1px solid var(--border)', borderRadius:6, padding:'.4rem .6rem', color:'var(--text1)', fontSize:'.85rem', outline:'none', width:'100%', marginBottom:'.75rem' }}/>
-      {busy && <div style={{ fontSize:'.78rem', color:'var(--text3)' }}>Suche…</div>}
-      {results.map(c => (
-        <div key={c.id} onClick={() => onSelect(c)}
-          style={{ padding:'.5rem .6rem', borderRadius:6, cursor:'pointer', marginBottom:'.3rem', background:'var(--bg2)', border:'1px solid var(--border)' }}>
-          <div style={{ fontSize:'.85rem', color:'var(--text1)' }}>{c.company_name || c.name}</div>
-          <div style={{ fontSize:'.72rem', color:'var(--text3)' }}>{c.lexware_customer_number || c.customer_number} · {c.billing_zip} {c.billing_city}</div>
-        </div>
-      ))}
-    </Modal>
-  );
-}
+const tagDe = (d) => (d ? d.slice(0, 10).split('-').reverse().join('.') : '');
 
 function AussetzenEditor({ entry, onSave, onCancel }) {
   const [von, setVon] = useState(entry.aussetzen_von ? entry.aussetzen_von.slice(0,10) : '');
   const [bis, setBis] = useState(entry.aussetzen_bis ? entry.aussetzen_bis.slice(0,10) : '');
   const [notiz, setNotiz] = useState(entry.notiz || '');
   return (
-    <div style={{ background:'var(--bg0)', borderRadius:6, padding:'.5rem', marginTop:'.4rem' }}>
-      <div style={{ display:'flex', gap:'.4rem', marginBottom:'.4rem' }}>
-        <input type="date" value={von} onChange={e => setVon(e.target.value)} style={{ background:'var(--bg1)', border:'1px solid var(--border)', borderRadius:5, padding:'.25rem .4rem', color:'var(--text1)', fontSize:'.75rem', flex:1 }}/>
-        <input type="date" value={bis} onChange={e => setBis(e.target.value)} style={{ background:'var(--bg1)', border:'1px solid var(--border)', borderRadius:5, padding:'.25rem .4rem', color:'var(--text1)', fontSize:'.75rem', flex:1 }}/>
+    <div className="ui-form" style={{ gap: 10 }}>
+      <div className="ui-aktionen">
+        <Feld label="Von" flex="1 1 130px"><input className="form-input" type="date" value={von} onChange={e => setVon(e.target.value)}/></Feld>
+        <Feld label="Bis" flex="1 1 130px"><input className="form-input" type="date" value={bis} onChange={e => setBis(e.target.value)}/></Feld>
       </div>
-      <input value={notiz} onChange={e => setNotiz(e.target.value)} placeholder="Notiz (z. B. Urlaub)"
-        style={{ background:'var(--bg1)', border:'1px solid var(--border)', borderRadius:5, padding:'.25rem .4rem', color:'var(--text1)', fontSize:'.75rem', width:'100%', marginBottom:'.4rem' }}/>
-      <div style={{ display:'flex', gap:'.4rem', justifyContent:'flex-end' }}>
-        <button onClick={onCancel} style={{ padding:'.25rem .6rem', borderRadius:5, fontSize:'.72rem', cursor:'pointer', background:'var(--bg2)', border:'1px solid var(--border)', color:'var(--text2)' }}>Abbrechen</button>
-        <button onClick={() => onSave({ aussetzen_von: von || null, aussetzen_bis: bis || null, notiz: notiz || null })}
-          style={{ padding:'.25rem .6rem', borderRadius:5, fontSize:'.72rem', cursor:'pointer', background:'var(--r)', border:'none', color:'#fff' }}>Speichern</button>
+      <Feld label="Notiz" breite="100%"><input className="form-input" value={notiz} onChange={e => setNotiz(e.target.value)} placeholder="z. B. Urlaub"/></Feld>
+      <div className="ui-aktionen" style={{ justifyContent: 'flex-end' }}>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onCancel}>Abbrechen</button>
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => onSave({ aussetzen_von: von || null, aussetzen_bis: bis || null, notiz: notiz || null })}>Speichern</button>
       </div>
     </div>
   );
@@ -107,27 +64,25 @@ function AussetzenEditor({ entry, onSave, onCancel }) {
 function ItemsEditor({ items, onChange }) {
   const setItem = (i, k, v) => onChange(items.map((it, idx) => idx === i ? { ...it, [k]: v } : it));
   return (
-    <div style={{ marginTop:'.4rem' }}>
+    <div className="ui-form" style={{ gap: 10 }}>
       {items.map((item, i) => (
-        <div key={i} style={{ background:'var(--bg1)', border:'1px solid var(--border)', borderRadius:6, padding:'.4rem', marginBottom:'.4rem' }}>
-          <ProductSearch value={item.productName}
-            onChange={v => setItem(i, 'productName', v)}
-            onSelect={p => onChange(items.map((it,idx) => idx===i ? { ...it, product_id:p.articleNumber, productName:p.name, articleNumber:p.articleNumber, unitPriceNet:p.price } : it))}/>
-          <div style={{ display:'grid', gridTemplateColumns:'repeat(3, minmax(0, 1fr)) auto', gap:'.35rem', marginTop:'.35rem', alignItems:'end' }}>
+        <div key={i} className="ui-form" style={{ ...KASTEN, background: 'var(--bg1)', gap: 8 }}>
+          <Feld label="Artikel" breite="100%">
+            <ProductSearch value={item.productName}
+              onChange={v => setItem(i, 'productName', v)}
+              onSelect={p => onChange(items.map((it,idx) => idx===i ? { ...it, product_id:p.articleNumber, productName:p.name, articleNumber:p.articleNumber, unitPriceNet:p.price } : it))}/>
+          </Feld>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr)) auto', gap: 8, alignItems: 'end' }}>
             {[['quantity', 'Menge', 1, v => parseInt(v)||0], ['unitPriceNet', 'Preis netto', 0.01, v => parseFloat(v)||0], ['emptyReturn', 'Leergut', 1, v => parseInt(v)||0]].map(([k, label, step, conv]) => (
-              <label key={k} style={{ display:'flex', flexDirection:'column', gap:'.1rem', fontSize:'.62rem', color:'var(--text3)', minWidth:0 }}>
-                {label}
-                <input type="number" min="0" step={step} value={item[k]} onChange={e => setItem(i, k, conv(e.target.value))}
-                  style={{ background:'var(--bg0)', border:'1px solid var(--border)', borderRadius:5, padding:'.25rem .4rem', color:'var(--text1)', fontSize:'.75rem', width:'100%', minWidth:0 }}/>
-              </label>
+              <Feld key={k} label={label} breite="100%">
+                <input className="form-input" type="number" min="0" step={step} value={item[k]} onChange={e => setItem(i, k, conv(e.target.value))}/>
+              </Feld>
             ))}
-            <button onClick={() => onChange(items.filter((_,idx) => idx!==i))} title="Artikel entfernen"
-              style={{ background:'transparent', border:'1px solid rgba(224,80,80,.3)', borderRadius:5, color:'var(--red2)', cursor:'pointer', padding:'.3rem .45rem', fontSize:'.7rem' }}>✕</button>
+            <button type="button" className="btn btn-ghost" title="Artikel entfernen" aria-label={`Position ${i + 1} entfernen`} onClick={() => onChange(items.filter((_,idx) => idx!==i))}>✕</button>
           </div>
         </div>
       ))}
-      <button onClick={() => onChange([...items, { ...EMPTY_ITEM }])}
-        style={{ padding:'.2rem .5rem', borderRadius:5, fontSize:'.7rem', cursor:'pointer', background:'var(--bg0)', border:'1px solid var(--border)', color:'var(--text2)' }}>+ Artikel</button>
+      <button type="button" className="btn btn-secondary btn-sm" style={{ justifySelf: 'start' }} onClick={() => onChange([...items, { ...EMPTY_ITEM }])}>+ Artikel</button>
     </div>
   );
 }
@@ -150,57 +105,51 @@ function CustomerCard({ entry, onUpdate, onRemove, onSend }) {
     finally { setSending(false); }
   };
 
+  const name = entry.company_name || entry.name;
   return (
-    <div style={{ background:'var(--bg2)', border:'1px solid var(--border)', borderRadius:8, padding:'.6rem .7rem', minWidth:0 }}>
-      <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', gap:'.5rem' }}>
-        <div>
-          <div style={{ fontSize:'.85rem', color:'var(--text1)', fontWeight:500 }}>{entry.company_name || entry.name}</div>
-          <div style={{ fontSize:'.7rem', color:'var(--text3)' }}>{entry.lexware_customer_number || entry.customer_number} · {entry.billing_zip} {entry.billing_city}</div>
+    <div className="ui-form" style={{ ...KASTEN, padding: 14, gap: 10, minWidth: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+        <div style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+          <b style={{ fontSize: 16, color: 'var(--text1)' }}>{name}</b>
+          <div className="ui-table-sub">{entry.lexware_customer_number || entry.customer_number} · {entry.billing_zip} {entry.billing_city}</div>
         </div>
-        <button onClick={() => onRemove(entry.customer_id)} style={{ background:'transparent', border:'1px solid rgba(224,80,80,.3)', borderRadius:5, color:'var(--red2)', cursor:'pointer', padding:'.15rem .4rem', fontSize:'.7rem' }}>✕</button>
+        <button type="button" className="btn btn-ghost btn-sm" title="Aus der Rhythmus-Planung entfernen" aria-label={`${name} aus der Planung entfernen`} onClick={() => onRemove(entry.customer_id)}>✕</button>
       </div>
 
-      <div style={{ display:'flex', gap:'.4rem', marginTop:'.4rem', alignItems:'center', flexWrap:'wrap' }}>
-        <select value={entry.rhythmus} onChange={e => onUpdate(entry.customer_id, { rhythmus: e.target.value })}
-          style={{ background:'var(--bg0)', border:'1px solid var(--border)', borderRadius:5, padding:'.2rem .4rem', color:'var(--text1)', fontSize:'.72rem' }}>
+      <div className="ui-aktionen">
+        <select className="form-select" style={{ width: 'auto' }} aria-label={`Rhythmus für ${name}`} value={entry.rhythmus} onChange={e => onUpdate(entry.customer_id, { rhythmus: e.target.value })}>
           {RHYTHMUS_KEYS.map(k => <option key={k} value={k}>{RHYTHMUS_LABELS[k]}</option>)}
         </select>
         {NEEDS_START[entry.rhythmus] && (
-          <label style={{ display:'flex', alignItems:'center', gap:'.3rem', fontSize:'.7rem', color:'var(--text3)' }}>
+          <label className="ui-check" style={{ cursor: 'default' }}>
             ab
-            <input type="week" value={weekInputValue(entry.start_kw)} onChange={e => { const m = mondayFromWeekInput(e.target.value); if (m) onUpdate(entry.customer_id, { start_kw: m }); }}
-              style={{ background:'var(--bg0)', border:'1px solid var(--border)', borderRadius:5, padding:'.15rem .35rem', color:'var(--text1)', fontSize:'.72rem' }}/>
+            <input className="form-input" type="week" style={{ width: 'auto', height: 'auto' }} value={weekInputValue(entry.start_kw)} onChange={e => { const m = mondayFromWeekInput(e.target.value); if (m) onUpdate(entry.customer_id, { start_kw: m }); }}/>
           </label>
         )}
-        <button onClick={() => setEditingAus(e => !e)} style={{ background:'transparent', border:'1px solid var(--border)', borderRadius:5, color: isAussetzend ? 'var(--amber)' : 'var(--text3)', cursor:'pointer', padding:'.2rem .5rem', fontSize:'.7rem' }}>
-          {isAussetzend ? '⏸ Aussetzend' : 'Aussetzen'}
-        </button>
+        <button type="button" className="btn btn-secondary btn-sm" aria-expanded={editingAus} onClick={() => setEditingAus(e => !e)}>{isAussetzend ? 'Aussetzen ändern' : 'Aussetzen'}</button>
       </div>
-      <div style={{ fontSize:'.72rem', color:'var(--text2)', marginTop:'.35rem' }}>
-        Nächster Rhythmus: <strong style={{ color:'var(--text1)' }}>{fmtNext(entry.next)}</strong>
-      </div>
+      <div style={{ fontSize: 15, color: 'var(--text2)' }}>Nächster Rhythmus: <b style={{ color: 'var(--text1)' }}>{fmtNext(entry.next)}</b></div>
       {entry.updated_source === 'shop' && (
-        <div style={{ fontSize:'.68rem', color:'var(--amber)', marginTop:'.2rem' }}>
-          vom Kunden geändert{entry.updated_at ? ' am ' + new Date(entry.updated_at).toLocaleString('de-DE', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }) : ''}
-        </div>
+        <div className="ui-aktionen" style={{ gap: 8 }}><Tag tone="warn">vom Kunden geändert</Tag>{entry.updated_at && <span className="ui-table-sub">am {new Date(entry.updated_at).toLocaleString('de-DE', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' })}</span>}</div>
       )}
       {isAussetzend && !editingAus && (
-        <div style={{ fontSize:'.7rem', color:'var(--amber)', marginTop:'.3rem' }}>
-          {entry.aussetzen_von?.slice(0,10)} – {entry.aussetzen_bis?.slice(0,10)}{entry.notiz ? ' · ' + entry.notiz : ''}
+        <div className="ui-aktionen" style={{ gap: 8 }}>
+          <Tag tone="warn">setzt aus</Tag>
+          <span style={{ fontSize: 14, color: 'var(--text1)' }}>{tagDe(entry.aussetzen_von)} – {tagDe(entry.aussetzen_bis)}{entry.notiz ? ' · ' + entry.notiz : ''}</span>
         </div>
       )}
       {editingAus && <AussetzenEditor entry={entry} onCancel={() => setEditingAus(false)}
         onSave={(data) => { onUpdate(entry.customer_id, data); setEditingAus(false); }}/>}
 
-      <div style={{ borderTop:'1px solid var(--border)', marginTop:'.5rem', paddingTop:'.5rem' }}>
-        <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center' }}>
-          <button onClick={() => setEditingItems(e => !e)} style={{ background:'transparent', border:'none', color:'var(--text2)', cursor:'pointer', fontSize:'.75rem', padding:0 }}>
-            {editingItems ? '▲' : '▶'} Übliche Bestellung {items.length > 0 && `(${items.length})`}
+      <div className="ui-form" style={{ borderTop: '1px solid var(--border)', paddingTop: 10, gap: 8 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <button type="button" className="ui-klapp" style={{ padding: 0, width: 'auto' }} aria-expanded={editingItems} onClick={() => setEditingItems(e => !e)}>
+            {editingItems ? '▾' : '▸'} Übliche Bestellung {items.length > 0 && `(${items.length})`}
           </button>
-          {items.length > 0 && !editingItems && <span style={{ fontFamily:'DM Mono, monospace', fontSize:'.72rem', color:'var(--green)' }}>{totalNet.toFixed(2)} €</span>}
+          {items.length > 0 && !editingItems && <b style={{ fontSize: 15, color: 'var(--text1)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{euro(totalNet)}</b>}
         </div>
         {!editingItems && items.length > 0 && (
-          <div style={{ fontSize:'.72rem', color:'var(--text3)', marginTop:'.2rem' }}>
+          <div style={{ fontSize: 14, color: 'var(--text2)' }}>
             {items.map((i,idx) => <div key={idx}>{i.quantity}× {i.productName}</div>)}
           </div>
         )}
@@ -208,12 +157,10 @@ function CustomerCard({ entry, onUpdate, onRemove, onSend }) {
           <ItemsEditor items={items.length ? items : [{ ...EMPTY_ITEM }]}
             onChange={(newItems) => onUpdate(entry.customer_id, { items: newItems })}/>
         )}
-        <div style={{ display:'flex', gap:'.5rem', alignItems:'center', marginTop:'.5rem' }}>
-          <button disabled={sending || items.length === 0} onClick={handleSend}
-            style={{ padding:'.25rem .6rem', borderRadius:5, fontSize:'.72rem', cursor:'pointer', background:'rgba(46,189,122,.1)', border:'1px solid rgba(46,189,122,.3)', color:'var(--green)', opacity: items.length === 0 ? .5 : 1 }}>
-            {sending ? '…' : '▶ Senden'}
-          </button>
-          {sendMsg && <span style={{ fontSize:'.7rem', color: sendMsg.startsWith('✓') ? 'var(--green)' : 'var(--red2)' }}>{sendMsg}</span>}
+        <div className="ui-aktionen">
+          <button type="button" className="btn btn-secondary btn-sm" disabled={sending || items.length === 0} onClick={handleSend}
+            title={items.length === 0 ? 'Zuerst die übliche Bestellung erfassen' : 'Legt die übliche Bestellung jetzt an'}>{sending ? '…' : 'Senden'}</button>
+          <Meldung msg={alsMeldung(sendMsg)} style={{ padding: '4px 10px' }} />
         </div>
       </div>
     </div>
@@ -272,32 +219,28 @@ export default function DeliveryRhythm() {
     if (d.error) throw new Error(d.error);
   };
 
-  if (loading) return <div style={{ color:'var(--text2)', fontSize:'.85rem' }}>Lädt…</div>;
+  if (loading) return <Laedt />;
 
   return (
-    <div>
-      <h1 style={{ fontSize:'1.15rem', fontWeight:600, color:'var(--text1)', marginBottom:'.2rem' }}>Lieferrhythmus</h1>
-      <p style={{ color:'var(--text2)', fontSize:'.8rem', marginBottom:'1.2rem' }}>Stammkunden nach Liefer-Rhythmus gruppiert · {entries.length} zugeordnet · 1. Woche = gerade KW, 2. Woche = ungerade KW · Kunden können ihren Rhythmus im Shop selbst ändern</p>
-      {error && <div style={{ background:'rgba(224,80,80,.08)', border:'1px solid rgba(224,80,80,.3)', borderRadius:9, padding:'.75rem 1rem', color:'var(--red2)', fontSize:'.85rem', marginBottom:'1rem' }}>✗ {error}</div>}
-      {addingTo && <CustomerSearch onClose={() => setAddingTo(null)} onSelect={(c) => addCustomer(c, addingTo)}/>}
-      <div style={{ display:'flex', flexDirection:'column', gap:'1rem' }}>
-        {RHYTHMUS_KEYS.map(key => (
-          <section key={key} style={{ background:'var(--bg1)', border:'1px solid var(--border)', borderRadius:9, padding:'.9rem' }}>
-            <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'.7rem', gap:'.75rem' }}>
-              <span style={{ fontWeight:600, color:'var(--text1)', fontSize:'.9rem' }}>{RHYTHMUS_LABELS[key]}{RHYTHMUS_HINTS[key] && <span style={{ fontWeight:400, color:'var(--text3)', fontSize:'.72rem', marginLeft:'.35rem' }}>{RHYTHMUS_HINTS[key]}</span>}<span style={{ fontWeight:400, color:'var(--text3)', fontSize:'.72rem', marginLeft:'.5rem' }}>{'· ' + entries.filter(e => e.rhythmus === key).length + ' Kunden'}</span></span>
-              <button onClick={() => setAddingTo(key)} style={{ padding:'.25rem .6rem', borderRadius:6, fontSize:'.72rem', cursor:'pointer', background:'rgba(184,49,31,.1)', border:'1px solid rgba(184,49,31,.3)', color:'var(--r)' }}>+ Kunde</button>
-            </div>
-            <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(340px, 1fr))', gap:'.6rem', alignItems:'start' }}>
-              {entries.filter(e => e.rhythmus === key).map(e => (
+    <div className="ui-form" style={{ gap: 16 }}>
+      {addingTo && <KundenSuche titel="Kunde hinzufügen" onClose={() => setAddingTo(null)} onSelect={(c) => addCustomer(c, addingTo)}/>}
+      <Seitenkopf titel="Lieferrhythmus" text={`Stammkunden nach Lieferrhythmus, ${entries.length} zugeordnet. 1. Woche = gerade KW, 2. Woche = ungerade KW. Kunden können ihren Rhythmus im Shop selbst ändern.`} />
+      {error && <Meldung msg={{ ok: false, text: '✗ ' + error }} />}
+      {RHYTHMUS_KEYS.map(key => {
+        const gruppe = entries.filter(e => e.rhythmus === key);
+        return (
+          <Panel key={key}
+            title={<>{RHYTHMUS_LABELS[key]} <span className="ui-table-sub" style={{ fontFamily: 'var(--font-body)', fontWeight: 400, marginLeft: 6 }}>{[RHYTHMUS_HINTS[key], `${gruppe.length} ${gruppe.length === 1 ? 'Kunde' : 'Kunden'}`].filter(Boolean).join(' · ')}</span></>}
+            actions={<button type="button" className="btn btn-secondary btn-sm" aria-label={`Kunde zu „${RHYTHMUS_LABELS[key]}“ hinzufügen`} onClick={() => setAddingTo(key)}>+ Kunde</button>}>
+            <div className="ui-panel-body" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 320px), 1fr))', gap: 12, alignItems: 'start' }}>
+              {gruppe.map(e => (
                 <CustomerCard key={e.customer_id} entry={e} onUpdate={patchEntry} onRemove={removeEntry} onSend={sendOrder}/>
               ))}
+              {gruppe.length === 0 && <span className="ui-table-sub">Keine Kunden.</span>}
             </div>
-            {entries.filter(e => e.rhythmus === key).length === 0 && (
-              <div style={{ fontSize:'.78rem', color:'var(--text3)' }}>Keine Kunden.</div>
-            )}
-          </section>
-        ))}
-      </div>
+          </Panel>
+        );
+      })}
     </div>
   );
 }

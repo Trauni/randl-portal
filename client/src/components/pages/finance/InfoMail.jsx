@@ -2,16 +2,12 @@
 // Welle 1: Mail an alle Shop-Kunden mit Adresse · Welle 2: Briefe für Kunden ohne Mail (Fahrer)
 // Welle 3: Mail nur an Kunden, die Welle 1 erhalten haben und noch keinen First Login haben. Versand über das admin-backend (Microsoft Graph).
 import { useState, useEffect, useRef } from 'react';
+import { Panel, Tabs, Tag, SelectionBar } from '../../ui';
+import { Seitenkopf, Meldung, Laedt, Feld, Dialog } from '../content/bausteine';
+import { CB, KASTEN, WARNUNG, datumDe } from './gemeinsam';
 
-const S = {
-  card: { background: 'var(--bg1)', border: '1px solid var(--border)', borderRadius: 10, padding: '1rem 1.1rem', marginBottom: '.75rem' },
-  label: { display: 'block', fontSize: '.75rem', color: 'var(--text2)', marginBottom: '.25rem' },
-  input: { background: 'var(--bg0)', border: '1px solid var(--border)', borderRadius: 6, padding: '.45rem .6rem', color: 'var(--text1)', fontSize: '.85rem', outline: 'none', width: '100%', fontFamily: 'inherit', boxSizing: 'border-box' },
-  btn: { background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text1)', cursor: 'pointer', padding: '.4rem .8rem', fontSize: '.8rem' },
-  btnPrimary: { background: 'var(--r, #c40000)', border: '1px solid var(--r, #c40000)', borderRadius: 6, color: '#fff', cursor: 'pointer', padding: '.45rem .9rem', fontSize: '.82rem', fontWeight: 600 },
-  th: { textAlign: 'left', padding: '.45rem .6rem', fontSize: '.65rem', textTransform: 'uppercase', letterSpacing: '.08em', color: 'var(--text3)', whiteSpace: 'nowrap' },
-  td: { padding: '.4rem .6rem', fontSize: '.8rem', color: 'var(--text2)', borderTop: '1px solid var(--border)' },
-};
+// Aussehen: Bausteine des neuen Looks (#609), Abläufe, API-Aufrufe und Kundenflyer unverändert.
+const CODE = { fontFamily: "'DM Mono', monospace", fontSize: 13.5 };
 
 const WAVES = [
   [1, 'Welle 1 · Mail', 'Alle Shop-Kunden (SER + Lexware) mit Mailadresse – Haupt-Mail, sonst Rechnungs-Mail.'],
@@ -23,45 +19,32 @@ const BATCH = 25;   // Briefe je Druckauftrag
 // Kennzahlen über der Empfängerliste (Welle 1 und 3) – Klick öffnet die Kundenliste
 const STATS = [
   ['Info-Mail versendet', c => c.sent_at],
-  ['First Login bereits gemacht', c => c.first_login_at],
+  ['Schon im Shop angemeldet', c => c.first_login_at],
   ['Info-Mail noch nicht versendet', c => !c.sent_at],
-  ['Mail bekommen, noch nicht eingeloggt', c => c.sent_at && !c.first_login_at],
+  ['Mail bekommen, noch nicht angemeldet', c => c.sent_at && !c.first_login_at],
 ];
 
 function StatList({ title, customers, onClose }) {
-  useEffect(() => {
-    const onKey = e => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.55)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
-      <div onClick={e => e.stopPropagation()} style={{ ...S.card, marginBottom: 0, width: '100%', maxWidth: 820, maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}>
-        <div style={{ display: 'flex', alignItems: 'center', marginBottom: '.6rem' }}>
-          <strong style={{ flex: 1, color: 'var(--text1)' }}>{title} ({customers.length})</strong>
-          <button style={S.btn} onClick={onClose}>✕</button>
-        </div>
-        <div style={{ overflow: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead><tr>
-              <th style={S.th}>KD-Nr</th><th style={S.th}>Name</th><th style={S.th}>E-Mail</th><th style={S.th}>Angeschrieben</th><th style={S.th}>First Login</th>
-            </tr></thead>
-            <tbody>
-              {customers.map(c => (
-                <tr key={c.id}>
-                  <td style={{ ...S.td, fontFamily: 'DM Mono, monospace' }}>{c.customer_number}</td>
-                  <td style={{ ...S.td, color: 'var(--text1)' }}>{c.name}</td>
-                  <td style={S.td}>{c.recipient}</td>
-                  <td style={S.td}>{c.sent_at ? fmt(c.sent_at) : '—'}</td>
-                  <td style={S.td}>{c.first_login_at ? fmt(c.first_login_at) : '—'}</td>
-                </tr>
-              ))}
-              {!customers.length && <tr><td colSpan={5} style={{ ...S.td, textAlign: 'center', color: 'var(--text3)' }}>Keine Kunden.</td></tr>}
-            </tbody>
-          </table>
-        </div>
+    <Dialog titel={`${title} (${customers.length})`} onClose={onClose} breite={900}>
+      <div style={{ overflowX: 'auto' }}>
+        <table className="ui-table" style={{ minWidth: 680 }}>
+          <thead><tr><th>KD-Nr</th><th>Name</th><th>E-Mail</th><th>Angeschrieben</th><th>Erster Login</th></tr></thead>
+          <tbody>
+            {customers.map(c => (
+              <tr key={c.id}>
+                <td>{c.customer_number}</td>
+                <td><b>{c.name}</b></td>
+                <td style={{ overflowWrap: 'anywhere' }}>{c.recipient}</td>
+                <td>{c.sent_at ? fmt(c.sent_at) : '—'}</td>
+                <td>{c.first_login_at ? fmt(c.first_login_at) : '—'}</td>
+              </tr>
+            ))}
+            {!customers.length && <tr><td colSpan={5} style={{ padding: 28, textAlign: 'center', color: 'var(--text2)' }}>Keine Kunden.</td></tr>}
+          </tbody>
+        </table>
       </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -202,7 +185,7 @@ function printLetters(customers, letter) {
   w.document.close();
 }
 
-export default function InfoMail() {
+export default function InfoMail({ reiter }) {
   const [tpl, setTpl] = useState(null);
   const [saving, setSaving] = useState(false);
   const [wave, setWave] = useState(1);
@@ -215,6 +198,7 @@ export default function InfoMail() {
   const [sel, setSel] = useState(new Set());
   const [stat, setStat] = useState(null);   // Index in STATS für das Listen-Popup   // Auswahl für den punktuellen Versand
   const poll = useRef(null);
+  const pdfFeld = useRef(null);
 
   const loadTemplate = async () => {
     const r = await fetch('/api/finance/info-mail/template');
@@ -296,128 +280,124 @@ export default function InfoMail() {
   const toggleAll = () => setSel(selList.length ? new Set() : new Set(customers.filter(c => !c.sent_at).map(c => c.id)));
 
   return (
-    <div style={{ maxWidth: 1000 }}>
-      <h1 style={{ fontSize: '1.15rem', fontWeight: 600, color: 'var(--text1)' }}>Info-Mail Rollout</h1>
-      <p style={{ color: 'var(--text2)', fontSize: '.8rem', margin: '.2rem 0 1rem' }}>
-        Gasshop-Rollout: Kunden über den neuen Shop informieren. Versand als <strong>bestellung@randl.group</strong>; jeder Kunde wird pro Welle nur einmal angeschrieben.
-      </p>
+    <div className="ui-form" style={{ gap: 16, maxWidth: 1400 }}>
+      <Seitenkopf titel="Kunden" text={<>Kunden über den neuen Gasshop informieren. Versand als <b>bestellung@randl.group</b>. Jeder Kunde wird pro Welle nur einmal angeschrieben.</>} />
+      {reiter}
 
-      {error && <div style={{ ...S.card, borderColor: 'rgba(224,80,80,.4)', color: 'var(--red2)' }}>✗ {error}</div>}
-      {info && <div style={{ ...S.card, borderColor: 'rgba(46,189,122,.4)', color: 'var(--green)' }}>✓ {info}</div>}
+      {error && <Meldung msg={{ ok: false, text: '✗ ' + error }} />}
+      {info && <Meldung msg={{ ok: true, text: '✓ ' + info }} />}
 
       {tpl && (
-        <div style={S.card}>
-          <div style={{ fontWeight: 600, color: 'var(--text1)', marginBottom: '.6rem' }}>Vorlage</div>
-          <label style={S.label}>Betreff</label>
-          <input style={{ ...S.input, marginBottom: '.6rem' }} value={tpl.subject || ''} onChange={e => setTpl({ ...tpl, subject: e.target.value })} />
-          <label style={S.label}>Mailtext (HTML) – Platzhalter: {'{{name}}'}, {'{{kundennummer}}'}, {'{{login_link}}'}, {'{{shop_url}}'}, {'{{qr_code}}'} (QR-Code als Bild im Text – ohne Platzhalter kommt er als PNG-Anhang)</label>
-          <textarea style={{ ...S.input, minHeight: 180, fontFamily: 'DM Mono, monospace', fontSize: '.78rem' }} value={tpl.html || ''} onChange={e => setTpl({ ...tpl, html: e.target.value })} />
-          <label style={{ ...S.label, marginTop: '.6rem' }}>Begrüßung auf dem Flyer für Welle 2 (HTML, leer = Standardtext „Hallo {'{{name}}'}! …“) – Rest des Flyers, QR-Code und Kundennummer kommen automatisch</label>
-          <textarea style={{ ...S.input, minHeight: 100, fontFamily: 'DM Mono, monospace', fontSize: '.78rem' }} value={tpl.letter || ''} onChange={e => setTpl({ ...tpl, letter: e.target.value })} />
-          <div style={{ display: 'flex', gap: '.6rem', alignItems: 'center', flexWrap: 'wrap', marginTop: '.7rem' }}>
-            <button style={S.btnPrimary} disabled={saving} onClick={saveTemplate}>{saving ? '…' : 'Vorlage speichern'}</button>
-            <span style={{ fontSize: '.78rem', color: 'var(--text2)' }}>
-              PDF-Anleitung: {tpl.pdf?.exists
-                ? <><a href={'/api/finance/info-mail/pdf?v=' + new Date(tpl.pdf.updated_at).getTime()} target="_blank" rel="noreferrer">vorhanden</a> ({Math.round(tpl.pdf.size / 1024)} KB, {fmt(tpl.pdf.updated_at)})</>
-                : <strong style={{ color: 'var(--red2)' }}>fehlt</strong>}
-            </span>
-            <label style={{ ...S.btn, display: 'inline-block' }}>
-              PDF hochladen
-              <input type="file" accept="application/pdf" style={{ display: 'none' }} onChange={e => { uploadPdf(e.target.files[0]); e.target.value = ''; }} />
-            </label>
-            {tpl.updated_at && <span style={{ fontSize: '.72rem', color: 'var(--text3)' }}>gespeichert {fmt(tpl.updated_at)}{tpl.updated_by ? ' von ' + tpl.updated_by : ''}</span>}
+        <Panel title="Vorlage" actions={tpl.updated_at && <span className="ui-table-sub">gespeichert {fmt(tpl.updated_at)}{tpl.updated_by ? ' von ' + tpl.updated_by : ''}</span>}>
+          <div className="ui-panel-body ui-form">
+            <Feld label="Betreff" breite="100%"><input className="form-input" value={tpl.subject || ''} onChange={e => setTpl({ ...tpl, subject: e.target.value })} /></Feld>
+            <div>
+              <Feld label="Mailtext (HTML)" breite="100%"><textarea className="form-textarea" style={{ ...CODE, minHeight: 180 }} value={tpl.html || ''} onChange={e => setTpl({ ...tpl, html: e.target.value })} /></Feld>
+              <p className="ui-hint" style={{ marginTop: 4 }}>Platzhalter: {'{{name}}'}, {'{{kundennummer}}'}, {'{{login_link}}'}, {'{{shop_url}}'}, {'{{qr_code}}'} (QR-Code als Bild im Text, ohne Platzhalter kommt er als PNG-Anhang)</p>
+            </div>
+            <div>
+              <Feld label="Begrüßung auf dem Flyer für Welle 2 (HTML)" breite="100%"><textarea className="form-textarea" style={{ ...CODE, minHeight: 100 }} value={tpl.letter || ''} onChange={e => setTpl({ ...tpl, letter: e.target.value })} /></Feld>
+              <p className="ui-hint" style={{ marginTop: 4 }}>Leer = Standardtext „Hallo {'{{name}}'}! …“. Der Rest des Flyers, QR-Code und Kundennummer kommen automatisch.</p>
+            </div>
+            <div className="ui-aktionen">
+              <button type="button" className="btn btn-primary" disabled={saving} onClick={saveTemplate}>{saving ? '…' : 'Vorlage speichern'}</button>
+              <button type="button" className="btn btn-secondary" onClick={() => pdfFeld.current?.click()}>PDF-Anleitung hochladen</button>
+              <input ref={pdfFeld} type="file" accept="application/pdf" hidden onChange={e => { uploadPdf(e.target.files[0]); e.target.value = ''; }} />
+              {tpl.pdf?.exists
+                ? <span style={{ fontSize: 14, color: 'var(--text2)' }}><a className="ui-link" href={'/api/finance/info-mail/pdf?v=' + new Date(tpl.pdf.updated_at).getTime()} target="_blank" rel="noreferrer">Anleitung öffnen</a> ({Math.round(tpl.pdf.size / 1024)} KB, {fmt(tpl.pdf.updated_at)})</span>
+                : <Tag tone="err">PDF-Anleitung fehlt</Tag>}
+            </div>
           </div>
-        </div>
+        </Panel>
       )}
 
-      <div style={{ display: 'flex', gap: '.4rem', marginBottom: '.6rem', flexWrap: 'wrap' }}>
-        {WAVES.map(([w, label]) => (
-          <button key={w} onClick={() => setWave(w)} style={w === wave ? S.btnPrimary : S.btn}>{label}</button>
-        ))}
-      </div>
-
-      <div style={S.card}>
-        <p style={{ fontSize: '.8rem', color: 'var(--text2)', margin: '0 0 .7rem' }}>{WAVES.find(x => x[0] === wave)[2]}</p>
-        {loading ? <div style={{ color: 'var(--text3)' }}>Lade Empfänger…</div> : data && (
-          <>
-            <div style={{ display: 'flex', gap: '.6rem', alignItems: 'center', flexWrap: 'wrap', marginBottom: '.8rem' }}>
-              <strong style={{ color: 'var(--text1)' }}>{data.total} Kunden</strong>
-              {wave !== 2 && <span style={{ fontSize: '.8rem', color: 'var(--text2)' }}>{data.sent} bereits angeschrieben · {open} offen</span>}
-              {wave === 2 ? (
-                <>
-                  <button style={S.btn} disabled={!customers.length} onClick={() => printLetters(customers.slice(0, 1), tpl?.letter)}>Probeseite</button>
-                  {/* In Paketen drucken: mehrere hundert Farbseiten auf einmal bringen die Druckvorschau des Browsers zum Absturz */}
-                  {Array.from({ length: Math.ceil(customers.length / BATCH) }, (_, i) => (
-                    <button key={i} style={S.btnPrimary} onClick={() => printLetters(customers.slice(i * BATCH, (i + 1) * BATCH), tpl?.letter)}>
-                      {i * BATCH + 1}–{Math.min((i + 1) * BATCH, customers.length)}
-                    </button>
-                  ))}
-                </>
-              ) : (
-                <>
-                  <input style={{ ...S.input, width: 230 }} placeholder="Testmail an …" value={testTo} onChange={e => setTestTo(e.target.value)} />
-                  <button style={S.btn} disabled={!testTo || running} onClick={() => send(true)}>Test senden</button>
-                  <button style={S.btn} disabled={!selOpen || running} onClick={() => send(false, null, selList)}>An {selOpen} ausgewählte senden</button>
-                  <button style={S.btnPrimary} disabled={!open || running} onClick={() => send(false)}>An alle {open} Kunden senden</button>
-                </>
-              )}
+      <Panel>
+        <Tabs label="Wellen" items={WAVES.map(([w, label]) => ({ id: w, label }))} value={wave} onChange={setWave} />
+        <div className="ui-panel-body ui-form">
+          <p className="ui-hint" style={{ fontSize: 15 }}>{WAVES.find(x => x[0] === wave)[2]}</p>
+          {!loading && data && (<>
+            <div className="ui-aktionen">
+              <span style={{ fontSize: 15, color: 'var(--text1)', marginRight: 'auto' }}><b>{data.total} Kunden</b>{wave !== 2 && ` · ${data.sent} bereits angeschrieben · ${open} offen`}</span>
+              {wave !== 2 && (<>
+                <input className="form-input" type="email" style={{ flex: '0 1 230px', width: 'auto' }} aria-label="Adresse für die Testmail" placeholder="Testmail an …" value={testTo} onChange={e => setTestTo(e.target.value)} />
+                <button type="button" className="btn btn-secondary" disabled={!testTo || running} onClick={() => send(true)}>Test senden</button>
+                <button type="button" className="btn btn-primary" disabled={!open || running} onClick={() => send(false)}>An alle {open} Kunden senden</button>
+              </>)}
             </div>
-            {wave !== 2 && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '.5rem', marginBottom: '.8rem' }}>
-                {STATS.map(([label, test], i) => (
-                  <button key={i} onClick={() => setStat(i)} title="Liste anzeigen"
-                    style={{ ...S.btn, textAlign: 'left', padding: '.55rem .7rem', background: 'var(--bg0)' }}>
-                    <div style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--text1)' }}>{customers.filter(test).length}</div>
-                    <div style={{ fontSize: '.72rem', color: 'var(--text2)' }}>{label}</div>
+            {wave === 2 && (
+              <div className="ui-aktionen">
+                <button type="button" className="btn btn-secondary" disabled={!customers.length} onClick={() => printLetters(customers.slice(0, 1), tpl?.letter)}>Probeseite</button>
+                {customers.length > 0 && <span className="ui-table-sub">Drucken:</span>}
+                {/* In Paketen drucken: mehrere hundert Farbseiten auf einmal bringen die Druckvorschau des Browsers zum Absturz */}
+                {Array.from({ length: Math.ceil(customers.length / BATCH) }, (_, i) => (
+                  <button key={i} type="button" className="btn btn-secondary" onClick={() => printLetters(customers.slice(i * BATCH, (i + 1) * BATCH), tpl?.letter)}>
+                    {i * BATCH + 1}–{Math.min((i + 1) * BATCH, customers.length)}
                   </button>
                 ))}
               </div>
             )}
-            {stat != null && <StatList title={STATS[stat][0]} customers={customers.filter(STATS[stat][1])} onClose={() => setStat(null)} />}
-            {!tpl?.pdf?.exists && wave !== 2 && <div style={{ fontSize: '.78rem', color: 'var(--amber, #c80)', marginBottom: '.6rem' }}>Hinweis: Ohne hochgeladene PDF geht die Mail ohne Anleitung raus.</div>}
+            {wave !== 2 && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
+                {STATS.map(([label, test], i) => (
+                  <button key={i} type="button" className="btn btn-secondary" onClick={() => setStat(i)} title="Liste anzeigen"
+                    style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 2, textAlign: 'left', whiteSpace: 'normal', padding: '12px 14px' }}>
+                    <b style={{ fontSize: 26, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums' }}>{customers.filter(test).length}</b>
+                    <span style={{ color: 'var(--text2)', fontWeight: 400 }}>{label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {!tpl?.pdf?.exists && wave !== 2 && <div className="ui-meldung" style={WARNUNG}>Ohne hochgeladene PDF geht die Mail ohne Anleitung raus.</div>}
             {job && (
-              <div style={{ fontSize: '.8rem', color: 'var(--text2)', marginBottom: '.8rem' }}>
+              <div role="status" style={{ ...KASTEN, fontSize: 15, color: 'var(--text1)' }}>
                 {job.finished ? 'Fertig: ' : 'Versand läuft: '}{job.done}/{job.total} · {job.sent} gesendet · {job.errors.length} Fehler
                 {job.errors.length > 0 && (
-                  <ul style={{ color: 'var(--red2)', margin: '.3rem 0 0', paddingLeft: '1.1rem' }}>
+                  <ul style={{ color: 'var(--err-fg)', margin: '6px 0 0', paddingLeft: 18 }}>
                     {job.errors.map((e, i) => <li key={i}>{e.customer_number} · {e.recipient}: {e.error}</li>)}
                   </ul>
                 )}
               </div>
             )}
-            <div style={{ overflowX: 'auto', maxHeight: 420, overflowY: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                <thead><tr>
-                  {wave !== 2 && <th style={S.th}><input type="checkbox" checked={allSel} ref={el => { if (el) el.indeterminate = selList.length > 0 && !allSel; }} onChange={toggleAll} title="Alle offenen auswählen" /></th>}
-                  <th style={S.th}>KD-Nr</th><th style={S.th}>Name</th>
-                  <th style={S.th}>{wave === 2 ? 'Anschrift' : 'E-Mail'}</th>
-                  <th style={S.th}>First Login</th>
-                  {wave !== 2 && <th style={S.th}>Angeschrieben</th>}
-                  {wave !== 2 && <th style={S.th}></th>}
-                </tr></thead>
-                <tbody>
-                  {customers.map(c => (
-                    <tr key={c.id}>
-                      {wave !== 2 && <td style={S.td}><input type="checkbox" checked={sel.has(c.id)} onChange={() => toggle(c.id)} /></td>}
-                      <td style={{ ...S.td, fontFamily: 'DM Mono, monospace' }}>{c.customer_number}</td>
-                      <td style={{ ...S.td, color: 'var(--text1)' }}>{c.name}</td>
-                      <td style={S.td}>{wave === 2 ? `${c.street || ''}, ${c.zip || ''} ${c.city || ''}` : c.recipient}</td>
-                      <td style={S.td}>{c.first_login_at ? '✓ ' + new Date(c.first_login_at).toLocaleDateString('de-DE') : '✗'}</td>
-                      {wave !== 2 && <td style={S.td}>{c.sent_at ? fmt(c.sent_at) : '—'}</td>}
-                      {wave !== 2 && (
-                        <td style={S.td}>
-                          <button style={S.btn} disabled={running} onClick={() => send(false, c)}>{c.sent_at ? 'Erneut senden' : 'Mail senden'}</button>
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                  {!customers.length && <tr><td colSpan={7} style={{ ...S.td, textAlign: 'center', color: 'var(--text3)' }}>Keine Kunden in dieser Welle.</td></tr>}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-      </div>
+          </>)}
+        </div>
+        {stat != null && data && <StatList title={STATS[stat][0]} customers={customers.filter(STATS[stat][1])} onClose={() => setStat(null)} />}
+
+        {loading ? <Laedt text="Lade Empfänger…" /> : data && (<>
+          {wave !== 2 && (
+            <SelectionBar count={selList.length} noun="Kunden" onClear={() => setSel(new Set())}>
+              <button type="button" className="btn" disabled={!selOpen || running} onClick={() => send(false, null, selList)}>An {selOpen} ausgewählte senden</button>
+            </SelectionBar>
+          )}
+          <div style={{ overflow: 'auto', maxHeight: 520, borderTop: '1px solid var(--border)' }}>
+            <table className="ui-table" style={{ minWidth: wave === 2 ? 620 : 900 }}>
+              <thead><tr>
+                {wave !== 2 && <th style={{ width: 40 }}><input type="checkbox" style={CB} checked={allSel} ref={el => { if (el) el.indeterminate = selList.length > 0 && !allSel; }} onChange={toggleAll} title="Alle offenen auswählen" aria-label="Alle offenen auswählen" /></th>}
+                <th>KD-Nr</th><th>Name</th>
+                <th>{wave === 2 ? 'Anschrift' : 'E-Mail'}</th>
+                <th>Erster Login</th>
+                {wave !== 2 && <th>Angeschrieben</th>}
+                {wave !== 2 && <th />}
+              </tr></thead>
+              <tbody>
+                {customers.map(c => (
+                  <tr key={c.id} className={wave !== 2 && sel.has(c.id) ? 'is-selected' : undefined}>
+                    {wave !== 2 && <td><input type="checkbox" style={CB} aria-label={`${c.name} auswählen`} checked={sel.has(c.id)} onChange={() => toggle(c.id)} /></td>}
+                    <td>{c.customer_number}</td>
+                    <td><b>{c.name}</b></td>
+                    <td style={{ overflowWrap: 'anywhere' }}>{wave === 2 ? `${c.street || ''}, ${c.zip || ''} ${c.city || ''}` : c.recipient}</td>
+                    <td>{c.first_login_at ? datumDe(c.first_login_at) : <span className="ui-table-sub">noch nie</span>}</td>
+                    {wave !== 2 && <td style={{ whiteSpace: 'nowrap' }}>{c.sent_at ? fmt(c.sent_at) : '—'}</td>}
+                    {wave !== 2 && (
+                      <td className="r"><button type="button" className="btn btn-secondary btn-sm" style={{ whiteSpace: 'nowrap' }} disabled={running} onClick={() => send(false, c)}>{c.sent_at ? 'Erneut senden' : 'Mail senden'}</button></td>
+                    )}
+                  </tr>
+                ))}
+                {!customers.length && <tr><td colSpan={7} style={{ padding: 28, textAlign: 'center', color: 'var(--text2)' }}>Keine Kunden in dieser Welle.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </>)}
+      </Panel>
     </div>
   );
 }
