@@ -11,6 +11,12 @@
  *                                 Artikelstamm (#626): artikelStand geht immer mit. Mit ?artikelStand=<Stand des Geräts> fehlt das
  *                                 Feld artikel, wenn sich nichts geändert hat (gilt auch für Lager-Geräte). Je Artikel leergewichtKg (#572).
  *                                 app (#666): { versionCode, versionName, url } der neuesten hochgeladenen Fahrer-App, sonst null.
+ *                                 Übernahme (#544): je Tour gebucht: { belege: [{ lsNummer, stoppId, kennung, positionen }], zuladungen }
+ *                                 (was im Portal schon zur Tour steht, von allen Geräten) und uebernommen: { von, am, letzterKontakt } | null.
+ *                                 andereGeraete: [{ tourId, name, kennung, letzterKontakt, stopps, erledigt }]
+ *   POST /api/fahrer/tour/:id/uebernehmen  Bearer → { tourId, von, letzterKontakt } Laufende Tour auf dieses Gerät umsetzen (#544).
+ *                                 Das bisherige Gerät lädt sie nicht mehr; seine Belege werden weiter angenommen (nach_uebergabe).
+ *   GET  /api/fahrer/tour/:id/geraet       Bearer → { tourId, status, hier, kennung } Läuft die Tour noch auf diesem Gerät? (#544)
  *   POST /api/fahrer/ereignisse   Bearer, { ereignisse: [...] } → { ergebnisse: [{ id, status, code?, meldung?, markierung? }], lsStand, bvStand }
  *
  * Ereignisse kommen so, wie die App sie in die Outbox schreibt (fahrer-app/www/speicher.js):
@@ -38,17 +44,22 @@
  *
  * Zuladen (#616): tour.zugeladen { tour_id, zugeladen_am, adr_punkte, positionen: [{ artikelId, bezeichnung, zugeladen, leergutAb }] }
  * wird nur im Original gespeichert, Tour und Stopps bleiben unverändert. Ausgewertet wird es später (#572).
+ *
+ * Schon erledigt (#544, Konzept 6.1): stopp.schon_erledigt { tour_id, stopp_id } vom Gerät, auf dem die Tour jetzt läuft.
+ * Der Kunde ist beliefert, der Beleg liegt noch ungesendet auf dem ausgefallenen Tablet. Der Stopp wird „beliefert“, damit
+ * die Bestellung bei Tourende nicht wieder frei wird. Kommt der Beleg später, hängt er sich an denselben Stopp.
  */
 const crypto = require('crypto');
 const express = require('express');
 const { FahrerFehler } = require('../../../services/fahrerKrypto');
 const { sicher } = require('./index');
+const { zuladungenAnsicht } = require('../../../services/fahrerZuladungen');
 const { leergewichtFuer } = require('../../../utils/leergewicht');
 
 const MAX_EREIGNISSE = 200;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BELEG_NUMMER = /^(LS|BV)-([A-Z0-9]{2,5})-(\d{4,})$/;
-const TYPEN = ['tour.gestartet', 'beleg.erstellt', 'stopp.nicht_angetroffen', 'tour.beendet', 'beleg.storniert', 'tour.zugeladen'];
+const TYPEN = ['tour.gestartet', 'beleg.erstellt', 'stopp.nicht_angetroffen', 'stopp.schon_erledigt', 'tour.beendet', 'beleg.storniert', 'tour.zugeladen'];
 // Kundenstamm für Fahrer-Geräte (#612): So lange wartet /heute höchstens auf den Shop, danach geht die Antwort ohne Stamm raus.
 const KUNDENSTAMM_FRIST_MS = 8000;
 
@@ -133,7 +144,7 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
     const t = await tourDesFahrers(e.tour_id, fahrer);
     const basis = { tourId: t.id, markierung: markierungFuer(t, fahrer.geraetId) };
     if (t.status === 'unterwegs' && t.geraet_id === fahrer.geraetId) {
-      return { ...basis, aenderungen: [{ art: 'tourEnde', tourId: t.id, zeit }] };
+      return { ...basis, aenderungen: [{ art: 'tourEnde', tourId: t.id, geraetId: fahrer.geraetId, zeit }] };
     }
     if (basis.markierung === 'nach_uebergabe') ablehnen('tour_auf_anderem_geraet', `Tour läuft auf Gerät ${t.geraet_kennung || t.geraet_id}`);
     if (t.status === 'beendet' || t.status === 'storniert') return { ...basis, aenderungen: [] };
@@ -158,13 +169,27 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
     return { tourId: t.id, markierung: markierungFuer(t, fahrer.geraetId), aenderungen: [] };
   }
 
-  async function stoppNichtAngetroffen(e, fahrer) {
+  /** Tour und Stopp zu einem Stopp-Ereignis ohne Beleg. Nur das Gerät, auf dem die Tour läuft, darf den Stopp ändern. */
+  async function stoppDerTour(e, fahrer) {
     const t = await tourDesFahrers(e.tour_id, fahrer);
     const stoppId = ganzzahl(e.stopp_id);
     const s = stoppId != null && (await store.stoppNachId(stoppId));
     if (!s || s.tour_id !== t.id) ablehnen('stopp_unbekannt', 'Stopp gehört nicht zu dieser Tour');
     const markierung = markierungFuer(t, fahrer.geraetId);
     if (markierung === 'nach_uebergabe') ablehnen('tour_auf_anderem_geraet', `Tour läuft auf Gerät ${t.geraet_kennung || t.geraet_id}`);
+    return { t, s, markierung };
+  }
+
+  async function stoppSchonErledigt(e, fahrer) {
+    const { t, s, markierung } = await stoppDerTour(e, fahrer);
+    return {
+      tourId: t.id, stoppId: s.id, markierung,
+      aenderungen: [{ art: 'stoppStatus', stoppId: s.id, status: 'beliefert', nurAus: ['offen', 'nicht_angetroffen'] }],
+    };
+  }
+
+  async function stoppNichtAngetroffen(e, fahrer) {
+    const { t, s, markierung } = await stoppDerTour(e, fahrer);
     // Ein schon belieferter Stopp bleibt beliefert, der Beleg gewinnt.
     return {
       tourId: t.id, stoppId: s.id, markierung,
@@ -261,6 +286,7 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
     'tour.beendet': tourBeendet,
     'tour.zugeladen': tourZugeladen,
     'stopp.nicht_angetroffen': stoppNichtAngetroffen,
+    'stopp.schon_erledigt': stoppSchonErledigt,
     'beleg.erstellt': belegErstellt,
     'beleg.storniert': belegStorniert,
   };
@@ -388,11 +414,13 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
     const artikelStandDesGeraets = typeof req.query.artikelStand === 'string' ? req.query.artikelStand : null;
     if (req.fahrer.rolle === 'lager') return res.json(await heuteLager(req.fahrer, jetztMs, datum, artikelStandDesGeraets));
     const alle = await store.ladbareTouren(req.fahrer.mitarbeiterId, datum);
-    // Läuft eine Tour schon auf einem anderen Gerät, lädt dieses Gerät sie nicht (Übernahme kommt mit #544).
+    // Läuft eine Tour schon auf einem anderen Gerät, lädt dieses Gerät sie erst nach der Übernahme (#544).
     const touren = alle.filter((t) => !t.geraet_id || t.geraet_id === req.fahrer.geraetId);
     const andere = alle.filter((t) => t.geraet_id && t.geraet_id !== req.fahrer.geraetId);
 
-    const stopps = await store.stoppsZuTouren(touren.map((t) => t.id));
+    const alleStopps = await store.stoppsZuTouren(alle.map((t) => t.id));
+    const stopps = alleStopps.filter((s) => touren.some((t) => t.id === s.tour_id));
+    const gebucht = await store.gebuchtZuTouren(touren.map((t) => t.id));
     const positionen = await store.positionenZuStopps(stopps.map((s) => s.id));
     const standDesGeraets = typeof req.query.kundenstammStand === 'string' ? req.query.kundenstammStand : null;
     const [artikel, staende, kundenstamm, app] = await Promise.all([
@@ -416,6 +444,8 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
         id: id(t.id), name: t.bezeichnung, datum: t.datum, fahrer: t.fahrer_name || null, fahrzeug: t.fahrzeug || null,
         status: t.status, version: id(t.version),
         ladebasis: ladebasisFuerApp(t),
+        gebucht: gebuchtFuerApp(gebucht, t.id),
+        uebernommen: t.uebergeben_am ? { von: t.uebergeben_von_kennung || null, am: isoZeit(t.uebergeben_am), letzterKontakt: isoZeit(t.uebergeben_von_gesehen) } : null,
         stopps: stopps.filter((s) => s.tour_id === t.id).map((s) => ({
           id: id(s.id), reihenfolge: s.reihenfolge, auftragId: s.auftrag_ref || null, kundeId: s.kunde_nr,
           lieferzeit: s.lieferzeit || null, status: s.status,
@@ -425,12 +455,72 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
       kunden: [...kunden.values()],
       kundenstamm, // undefined fällt aus dem JSON: Das Gerät behält dann seinen Stamm (#612)
       ...artikelFelder(artikel, artikelStandDesGeraets),
-      andereGeraete: andere.map((t) => ({ tourId: id(t.id), name: t.bezeichnung, kennung: t.geraet_kennung || null })),
+      andereGeraete: andere.map((t) => {
+        const seine = alleStopps.filter((s) => s.tour_id === t.id && s.status !== 'storniert');
+        return {
+          tourId: id(t.id), name: t.bezeichnung, kennung: t.geraet_kennung || null, letzterKontakt: isoZeit(t.geraet_gesehen),
+          stopps: seine.length, erledigt: seine.filter((s) => s.status !== 'offen').length,
+        };
+      }),
       app,
     });
   }));
 
+  /** Tour des angemeldeten Fahrers für die Routen unter /tour/:id. Eine fremde Tour gibt es für ihn nicht. */
+  async function eigeneTour(req) {
+    const tourId = ganzzahl(req.params.id);
+    const t = req.fahrer.rolle === 'lager' || tourId == null ? null : await store.tourNachId(tourId);
+    if (!t || t.employee_id !== req.fahrer.mitarbeiterId) throw new FahrerFehler(404, 'tour_nicht_gefunden', 'Tour nicht gefunden');
+    return t;
+  }
+
+  // Für ein wiederbelebtes Tablet (#544): Es fragt beim Start und bei neuem Netz, ob seine laufende Tour noch ihm gehört.
+  router.get('/tour/:id/geraet', requireFahrer, sicher(async (req, res) => {
+    const t = await eigeneTour(req);
+    res.json({ tourId: id(t.id), status: t.status, hier: !t.geraet_id || t.geraet_id === req.fahrer.geraetId, kennung: t.geraet_kennung || null });
+  }));
+
+  /**
+   * Tour übernehmen (#544, Konzept 6.1): Der Fahrer meldet sich auf dem Notfall-Handy an und holt seine laufende Tour dorthin.
+   * Mehrfach aufrufbar: Kam die Antwort beim ersten Mal nicht an, ist die Tour schon hier und der Aufruf gelingt wieder.
+   */
+  router.post('/tour/:id/uebernehmen', requireFahrer, sicher(async (req, res) => {
+    const jetztMs = uhr();
+    const t = await eigeneTour(req);
+    if (t.status !== 'unterwegs') {
+      if (t.status === 'freigegeben') throw new FahrerFehler(409, 'nicht_gestartet', 'Die Tour ist noch nicht gestartet, „Touren neu laden“ reicht');
+      throw new FahrerFehler(409, 'status_unpassend', `Die Tour ist „${t.status}“ und lässt sich nicht übernehmen`);
+    }
+    if (t.datum !== tagInBerlin(jetztMs)) throw new FahrerFehler(409, 'nicht_heute', 'Nur eine Tour von heute lässt sich übernehmen');
+    if (t.geraet_id === req.fahrer.geraetId) {
+      return res.json({ tourId: id(t.id), von: t.uebergeben_von_kennung || null, letzterKontakt: isoZeit(t.uebergeben_von_gesehen) });
+    }
+    const umgesetzt = await store.setzeGeraet({
+      tourId: t.id, vonGeraetId: t.geraet_id, nachGeraetId: req.fahrer.geraetId, jetzt: new Date(jetztMs),
+      von: t.fahrer_name || null, grund: `${t.geraet_kennung || '?'} → ${req.fahrer.kennung} (Fahrer)`,
+    });
+    if (!umgesetzt) throw new FahrerFehler(409, 'tour_geaendert', 'Die Tour hat sich inzwischen geändert, bitte „Touren neu laden“');
+    console.log(`[Fahrer] Tour ${t.id} übernommen: ${t.geraet_kennung || '?'} → ${req.fahrer.kennung}`);
+    res.json({ tourId: id(t.id), von: t.geraet_kennung || null, letzterKontakt: isoZeit(t.geraet_gesehen) });
+  }));
+
   return router;
+}
+
+const isoZeit = (v) => (v ? new Date(v).toISOString() : null);
+
+/** Gebuchte Belege und Zuladungen einer Tour für die App (#544). Die App lässt weg, was sie selbst gespeichert hat. */
+function gebuchtFuerApp({ belege, zuladungen }, tourId) {
+  return {
+    belege: belege.filter((b) => b.tour_id === tourId).map((b) => ({
+      lsNummer: b.ls_nummer, stoppId: id(b.stopp_id), kennung: b.kennung || null,
+      positionen: b.positionen.map((p) => ({ artikelId: p.artikel_nr || null, bezeichnung: p.bezeichnung, geliefert: Number(p.geliefert) || 0, leergut: Number(p.leergut) || 0 })),
+    })),
+    zuladungen: zuladungenAnsicht(zuladungen.filter((z) => z.tour_id === tourId)).zuladungen.map((z) => ({
+      id: z.id, zeit: z.zeit,
+      positionen: z.positionen.map((p) => ({ artikelId: p.artikelNr, bezeichnung: p.bezeichnung, zugeladen: p.zugeladen, leergutAb: p.leergutAb })),
+    })),
+  };
 }
 
 /** Sonder-PIN (#516) für die App: nur Verfahren, Runden, Salz und Hash. null = noch keine PIN erzeugt. */

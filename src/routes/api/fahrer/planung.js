@@ -28,6 +28,8 @@
  *   PUT    /api/fahrer-touren/:id/reihenfolge        { stoppIds: [...] }
  *   PATCH  /api/fahrer-touren/:id/stopps/:stoppId    { lieferzeit?, hinweise?, adresse? }  (adresse: #579, von Hand nachtragen)
  *   DELETE /api/fahrer-touren/:id/stopps/:stoppId    Bestellung wird wieder frei
+ *   GET    /api/fahrer-touren/:id/geraete            Geräte, auf die die laufende Tour umgesetzt werden kann (#544)
+ *   POST   /api/fahrer-touren/:id/geraet             { geraetId } laufende Tour auf ein anderes Gerät umsetzen (#544)
  *   POST   /api/fahrer-touren/:id/:aktion            aktion = freigeben | zurueck | stornieren { grund } (Pflicht, #625) | beenden
  *
  * Ladebasis der Tour: PUT /api/fahrer-ladebasen/touren/:tourId (#514).
@@ -48,12 +50,17 @@ const ganzzahl = (v) => (v != null && v !== '' && Number.isInteger(Number(v)) ? 
 const heute = (jetzt) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date(jetzt));
 const plusTage = (iso, n) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
+const isoZeit = (v) => (v ? new Date(v).toISOString() : null);
+
 const tourAnsicht = (t) => ({
   id: t.id, datum: t.datum, bezeichnung: t.bezeichnung, employeeId: t.employee_id, fahrerName: t.fahrer_name || null,
   fahrzeug: t.fahrzeug || null, ladebasisId: t.ladebasis_id ?? null, ladebasisName: t.ladebasis_name || null,
   status: t.status, version: t.version, beendetDurch: t.beendet_durch || null, stopps: Number(t.stopps) || 0,
   belege: Number(t.belege) || 0, // #625: mit Belegen nur stornieren, nicht löschen
   // #639: Das Büro hat bestätigt, dass das Fahrzeug abgeladen ist. Die Tour gilt damit als erledigt.
+  // #544: auf welchem Gerät die Tour läuft und von welchem sie zuletzt übernommen wurde
+  geraet: t.geraet_id ? { id: t.geraet_id, kennung: t.geraet_kennung || null, letzterKontakt: isoZeit(t.geraet_gesehen) } : null,
+  uebergabe: t.uebergeben_am ? { von: t.uebergeben_von_kennung || null, am: isoZeit(t.uebergeben_am), letzterKontakt: isoZeit(t.uebergeben_von_gesehen) } : null,
   bueroCheck: t.buero_check_am ? { am: new Date(t.buero_check_am).toISOString(), von: t.buero_check_von || null } : null,
 });
 /**
@@ -72,6 +79,8 @@ const stoppAnsicht = (s) => ({
   kundeName: s.kunde_name, adresse: s.kunde_adresse || null, adresseHinweis: adresseHinweis(s.kunde_adresse),
   hinweise: s.hinweise || null, lieferzeit: s.lieferzeit || null,
   status: s.status, positionen: s.positionen,
+  // #544: „schon erledigt“ gemeldet, der Beleg ist aber noch nicht da (liegt ungesendet auf dem ausgefallenen Gerät)
+  belegFehlt: s.status === 'beliefert' && s.belege != null && Number(s.belege) === 0,
 });
 
 /**
@@ -429,6 +438,33 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
     plan.pruefeBearbeitbar(t);
     await store.entferneStopp(t.id, ganzzahl(req.params.stoppId));
     res.json({ ok: true });
+  }));
+
+  /** Geräte für diese Tour (#544). Ein Notfall-Handy gehört einem Fahrer, darum nur das eigene und Handys ohne Zuordnung. */
+  async function geraeteFuer(t) {
+    return (await store.tourGeraete()).filter((g) => g.rolle !== 'notfall' || !g.employee_id || g.employee_id === t.employee_id);
+  }
+
+  router.get('/:id/geraete', sicher(async (req, res) => {
+    const t = await oder404(req.params.id);
+    res.json((await geraeteFuer(t)).map((g) => ({
+      id: g.id, kennung: g.kennung, rolle: g.rolle, bezeichnung: g.bezeichnung || null, letzterKontakt: isoZeit(g.zuletzt_gesehen), hier: g.id === t.geraet_id,
+    })));
+  }));
+
+  router.post('/:id/geraet', sicher(async (req, res) => {
+    const t = await oder404(req.params.id);
+    // Vor dem Start gehört eine Tour keinem Gerät: Jedes Gerät des Fahrers kann sie laden.
+    if (t.status !== 'unterwegs') throw new FahrerFehler(409, 'status_unpassend', `Tour ist „${t.status}“, ein anderes Gerät geht nur bei einer laufenden Tour`);
+    const ziel = (await geraeteFuer(t)).find((g) => g.id === ganzzahl(req.body?.geraetId));
+    if (!ziel) throw new FahrerFehler(400, 'geraet_ungeeignet', 'Dieses Gerät kann die Tour nicht übernehmen (nicht gekoppelt, gesperrt oder von einem anderen Fahrer)');
+    if (ziel.id === t.geraet_id) throw new FahrerFehler(409, 'schon_hier', `Die Tour läuft schon auf ${ziel.kennung}`);
+    const jetzt = new Date(uhr());
+    if (!(await store.setzeGeraet({ tourId: t.id, vonGeraetId: t.geraet_id, nachGeraetId: ziel.id, jetzt, von: wer(req), grund: `${t.geraet_kennung || '?'} → ${ziel.kennung} (Büro)` }))) {
+      throw new FahrerFehler(409, 'status_unpassend', 'Die Tour hat sich inzwischen geändert');
+    }
+    console.log(`[Tourplanung] Tour ${t.id} umgesetzt: ${t.geraet_kennung || '?'} → ${ziel.kennung} von ${req.session?.user?.username}`);
+    res.json(tourAnsicht(await store.tourNachId(t.id)));
   }));
 
   router.post('/:id/:aktion', sicher(async (req, res) => {

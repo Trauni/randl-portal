@@ -15,19 +15,39 @@ function ramSpeicher() {
     touren: [], stopps: [], positionen: [], ereignisse: [], belege: [], belegPositionen: [],
     geraete: [{ id: 1, kennung: 'T1', ls_stand: 3, bv_stand: 0 }, { id: 2, kennung: 'HSEPP', ls_stand: 0, bv_stand: 0 },
       { id: 3, kennung: 'L1', ls_stand: 0, bv_stand: 0 }, { id: 4, kennung: 'L2', ls_stand: 0, bv_stand: 0 }],
-    einstellungen: {},
+    einstellungen: {}, protokoll: [],
     artikelListe: [
       { artikel_nr: '7801200', bezeichnung: 'Propan 11 kg', typ: 'F', aktiv: 1, gasart: 'Propan', kategorie: 'propan', kg_fuellung: '11.00',
         un_nr: '1965', gefahrklasse: '2.1', ggvs_faktor: 3, befoerderungskategorie: 2, preis_netto_cent: 2926, mwst_satz: '19.0', pfand_artikel_nr: '2801200' },
       { artikel_nr: 'T002', bezeichnung: 'Sauerstoff 10 l', gasart: 'Sauerstoff', kategorie: 'technisch', kg_fuellung: null },
     ],
   };
-  const mitKennung = (t) => t && { ...t, geraet_kennung: s.geraete.find((g) => g.id === t.geraet_id)?.kennung || null };
+  const geraet = (id) => s.geraete.find((g) => g.id === id);
+  const mitKennung = (t) => t && {
+    ...t, geraet_kennung: geraet(t.geraet_id)?.kennung || null, geraet_gesehen: geraet(t.geraet_id)?.gesehen || null,
+    uebergeben_von_kennung: geraet(t.uebergeben_von)?.kennung || null, uebergeben_von_gesehen: geraet(t.uebergeben_von)?.gesehen || null,
+  };
   return Object.assign(s, {
     async ladbareTouren(employeeId, datum) {
       return s.touren.filter((t) => t.employee_id === employeeId && t.datum === datum && ['freigegeben', 'unterwegs'].includes(t.status)).map(mitKennung);
     },
     async stoppsZuTouren(ids) { return s.stopps.filter((x) => ids.includes(x.tour_id)); },
+    async gebuchtZuTouren(ids) {
+      return {
+        belege: s.belege.filter((b) => ids.includes(b.tourId) && !b.storniertAm).map((b) => ({
+          ls_nummer: b.lsNummer, tour_id: b.tourId, stopp_id: b.stoppId, kennung: geraet(b.geraetId)?.kennung || null,
+          positionen: s.belegPositionen.filter((p) => p.lsNummer === b.lsNummer).map((p) => ({ artikel_nr: p.artikelNr, bezeichnung: p.bezeichnung, geliefert: String(p.geliefert), leergut: String(p.leergut) })),
+        })),
+        zuladungen: s.ereignisse.filter((e) => ids.includes(e.tourId) && e.typ === 'tour.zugeladen' && e.status === 'ok').map((e) => ({ uuid: e.uuid, tour_id: e.tourId, payload: e.payload })),
+      };
+    },
+    async setzeGeraet({ tourId, vonGeraetId, nachGeraetId, jetzt, von, grund }) {
+      const t = s.touren.find((x) => x.id === tourId);
+      if (t.status !== 'unterwegs' || t.geraet_id !== vonGeraetId) return false;
+      Object.assign(t, { geraet_id: nachGeraetId, uebergeben_von: vonGeraetId, uebergeben_am: jetzt, version: t.version + 1 });
+      s.protokoll.push({ tourId, von, grund });
+      return true;
+    },
     async positionenZuStopps(ids) { return s.positionen.filter((p) => ids.includes(p.stopp_id)); },
     async artikel(auch = []) { return s.artikelListe.filter((a) => a.aktiv !== 0 || auch.includes(a.artikel_nr)); },
     async tourNachId(id) { return mitKennung(s.touren.find((t) => t.id === id)) || null; },
@@ -55,7 +75,7 @@ function ramSpeicher() {
           if (t.status === 'freigegeben') Object.assign(t, { status: 'unterwegs', geraet_id: a.geraetId, gestartet_am: a.zeit });
         } else if (a.art === 'tourEnde') {
           const t = s.touren.find((x) => x.id === a.tourId);
-          if (t.status === 'unterwegs') Object.assign(t, { status: 'beendet', beendet_durch: 'fahrer' });
+          if (t.status === 'unterwegs' && t.geraet_id === a.geraetId) Object.assign(t, { status: 'beendet', beendet_durch: 'fahrer' });
         } else if (a.art === 'stoppStatus') {
           const x = s.stopps.find((y) => y.id === a.stoppId);
           if (a.nurAus.includes(x.status)) x.status = a.status;
@@ -196,7 +216,7 @@ test('heute: nur freigegebene/laufende Touren des Fahrers von heute, mit Stopps,
   assert.equal(daten.artikel[1].faktor, null);
   assert.equal(daten.artikel[1].druckText, ''); // kein Gefahrgut-Eintrag → kein Druckzeilen-Text
   assert.equal(daten.artikel[1].preisNettoCent, null);
-  assert.deepEqual(daten.andereGeraete, [{ tourId: '5', name: 'Läuft auf Handy', kennung: 'HSEPP' }]);
+  assert.deepEqual(daten.andereGeraete, [{ tourId: '5', name: 'Läuft auf Handy', kennung: 'HSEPP', letzterKontakt: null, stopps: 1, erledigt: 0 }]);
 });
 
 test('heute (#514): Ladebasis je Tour, null ohne Zuordnung, Adresse null solange sie fehlt', async () => {
@@ -846,4 +866,113 @@ test('quittung (#558): Storno am Fahrer-Gerät gibt es nicht, die Quittung bleib
   const { daten } = await senden([ev('beleg.storniert', { ls_nummer: 'BV-T1-0001', storniert_am: new Date(uhrMs).toISOString(), grund: 'Falscher Betrag' })]);
   assert.equal(daten.ergebnisse[0].code, 'bv_nur_lager');
   assert.equal(store.belege[0].storniertAm, undefined);
+});
+
+// ── Übernahme aufs Notfall-Handy (#544, Konzept 6.1) ─────────────────────────
+const uebernehmen = (tourId, fahrer = 'sepp-handy') => rufe(`/tour/${tourId}/uebernehmen`, { fahrer, body: {} });
+const zuladungT1 = () => ev('tour.zugeladen', {
+  tour_id: '1', zugeladen_am: new Date(uhrMs).toISOString(), adr_punkte: 33,
+  positionen: [{ artikelId: '7801200', bezeichnung: 'Propan 11 kg', zugeladen: 3, leergutAb: 1 }],
+});
+
+test('übernehmen (#544): Handy sieht die laufende Tour, holt sie und bekommt Stand, Belege und Zuladung vom Tablet', async () => {
+  await senden([ev('tour.gestartet', { tour_id: '1' }), beleg('LS-T1-0004'), zuladungT1()]);
+  store.geraete[0].gesehen = new Date(uhrMs);
+
+  const vorher = (await rufe('/heute', { fahrer: 'sepp-handy' })).daten;
+  assert.deepEqual(vorher.touren.map((t) => t.id), ['5']);
+  assert.deepEqual(vorher.andereGeraete, [{ tourId: '1', name: 'Freitag Obing', kennung: 'T1', letzterKontakt: '2026-11-13T05:00:00.000Z', stopps: 3, erledigt: 1 }]);
+
+  const r = await uebernehmen(1);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.daten, { tourId: '1', von: 'T1', letzterKontakt: '2026-11-13T05:00:00.000Z' });
+  assert.deepEqual(store.protokoll, [{ tourId: 1, von: 'Sepp Huber', grund: 'T1 → HSEPP (Fahrer)' }]);
+
+  const t = (await rufe('/heute', { fahrer: 'sepp-handy' })).daten.touren.find((x) => x.id === '1');
+  assert.deepEqual(t.stopps.map((s) => s.status), ['beliefert', 'offen', 'offen']);
+  assert.deepEqual(t.uebernommen, { von: 'T1', am: '2026-11-13T05:00:00.000Z', letzterKontakt: '2026-11-13T05:00:00.000Z' });
+  assert.deepEqual(t.gebucht.belege, [{ lsNummer: 'LS-T1-0004', stoppId: '11', kennung: 'T1', positionen: [{ artikelId: '7801200', bezeichnung: 'Propan 11 kg', geliefert: 2, leergut: 2 }] }]);
+  assert.deepEqual(t.gebucht.zuladungen.map((z) => z.positionen), [[{ artikelId: '7801200', bezeichnung: 'Propan 11 kg', zugeladen: 3, leergutAb: 1 }]]);
+});
+
+test('übernehmen (#544): das alte Tablet lädt die Tour nicht mehr, seine Belege kommen trotzdem an', async () => {
+  await senden([ev('tour.gestartet', { tour_id: '1' })]);
+  assert.deepEqual((await rufe('/tour/1/geraet')).daten, { tourId: '1', status: 'unterwegs', hier: true, kennung: 'T1' });
+  await uebernehmen(1);
+  assert.deepEqual((await rufe('/tour/1/geraet')).daten, { tourId: '1', status: 'unterwegs', hier: false, kennung: 'HSEPP' });
+
+  const heute = (await rufe('/heute')).daten;
+  assert.deepEqual(heute.touren, []);
+  assert.deepEqual(heute.andereGeraete.map((x) => [x.tourId, x.kennung]), [['1', 'HSEPP'], ['5', 'HSEPP']]);
+
+  const b = beleg('LS-T1-0004');
+  const { daten } = await senden([b, ev('tour.beendet', { tour_id: '1' })]);
+  assert.deepEqual(daten.ergebnisse[0], { id: b.id, status: 'ok', markierung: 'nach_uebergabe' });
+  assert.equal(daten.ergebnisse[1].code, 'tour_auf_anderem_geraet');
+  assert.equal(store.stopps.find((s) => s.id === 11).status, 'beliefert');
+  assert.equal(store.touren[0].status, 'unterwegs');
+});
+
+test('übernehmen (#544): das Handy fährt die Tour mit eigenen Nummern zu Ende', async () => {
+  await senden([ev('tour.gestartet', { tour_id: '1' })]);
+  await uebernehmen(1);
+  const b = beleg('LS-HSEPP-0001', { stopp_id: '12' });
+  b.geraet = 'HSEPP';
+  const { daten } = await senden([b, ev('tour.beendet', { tour_id: '1' }, { geraet: 'HSEPP' })], 'sepp-handy');
+  assert.deepEqual(daten.ergebnisse.map((x) => [x.status, x.markierung]), [['ok', undefined], ['ok', undefined]]);
+  assert.equal(store.touren[0].status, 'beendet');
+});
+
+test('übernehmen (#544): zweimal tippen gelingt und wird nur einmal protokolliert', async () => {
+  await senden([ev('tour.gestartet', { tour_id: '1' })]);
+  const erster = await uebernehmen(1);
+  const zweiter = await uebernehmen(1);
+  assert.equal(zweiter.status, 200);
+  assert.deepEqual(zweiter.daten, erster.daten);
+  assert.equal(store.protokoll.length, 1);
+});
+
+test('übernehmen (#544): nur eine eigene, laufende Tour von heute, nicht am Lager', async () => {
+  assert.equal((await uebernehmen(1)).daten.code, 'nicht_gestartet');
+  assert.equal((await uebernehmen(4)).status, 404, 'Tour eines anderen Fahrers');
+  assert.equal((await uebernehmen(999)).status, 404);
+  assert.equal((await uebernehmen('x')).status, 404);
+  assert.equal((await uebernehmen(5, 'lager')).status, 404);
+  assert.equal((await rufe('/tour/5/geraet', { fahrer: 'anna' })).status, 404);
+  store.touren[0].status = 'beendet';
+  assert.equal((await uebernehmen(1)).daten.code, 'status_unpassend');
+  uhrMs += 24 * 3600 * 1000;
+  assert.equal((await uebernehmen(5, 'sepp')).daten.code, 'nicht_heute');
+  assert.equal(store.protokoll.length, 0);
+});
+
+test('übernehmen (#544): ändert sich die Tour im selben Moment, meldet das Portal das statt zu überschreiben', async () => {
+  await senden([ev('tour.gestartet', { tour_id: '1' })]);
+  store.setzeGeraet = async () => false;
+  const r = await uebernehmen(1);
+  assert.equal(r.status, 409);
+  assert.equal(r.daten.code, 'tour_geaendert');
+});
+
+test('schon erledigt (#544): Stopp wird beliefert, der spätere Beleg vom Tablet hängt sich an denselben Stopp', async () => {
+  await senden([ev('tour.gestartet', { tour_id: '1' })]);
+  await uebernehmen(1);
+  const e = ev('stopp.schon_erledigt', { tour_id: '1', stopp_id: '11' }, { geraet: 'HSEPP' });
+  assert.deepEqual((await senden([e], 'sepp-handy')).daten.ergebnisse, [{ id: e.id, status: 'ok' }]);
+  assert.equal(store.stopps.find((s) => s.id === 11).status, 'beliefert');
+  assert.equal(store.belege.length, 0);
+
+  const b = beleg('LS-T1-0004');
+  assert.equal((await senden([b])).daten.ergebnisse[0].markierung, 'nach_uebergabe');
+  assert.equal(store.belege[0].stoppId, 11);
+  assert.equal(store.stopps.find((s) => s.id === 11).status, 'beliefert');
+});
+
+test('schon erledigt (#544): nur vom Gerät, auf dem die Tour läuft, und nur für ihre Stopps', async () => {
+  await senden([ev('tour.gestartet', { tour_id: '1' })]);
+  await uebernehmen(1);
+  const { daten } = await senden([ev('stopp.schon_erledigt', { tour_id: '1', stopp_id: '12' }), ev('stopp.schon_erledigt', { tour_id: '1', stopp_id: '51' })]);
+  assert.equal(daten.ergebnisse[0].code, 'tour_auf_anderem_geraet');
+  assert.equal(daten.ergebnisse[1].code, 'stopp_unbekannt');
+  assert.equal(store.stopps.find((s) => s.id === 12).status, 'offen');
 });

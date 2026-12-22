@@ -121,7 +121,7 @@ function Stopp({ s, index, anzahl, gesperrt, namen, onHoch, onRunter, onEntferne
       <span style={{ fontFamily: 'var(--font-display)', fontSize: 30, lineHeight: 1, color: 'var(--r)', textAlign: 'center' }}>{index + 1}</span>
       <div>
         <b>{s.kundeName}</b> <span className="ui-table-sub">#{s.kundeNr} · {s.auftragRef}</span>
-        <div className="ui-table-sub">{s.adresse || ''}{s.adresseHinweis && <>{s.adresse ? ' ' : ''}<Tag tone="warn">{ADRESSE_HINWEIS[s.adresseHinweis]}</Tag></>}</div>
+        <div className="ui-table-sub">{s.adresse || ''}{s.adresseHinweis && <>{s.adresse ? ' ' : ''}<Tag tone="warn">{ADRESSE_HINWEIS[s.adresseHinweis]}</Tag></>}{s.belegFehlt && <> <span title="Der Fahrer hat den Stopp als schon erledigt gemeldet. Der Beleg liegt noch ungesendet auf dem ausgefallenen Gerät."><Tag tone="warn">Beleg fehlt noch</Tag></span></>}</div>
         <div style={{ fontSize: 14, marginTop: 2 }}>{s.positionen.map((p) => (p.soll === 0 && p.leergut > 0 ? `nur ${p.leergut} Leergut ${namen[p.artikelNr] || p.artikelNr}` : `${p.soll} ${namen[p.artikelNr] || p.artikelNr}`)).join(', ')}</div>
         {edit ? (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr auto', gap: 8, marginTop: 6 }}>
@@ -337,8 +337,45 @@ function Zugeladen({ z }) {
 
 const PROTOKOLL_AKTION = {
   freigeben: 'freigegeben', zurueck: 'zurück in Entwurf', stornieren: 'storniert', beenden: 'im Büro beendet',
-  buero_check: 'Büro-Check', buero_check_zurueck: 'Büro-Check zurückgenommen', geloescht: 'gelöscht',
+  uebergabe: 'auf anderes Gerät umgesetzt', buero_check: 'Büro-Check', buero_check_zurueck: 'Büro-Check zurückgenommen', geloescht: 'gelöscht',
 };
+
+/** #544: Auf welchem Gerät läuft die Tour? Fällt es aus, setzt das Büro sie hier auf ein anderes um (der Fahrer kann das auch in der App). */
+function GeraetDerTour({ tour, onUmgesetzt, onFehler }) {
+  const [geraete, setGeraete] = useState(null);   // null = Auswahl zu
+  const [ziel, setZiel] = useState('');
+  useEffect(() => { setGeraete(null); setZiel(''); }, [tour.id, tour.geraet?.id]);
+  if (!tour.geraet) return null;
+  const laeuft = tour.status === 'unterwegs';
+  const oeffnen = async () => {
+    try { setGeraete((await api(`/api/fahrer-touren/${tour.id}/geraete`)).filter((g) => !g.hier)); } catch (e) { onFehler(e.message); }
+  };
+  const umsetzen = async () => {
+    const g = geraete.find((x) => String(x.id) === ziel);
+    if (!g || !window.confirm(`Tour von ${tour.geraet.kennung} auf ${g.kennung} umsetzen? Auf ${tour.geraet.kennung} kann der Fahrer dann nicht mehr weiterarbeiten. Belege, die dort noch nicht gesendet sind, werden später trotzdem angenommen.`)) return;
+    try { await api(`/api/fahrer-touren/${tour.id}/geraet`, 'POST', { geraetId: g.id }); await onUmgesetzt(); } catch (e) { onFehler(e.message); }
+  };
+  return (
+    <div className="ui-table-sub" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+      <span>
+        {laeuft ? 'Läuft auf' : 'Gerät'} <b style={{ color: 'var(--text1)' }}>{tour.geraet.kennung}</b>
+        {laeuft && tour.geraet.letzterKontakt && `, letzter Kontakt ${uhrzeit(tour.geraet.letzterKontakt)}`}
+        {tour.uebergabe && ` · übernommen von ${tour.uebergabe.von || '?'} am ${uhrzeit(tour.uebergabe.am)}`}
+      </span>
+      {laeuft && !geraete && <button className="btn btn-secondary btn-sm" onClick={oeffnen}>Anderes Gerät</button>}
+      {laeuft && geraete && (geraete.length ? (
+        <>
+          <select className="form-select" aria-label="Neues Gerät" style={{ width: 'auto', padding: '3px 6px', fontSize: 13 }} value={ziel} onChange={(e) => setZiel(e.target.value)}>
+            <option value="">Gerät wählen</option>
+            {geraete.map((g) => <option key={g.id} value={g.id}>{g.kennung}{g.rolle === 'notfall' ? ' (Notfall-Handy)' : ''}{g.bezeichnung ? ` · ${g.bezeichnung}` : ''}</option>)}
+          </select>
+          <button className="btn btn-primary btn-sm" disabled={!ziel} onClick={umsetzen}>Umsetzen</button>
+          <button className="btn btn-secondary btn-sm" onClick={() => setGeraete(null)}>Abbrechen</button>
+        </>
+      ) : <span>Kein anderes gekoppeltes Gerät für diesen Fahrer. Unter Geräte koppeln.</span>)}
+    </div>
+  );
+}
 
 /** #625: Vorgangsprotokoll der Tour – Büro-Aktionen mit wer, wann und Begründung. */
 function Protokoll({ tourId, stand }) {
@@ -528,6 +565,7 @@ export default function Disposition() {
                     <span>{tour.status === 'freigegeben' && ' · gesperrt'}{tour.bueroCheck && ` · Büro-Check ${uhrzeit(tour.bueroCheck.am)}${tour.bueroCheck.von ? ` von ${tour.bueroCheck.von}` : ''}`}</span>
                   </div>
                 )}
+                <GeraetDerTour tour={tour} onFehler={setFehler} onUmgesetzt={() => alles(tour.id)} />
                 {ohneAdresse > 0 && ['entwurf', 'freigegeben'].includes(tour.status) && (
                   <div className="alert alert-info" role="status">{ohneAdresse === 1 ? '1 Stopp hat' : `${ohneAdresse} Stopps haben`} keine vollständige Adresse. Der Fahrer sieht sie so auf dem Tablet und dem Beleg.{entwurf ? ' Im Stopp unter „Ändern“ nachtragen.' : ' Zum Nachtragen die Tour zurück in den Entwurf nehmen.'}</div>
                 )}
