@@ -9,7 +9,8 @@
  *   GET /api/fahrer-belege/:nummer                                 Beleg mit Positionen, Unterschrift und Verlauf
  *   GET /api/fahrer-belege/:nummer/pdf                             Beleg als PDF
  *   GET /api/fahrer-belege/:nummer/lexware                         Abgleich, geplante Lexware-Zeilen, Sperren, Status (#644)
- *   POST /api/fahrer-belege/:nummer/lexware                        Lieferschein-Entwurf in Lexware anlegen, danach Shop-Bestellung fertig
+ *   POST /api/fahrer-belege/:nummer/lexware  { barzahlerBestaetigt? }  Lieferschein-Entwurf in Lexware anlegen, danach Shop-Bestellung fertig.
+ *        Bei Barzahlern nur mit barzahlerBestaetigt 'ja', bei unklarem Kennzeichen 'unbekannt' (#735), sonst 409 barzahler_bestaetigen
  *   POST /api/fahrer-belege/:nummer/korrektur  { grund, positionen: [{ id, geliefert, leergut }] }  Büro-Korrektur (#669)
  *   POST /api/fahrer-belege/:nummer/storno     { grund }                                         Storno im Büro (#669)
  *   Beides nur für Lieferscheine, die nicht storniert und nicht in Lexware sind. Barverkauf und Quittung (#558) nicht.
@@ -17,6 +18,7 @@
 const express = require('express');
 const { FahrerFehler } = require('../../../services/fahrerKrypto');
 const { sicher } = require('./index');
+const { barzahlerKarte } = require('../../../services/fahrerKundenstamm');
 const { belegePdf, summen, artName } = require('../../../services/fahrerBelegPdf');
 const korrektur = require('../../../services/fahrerBelegKorrektur');
 
@@ -48,7 +50,10 @@ function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], liefers
     try { return new Map((await holeKundenstamm()).map((k) => [String(k.id), k.name])); } catch { return new Map(); }
   }
 
-  const ansicht = (b, n) => ({
+  // #735: Barzahler laut Kundenstamm, wie er heute ist; null = unbekannt oder Beleg ohne Kunde
+  const barKarte = async (zeilen) => (zeilen.some((b) => b.kunde_nr) ? barzahlerKarte(holeKundenstamm) : new Map());
+
+  const ansicht = (b, n, bar) => ({
     nummer: b.ls_nummer, belegart: b.belegart, erstelltAm: b.erstellt_am, eingegangenAm: b.eingegangen_am,
     geraet: b.geraet_kennung, geraetRolle: b.geraet_rolle, fahrer: b.fahrer_name || null, verkaeufer: b.verkaeufer || null,
     tour: b.tour_id ? { id: b.tour_id, name: b.tour_name } : null,
@@ -56,7 +61,7 @@ function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], liefers
     ohneBestellung: Boolean(b.manuell), // #646: vom Fahrer unterwegs angelegt, Kunde aus der Kundensuche der App
     // #574: Ware abgestellt, der Fahrer hat selbst unterschrieben; abstellort wie in der App erfasst
     abgestellt: b.art === 'abgestellt', abstellort: b.art === 'abgestellt' ? b.abstellort || null : null,
-    kundeNr: b.kunde_nr || null, kundeAdresse: b.kunde_adresse || null,
+    kundeNr: b.kunde_nr || null, barzahler: b.kunde_nr ? bar.get(String(b.kunde_nr)) ?? null : null, kundeAdresse: b.kunde_adresse || null,
     kunde: b.kunde_name || (b.kunde_nr ? n.get(String(b.kunde_nr)) || null : null), unterzeichner: b.unterzeichner || null,
     zahlart: b.zahlart || null, nettoCent: b.summe_netto_cent ?? null, bruttoCent: b.summe_brutto_cent ?? null,
     markierung: b.markierung || null, storniertAm: b.storniert_am || null, stornoGrund: b.storno_grund || null, stornoVerkaeufer: b.storno_verkaeufer || null,
@@ -81,8 +86,8 @@ function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], liefers
   router.get('/', sicher(async (req, res) => {
     const z = zeitraum(req.query);
     const rows = await store.liste({ ...z, ...filter(req.query) });
-    const n = await namen(rows);
-    res.json({ von: z.vonTag, bis: z.bisTag, belege: rows.map((b) => ansicht(b, n)) });
+    const [n, bar] = await Promise.all([namen(rows), barKarte(rows)]);
+    res.json({ von: z.vonTag, bis: z.bisTag, belege: rows.map((b) => ansicht(b, n, bar)) });
   }));
 
   const liste = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 200);
@@ -91,8 +96,8 @@ function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], liefers
     const kundenNr = liste(req.query.kunde), bestellIds = liste(req.query.bestellung), tourIds = liste(req.query.tour);
     if (!kundenNr.length && !bestellIds.length && !tourIds.length) throw new FahrerFehler(400, 'filter_fehlt', 'Kunde, Bestellung oder Tour angeben');
     const rows = await store.zuordnung({ kundenNr, bestellIds, tourIds });
-    const n = await namen(rows);
-    res.json({ belege: rows.map((b) => ansicht(b, n)) });
+    const [n, bar] = await Promise.all([namen(rows), barKarte(rows)]);
+    res.json({ belege: rows.map((b) => ansicht(b, n, bar)) });
   }));
 
   router.get('/geraete', sicher(async (req, res) => res.json(await store.geraete())));
@@ -131,10 +136,10 @@ function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], liefers
   router.get('/:nummer', sicher(async (req, res) => {
     const b = await store.detail(String(req.params.nummer));
     if (!b) throw new FahrerFehler(404, 'nicht_gefunden', 'Beleg nicht gefunden');
-    const n = await namen([b]);
+    const [n, bar] = await Promise.all([namen([b]), barKarte([b])]);
     const s = b.belegart === 'BV' ? summen(b.positionen) : null;
     res.json({
-      ...ansicht(b, n),
+      ...ansicht(b, n, bar),
       unterschriftPng: b.unterschrift_png || null,
       summen: s,
       positionen: b.positionen.map((p) => ({
@@ -173,7 +178,7 @@ function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], liefers
     if (!v) throw new FahrerFehler(404, 'nicht_gefunden', 'Beleg nicht gefunden');
     res.json({
       moeglich: v.moeglich, status: v.status, abgleich: v.abgleich || [], zeilen: v.zeilen || [], sperren: v.sperren || [],
-      kunde: v.kunde || null, bestellung: v.bestellung ? { id: v.bestellung.id, done: Boolean(v.bestellung.done), kundenBestellnr: v.bestellung.kunden_bestellnr || null } : null,
+      barzahler: v.barzahler ?? null, kunde: v.kunde || null, bestellung: v.bestellung ? { id: v.bestellung.id, done: Boolean(v.bestellung.done), kundenBestellnr: v.bestellung.kunden_bestellnr || null } : null,
       kannErstellen: Boolean(v.moeglich && !v.status.lexwareId && !(v.sperren || []).length),
     });
   }));
@@ -183,7 +188,7 @@ function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], liefers
     const u = req.session?.user;
     const von = String(u?.fullName || u?.username || '').slice(0, 120) || null;
     try {
-      const r = await lieferschein.uebergeben(String(req.params.nummer), von);
+      const r = await lieferschein.uebergeben(String(req.params.nummer), von, { bestaetigt: req.body?.barzahlerBestaetigt });
       console.log(`[Lieferschein] ${req.params.nummer} → Lexware ${r.lexwareId} (${von || '?'}), Bestellung: ${r.bestellung}`);
       res.status(201).json(r);
     } catch (err) {

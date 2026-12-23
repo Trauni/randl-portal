@@ -1,7 +1,7 @@
 /** #660: Schalter „Barzahler“ im Kundenmodul. Ohne echte Datenbank. */
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { barzahlerSchluessel, istBarzahler, kundeFuerApp } = require('../src/services/fahrerKundenstamm');
+const { barzahlerSchluessel, barzahlerKarte, erstelleKundenstamm, istBarzahler, kundeFuerApp } = require('../src/services/fahrerKundenstamm');
 const bar = require('../src/services/kundenBarzahler');
 
 test('Schlüssel: SER-Nummer und Shop-ID; Kunde ohne SER-Nummer über die ID', () => {
@@ -38,4 +38,37 @@ test('markiere: Feld barzahler an jedem Kunden', async () => {
   const { db } = fakeDb();
   const r = await bar.markiere([{ id: 1, customer_number: '5' }, { id: 2, customer_number: '6' }], db);
   assert.deepEqual(r.map((k) => k.barzahler), [true, false]);
+});
+
+test('#735: zwei Shop-Kunden mit derselben Lexware-Nummer → Kennzeichen zählt, egal an welchem', async () => {
+  for (const ser of ['5', '6']) {
+    const hole = erstelleKundenstamm({
+      shopFetch: async () => ({ ok: true, json: async () => ({ total: 2, customers: [
+        { id: 1, customer_number: '5', lexware_customer_number: '10892', name: 'A' }, { id: 2, customer_number: '6', lexware_customer_number: '10892', name: 'B' }] }) }),
+      barzahler: async () => [ser],
+    });
+    assert.deepEqual((await hole()).map((k) => [k.id, k.barzahler]), [['10892', true]]);
+  }
+});
+
+test('#735: Karte für die Anzeige: Shop weg oder zu langsam → leer, die Seite wartet nicht', async () => {
+  assert.deepEqual([...await barzahlerKarte(async () => [{ id: 1, barzahler: true }, { id: '2', barzahler: false }, { id: '3' }])], [['1', true], ['2', false]]);
+  assert.equal((await barzahlerKarte(async () => { throw new Error('502'); })).size, 0);
+  const start = Date.now();
+  assert.equal((await barzahlerKarte(() => new Promise(() => {}), 30)).size, 0);
+  assert.ok(Date.now() - start < 1000);
+});
+
+test('#735: vor Lexware: am Shop-Kunden oder über die Nummer des Belegs; ohne Stamm offen', async () => {
+  const { db } = fakeDb(); // Barzahler: SER-Nummer 5
+  const stamm = async () => [{ id: '10892', barzahler: true }, { id: '10511', barzahler: false }];
+  const ist = (kunde, kundeNr, holeKundenstamm = stamm) => bar.istKundeBarzahler({ kunde, kundeNr }, { holeKundenstamm, db });
+  assert.equal(await ist({ id: 1, customer_number: '5' }, '99'), true);
+  assert.equal(await ist({ id: 2, customer_number: '6' }, '10892'), true, 'zweiter Kunde mit derselben Nummer');
+  assert.equal(await ist({ id: 2, customer_number: '6' }, '10511'), false);
+  assert.equal(await ist({ id: 2, customer_number: '6' }, '77'), false, 'im Portal ausgeblendet, Shop-Kunde ist keiner');
+  const weg = async () => { throw new Error('502'); };
+  assert.equal(await ist({ id: 1, customer_number: '5' }, '99', weg), true);
+  assert.equal(await ist({ id: 2, customer_number: '6' }, '10511', weg), null);
+  assert.equal(await ist(null, '77'), null);
 });

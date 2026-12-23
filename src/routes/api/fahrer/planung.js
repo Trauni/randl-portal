@@ -41,6 +41,7 @@
 const express = require('express');
 const { FahrerFehler } = require('../../../services/fahrerKrypto');
 const plan = require('../../../services/fahrerPlanung');
+const { barzahlerKarte } = require('../../../services/fahrerKundenstamm');
 const { rechneLadeliste, adrLuecken } = require('../../../services/fahrerLadeliste');
 const { zuladungenAnsicht } = require('../../../services/fahrerZuladungen');
 const { rechneBestand } = require('../../../services/fahrerBestand');
@@ -83,11 +84,12 @@ function adresseHinweis(adresse) {
   return a.includes(',') ? null : 'ohne_strasse';
 }
 
-const stoppAnsicht = (s, tourStatus) => ({
+const stoppAnsicht = (s, tourStatus, bar) => ({
   id: s.id, reihenfolge: s.reihenfolge, auftragRef: s.auftrag_ref, bestellId: s.bestell_id || null, kundeNr: s.kunde_nr,
   kundeName: s.kunde_name, adresse: s.kunde_adresse || null, adresseHinweis: adresseHinweis(s.kunde_adresse),
   hinweise: s.hinweise || null, lieferzeit: s.lieferzeit || null,
   status: s.status, positionen: s.positionen,
+  barzahler: bar.get(String(s.kunde_nr)) ?? null, // #735: laut Kundenstamm, null = unbekannt
   // #544: „schon erledigt“ gemeldet, der Beleg ist aber noch nicht da (liegt ungesendet auf dem ausgefallenen Gerät)
   belegFehlt: s.status === 'beliefert' && s.belege != null && Number(s.belege) === 0,
   // #544: dieselbe Bestellung ist in einer anderen Tour schon beliefert (Beleg kam erst nach dem Neueinplanen)
@@ -101,7 +103,7 @@ const stoppAnsicht = (s, tourStatus) => ({
  * @param {() => Promise<object[]>} deps.holeBestellungen  Bestellungen aus der Shop-API
  * @param {(q: string) => Promise<object[]>} [deps.sucheKunden]  Kundensuche in der Shop-API (nur lesen)
  * @param {(id: string) => Promise<object|null>} [deps.holeKunde]  Kundenzeile aus der Shop-API (nur lesen), für die Adresse
- * @param {() => Promise<object[]>} [deps.holeKundenstamm]  Kundenstamm (services/fahrerKundenstamm.js), für Telefon und Barzahler im A4-Ausdruck
+ * @param {() => Promise<object[]>} [deps.holeKundenstamm]  Kundenstamm (services/fahrerKundenstamm.js), für Telefon und Barzahler
  * @param {(id: string) => Promise<object|null>} [deps.holeBestellung]  eine Bestellung, sonst aus holeBestellungen gesucht
  * @param {object} [deps.einstellungen]   { lesen, setzen } (services/fahrerEinstellungen.js), für den Stichtag bestellungen_ab
  * @param {() => Promise<object[]>} [deps.holeLagerorte]  Lagerorte der Warenwirtschaft (services/wawiLager.js, nur lesen), für das Fahrzeug (#727)
@@ -334,7 +336,8 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
 
   router.get('/:id', sicher(async (req, res) => {
     const t = await oder404(req.params.id);
-    res.json({ ...tourAnsicht(t), stoppListe: (await store.stopps(t.id)).map((s) => stoppAnsicht(s, t.status)) });
+    const [stoppListe, bar] = await Promise.all([store.stopps(t.id), barzahlerKarte(holeKundenstamm)]);
+    res.json({ ...tourAnsicht(t), stoppListe: stoppListe.map((s) => stoppAnsicht(s, t.status, bar)) });
   }));
 
   router.get('/:id/ladeliste', sicher(async (req, res) => {

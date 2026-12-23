@@ -696,3 +696,11 @@ test('Fahrzeug nachtragen (#727): Ladebasis nach dem Tourstart gezählt: erst Wa
   assert.equal((await rufe('POST', `/${t.id}/fahrzeug`, { fahrzeug: 'RO-DR 101', bestaetigt: true })).daten.fahrzeug, 'RO-DR 101');
   assert.match(protokollZeilen[0].grund, /^RO-DR 101, trotz Warnung: Hemhof/);
 });
+
+test('#735: Stopp zeigt Barzahler laut Kundenstamm, unbekannte Kunden null', async () => {
+  bestellungen = [bestellung(B1), bestellung(B2, { lexware_customer_number: '20002' })];
+  const t = await neueTour();
+  await rufe('POST', `/${t.id}/bestellungen`, { bestellIds: [B1, B2] });
+  const d = (await rufe('GET', `/${t.id}`)).daten;
+  assert.deepEqual(d.stoppListe.map((s) => [s.kundeNr, s.barzahler]), [['10001', true], ['20002', null]]);
+});

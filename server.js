@@ -226,7 +226,7 @@ app.use('/api/fahrer-touren', requireArea('fahrer.geraete'), require('./src/rout
   holeLagerorte: () => require('./src/services/wawiLager').orte(),
   // Stichtag „Bestellungen ab“ (Disposition → Einstellungen): ältere Bestellungen sind für Touren und Reservierungen erledigt
   einstellungen: require('./src/services/fahrerEinstellungen'),
-  // #686: Telefon und Barzahler für den A4-Ausdruck
+  // #686: Telefon und Barzahler für den A4-Ausdruck, #735: Barzahler am Stopp
   holeKundenstamm,
   holeBestellungen: async () => {
     const res = await require('./src/routes/api/finance/shopClient').shopFetch('/admin/webshop-orders?limit=500');
@@ -274,6 +274,8 @@ const lieferschein = require('./src/services/fahrerLieferschein').erstelleLiefer
   store: require('./src/services/fahrerBelege'),
   lexware: require('./src/services/lexware'),
   ladeLexArtikel: () => require('./src/services/lexwareAlle').ladeAlleLexware(),
+  // #735: Barzahler gehen nur nach Rückfrage an Lexware
+  istBarzahler: (k) => require('./src/services/kundenBarzahler').istKundeBarzahler(k, { holeKundenstamm }),
   shop: {
     bestellung: (id) => shopJson(`/admin/webshop-orders/${encodeURIComponent(id)}`),
     kunde: (id) => shopJson(`/admin/customers/${encodeURIComponent(id)}`),

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { Panel, Tag, AdrPlate, GasCylinder } from '../../ui';
-import { BelegeZu } from './BelegPopup';
+import { BelegeZu, Barzahler } from './BelegPopup';
 import FahrzeugAuswahl, { fahrzeugZu } from './FahrzeugAuswahl';
 
 // #607 Disposition (früher Tourplanung #518): Tour anlegen, offene Bestellungen zuordnen, Stopps sortieren, freigeben.
@@ -121,7 +121,7 @@ function Stopp({ s, index, anzahl, gesperrt, namen, abweichung, onUebernehmen, o
         cursor: ziehbar ? 'grab' : undefined, opacity: ziehen?.quelle === s.id ? 0.45 : 1 }}>
       <span style={{ fontFamily: 'var(--font-display)', fontSize: 30, lineHeight: 1, color: 'var(--r)', textAlign: 'center' }}>{index + 1}</span>
       <div>
-        <b>{s.kundeName}</b> <span className="ui-table-sub">#{s.kundeNr} · {s.auftragRef}</span>{s.status === 'storniert' && <> <Tag tone="err">Storniert</Tag></>}
+        <b>{s.kundeName}</b> <span className="ui-table-sub">#{s.kundeNr} · {s.auftragRef}</span> <Barzahler b={{ barzahler: s.barzahler, kundeNr: s.kundeNr, belegart: 'LS' }} />{s.status === 'storniert' && <> <Tag tone="err">Storniert</Tag></>}
         <div className="ui-table-sub">{s.adresse || ''}{s.adresseHinweis && <>{s.adresse ? ' ' : ''}<Tag tone="warn">{ADRESSE_HINWEIS[s.adresseHinweis]}</Tag></>}{s.belegFehlt && <> <span title="Der Fahrer hat den Stopp als schon erledigt gemeldet. Der Beleg liegt noch ungesendet auf dem ausgefallenen Gerät."><Tag tone="warn">Beleg fehlt noch</Tag></span></>}{s.schonGeliefertTour && <> <span title={`Diese Bestellung wurde in Tour ${s.schonGeliefertTour} schon beliefert, der Beleg kam erst später an. Bitte prüfen, ob der Stopp noch nötig ist.`}><Tag tone="warn">Schon geliefert</Tag></span></>}</div>
         <div style={{ fontSize: 14, marginTop: 2 }}>{s.positionen.map((p) => (p.soll === 0 && p.leergut > 0 ? `nur ${p.leergut} Leergut ${namen[p.artikelNr] || p.artikelNr}` : `${p.soll} ${namen[p.artikelNr] || p.artikelNr}`)).join(', ')}</div>
         {edit ? (

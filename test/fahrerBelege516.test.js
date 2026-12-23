@@ -181,7 +181,7 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use((req, res, next) => { req.session = { user: { id: 1, username: 'klaus' } }; next(); });
-  app.use('/belege', erstelleBelegeRouter({ store: belegStore, holeKundenstamm: async () => [{ id: '10511', name: 'Landgasthof Seeblick' }], uhr: () => Date.UTC(2026, 10, 24, 12) }));
+  app.use('/belege', erstelleBelegeRouter({ store: belegStore, holeKundenstamm: async () => [{ id: '10511', name: 'Landgasthof Seeblick', barzahler: true }], uhr: () => Date.UTC(2026, 10, 24, 12) }));
   app.use('/lager', erstelleLagerRouter({ store: einst, sammelmail, uhr: () => Date.UTC(2026, 10, 24, 12) }));
   await new Promise((r) => { server = app.listen(0, '127.0.0.1', r); });
   basis = `http://127.0.0.1:${server.address().port}`;
@@ -193,6 +193,14 @@ async function rufe(pfad, { methode = 'GET', body } = {}) {
   const typ = r.headers.get('content-type') || '';
   return { status: r.status, typ, daten: typ.includes('json') ? await r.json() : Buffer.from(await r.arrayBuffer()) };
 }
+
+test('#735: Kennzeichen Barzahler am Beleg; Kunde nicht im Stamm oder ohne Nummer → null', async () => {
+  const zu = (await rufe('/belege/zu?kunde=10511')).daten.belege;
+  assert.deepEqual(zu.map((b) => [b.kundeNr, b.barzahler]), [['10511', true]]);
+  const liste = (await rufe('/belege?von=2026-11-01&bis=2026-11-30')).daten.belege;
+  assert.ok(liste.length);
+  for (const b of liste) assert.equal(b.barzahler, b.kundeNr === '10511' ? true : null);
+});
 
 test('Belege-API (#574): abgestellter Beleg mit Abstellort, normaler Beleg ohne Kennzeichen', async () => {
   const ab = (await rufe('/belege/LS-T1-0010')).daten;

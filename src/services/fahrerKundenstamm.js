@@ -72,7 +72,11 @@ function erstelleKundenstamm({ shopFetch, ausgeblendet = async () => new Set(), 
       for (const c of liste) {
         if (raus.has(c.id)) continue;
         const k = kundeFuerApp(c, bar);
-        if (k && !kunden.has(k.id)) kunden.set(k.id, k);
+        if (!k) continue;
+        const schon = kunden.get(k.id);
+        if (!schon) kunden.set(k.id, k);
+        // Zwei Shop-Kunden mit derselben Nummer (#735): Das Kennzeichen darf auch am zweiten stehen
+        else if (k.barzahler) schon.barzahler = true;
       }
       if (liste.length < SEITE || (d.total && (seite + 1) * SEITE >= d.total)) break;
     }
@@ -104,4 +108,20 @@ function erstelleKundenstamm({ shopFetch, ausgeblendet = async () => new Set(), 
   return holeKundenstamm;
 }
 
-module.exports = { erstelleKundenstamm, kundeFuerApp, barzahlerSchluessel, istBarzahler };
+/**
+ * Barzahler je Kundennummer für die Anzeigen im Büro (#735): Map(Nummer → true/false). Kunden, die nicht drinstehen, sind
+ * „unbekannt“; antwortet der Shop nicht rechtzeitig, sind es alle. Die Seite soll darauf nicht warten müssen.
+ */
+async function barzahlerKarte(holeKundenstamm, fristMs = 3000) {
+  let wecker;
+  const frist = new Promise((_, nein) => { wecker = setTimeout(() => nein(new Error(`keine Antwort nach ${fristMs} ms`)), fristMs); });
+  try {
+    const kunden = await Promise.race([holeKundenstamm(), frist]);
+    return new Map(kunden.filter((k) => typeof k.barzahler === 'boolean').map((k) => [String(k.id), k.barzahler]));
+  } catch (err) {
+    console.error(`[Barzahler] Kennzeichen nicht geladen: ${err.message}`);
+    return new Map();
+  } finally { clearTimeout(wecker); }
+}
+
+module.exports = { erstelleKundenstamm, barzahlerKarte, kundeFuerApp, barzahlerSchluessel, istBarzahler };
