@@ -88,8 +88,8 @@ export default function SerLexwarePanel({ ohneSer, onSerFertig }) {
   return (
     <details className="dash-details" open={offen > 0}>
       <summary>
-        <UploadCloud size={16} /> Übertragung an SER / Lexware
-        {offen > 0 && <span className="dash-count">{offen} offen</span>}
+        <UploadCloud size={18} /> Übertragung an SER / Lexware
+        {offen > 0 && <span className="tag tag-warn">{offen} offen</span>}
       </summary>
       {offen > 0 && (
         <div className="notice-banner">

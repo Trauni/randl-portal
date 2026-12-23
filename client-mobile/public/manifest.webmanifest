@@ -4,8 +4,8 @@
   "start_url": "/mobile/",
   "scope": "/mobile/",
   "display": "standalone",
-  "background_color": "#EEE0CB",
-  "theme_color": "#1B1725",
+  "background_color": "#f5f5f0",
+  "theme_color": "#ffffff",
   "icons": [
     { "src": "/mobile/icons/icon-96.png", "sizes": "96x96", "type": "image/png", "purpose": "any maskable" },
     { "src": "/mobile/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },

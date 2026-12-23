@@ -9,6 +9,9 @@ const fmtMin = (m) => {
   return `${v}${Math.floor(a / 60)}:${String(a % 60).padStart(2, '0')}`
 }
 
+const datum = (iso) => { const [j, m, t] = String(iso).slice(0, 10).split('-'); return `${t}.${m}.${j}` }
+const STATUS = { pending: ['offen', 'warn'], approved: ['genehmigt', 'ok'], rejected: ['abgelehnt', 'err'], cancelled: ['storniert', ''] }
+
 export default function Vacation() {
   const [requests, setRequests] = useState([])
   const LEER = { art: 'urlaub', start_date: '', end_date: '', zeit_von: '', zeit_bis: '' }
@@ -73,12 +76,11 @@ export default function Vacation() {
 
   return (
     <section>
-      <h2>Mein Urlaub</h2>
+      <h2 className="page-title">Mein Urlaub</h2>
       {saldo && (
-        <div className="card" style={{ marginBottom: 12 }}>
-          <strong style={{ fontSize: 22, color: saldo.rest < 0 ? 'var(--red, #e05050)' : undefined }}>{String(saldo.rest).replace('.', ',')}</strong>{' '}
-          Resturlaubstage {saldo.jahr}
-          <span className="card-sub" style={{ display: 'block' }}>
+        <div className="card feld-abstand">
+          <div><strong className={`gross-zahl${saldo.rest < 0 ? ' wert-err' : ''}`}>{String(saldo.rest).replace('.', ',')}</strong> Resturlaubstage {saldo.jahr}</div>
+          <span className="card-sub">
             Anspruch {String(saldo.anspruch).replace('.', ',')} · genehmigt {String(saldo.genehmigt).replace('.', ',')}
             {saldo.beantragt > 0 && <> · beantragt {String(saldo.beantragt).replace('.', ',')}</>}
           </span>
@@ -128,18 +130,20 @@ export default function Vacation() {
             </label>
           </>
         )}
-        {fehler && <p className="card-sub" style={{ color: 'var(--red, #e05050)' }}>{fehler}</p>}
+        {fehler && <p className="error">{fehler}</p>}
         <button type="submit" disabled={submitting}>Antrag stellen</button>
       </form>
 
       <ul className="card-list">
         {requests.map((r) => (
           <li key={r.id} className="card">
-            <span>
-              {r.art === 'gleitzeitabbau' ? 'Gleitzeitabbau: ' : ''}
-              {r.abbau_von ? `${r.start_date} ${String(r.abbau_von).slice(0, 5)}–${String(r.abbau_bis).slice(0, 5)} Uhr` : `${r.start_date} – ${r.end_date}`}
-            </span>
-            <span className="card-sub">{r.status}</span>
+            <div className="card-zeile">
+              <div className="liste-text">
+                <span>{r.abbau_von ? `${datum(r.start_date)}, ${String(r.abbau_von).slice(0, 5)}–${String(r.abbau_bis).slice(0, 5)} Uhr` : `${datum(r.start_date)} – ${datum(r.end_date)}`}</span>
+                {r.art === 'gleitzeitabbau' && <span className="card-sub">Gleitzeitabbau</span>}
+              </div>
+              <span className={`tag tag-${STATUS[r.status]?.[1] || ''}`}>{STATUS[r.status]?.[0] || r.status}</span>
+            </div>
             {r.status === 'pending' && (
               <button type="button" className="link-btn" onClick={() => cancel(r.id)}>Stornieren</button>
             )}
