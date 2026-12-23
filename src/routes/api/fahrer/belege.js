@@ -18,7 +18,6 @@
 const express = require('express');
 const { FahrerFehler } = require('../../../services/fahrerKrypto');
 const { sicher } = require('./index');
-const { barzahlerKarte } = require('../../../services/fahrerKundenstamm');
 const { belegePdf, summen, artName } = require('../../../services/fahrerBelegPdf');
 const korrektur = require('../../../services/fahrerBelegKorrektur');
 
@@ -29,10 +28,11 @@ const MAX_TAGE = 93;
  * @param {object} deps
  * @param {object} deps.store   services/fahrerBelege.js
  * @param {() => Promise<object[]>} [deps.holeKundenstamm]  Namen für Kundennummern ohne Stopp (Lager)
+ * @param {() => Promise<Map<string, boolean>>} [deps.holeBarzahler]  Barzahler je Kundennummer (#735), leer = nicht feststellbar
  * @param {object} [deps.lieferschein]  services/fahrerLieferschein.js erstelleLieferscheinDienst(...) (#644)
  * @param {() => number} [deps.uhr]
  */
-function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], lieferschein = null, uhr = Date.now }) {
+function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], holeBarzahler = async () => new Map(), lieferschein = null, uhr = Date.now }) {
   const router = express.Router();
 
   function zeitraum(q) {
@@ -51,7 +51,7 @@ function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], liefers
   }
 
   // #735: Barzahler laut Kundenstamm, wie er heute ist; null = unbekannt oder Beleg ohne Kunde
-  const barKarte = async (zeilen) => (zeilen.some((b) => b.kunde_nr) ? barzahlerKarte(holeKundenstamm) : new Map());
+  const barKarte = async (zeilen) => (zeilen.some((b) => b.kunde_nr) ? holeBarzahler() : new Map());
 
   const ansicht = (b, n, bar) => ({
     nummer: b.ls_nummer, belegart: b.belegart, erstelltAm: b.erstellt_am, eingegangenAm: b.eingegangen_am,

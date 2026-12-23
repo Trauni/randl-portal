@@ -3,7 +3,7 @@
  * Schlüssel: Shop-Kunden-ID (kunde_id), Altbestand über die SER-Nummer (ser_nr). Der Shop wird nicht beschrieben.
  */
 const { getPool } = require('../db');
-const { barzahlerSchluessel, barzahlerKarte, istBarzahler } = require('./fahrerKundenstamm');
+const { barzahlerSchluessel, istBarzahler } = require('./fahrerKundenstamm');
 
 /** Shop-Kunden-IDs sind UUIDs. */
 const SHOP_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -48,14 +48,15 @@ async function setze(kunde, an, von, db = getPool()) {
 
 /**
  * Vor der Übergabe an Lexware (#735): Ist der Kunde Barzahler? true, false oder null (nicht feststellbar).
- * kunde: Zeile aus dem Shop. Die Kundennummer des Belegs zählt mit, falls dieselbe Nummer an einem zweiten Shop-Kunden hängt.
+ * kunde: Zeile aus dem Shop. Seine Nummern und die des Belegs zählen mit, falls eine davon an einem zweiten Shop-Kunden hängt.
+ * holeKarte: Barzahler je Nummer, frisch geladen (erstelleKundenstamm().barzahlerKarte); leer = Shop nicht erreichbar.
  */
-async function istKundeBarzahler({ kunde, kundeNr }, { holeKundenstamm, db = getPool() }) {
+async function istKundeBarzahler({ kunde, kundeNr }, { holeKarte, db = getPool() }) {
   if (kunde && istBarzahler(kunde, await schluessel(db))) return true;
-  const karte = await barzahlerKarte(holeKundenstamm);
-  const ausStamm = karte.get(String(kundeNr ?? '').trim());
-  // Nicht im Stamm (z. B. im Portal ausgeblendet): Dann zählt der Shop-Kunde selbst. Ohne Stamm bleibt es offen.
-  return ausStamm ?? (kunde && karte.size ? false : null);
+  const karte = await holeKarte();
+  const werte = [kundeNr, kunde?.lexware_customer_number, kunde?.customer_number].map((nr) => karte.get(String(nr ?? '').trim()));
+  if (werte.includes(true)) return true;
+  return karte.size && (kunde || werte.includes(false)) ? false : null;
 }
 
 module.exports = { schluessel, markiere, setze, istKundeBarzahler };

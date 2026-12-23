@@ -181,7 +181,7 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use((req, res, next) => { req.session = { user: { id: 1, username: 'klaus' } }; next(); });
-  app.use('/belege', erstelleBelegeRouter({ store: belegStore, holeKundenstamm: async () => [{ id: '10511', name: 'Landgasthof Seeblick', barzahler: true }], uhr: () => Date.UTC(2026, 10, 24, 12) }));
+  app.use('/belege', erstelleBelegeRouter({ store: belegStore, holeKundenstamm: async () => [{ id: '10511', name: 'Landgasthof Seeblick' }], holeBarzahler: async () => new Map([['10511', true]]), uhr: () => Date.UTC(2026, 10, 24, 12) }));
   app.use('/lager', erstelleLagerRouter({ store: einst, sammelmail, uhr: () => Date.UTC(2026, 10, 24, 12) }));
   await new Promise((r) => { server = app.listen(0, '127.0.0.1', r); });
   basis = `http://127.0.0.1:${server.address().port}`;

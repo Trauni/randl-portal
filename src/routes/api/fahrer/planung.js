@@ -41,7 +41,6 @@
 const express = require('express');
 const { FahrerFehler } = require('../../../services/fahrerKrypto');
 const plan = require('../../../services/fahrerPlanung');
-const { barzahlerKarte } = require('../../../services/fahrerKundenstamm');
 const { rechneLadeliste, adrLuecken } = require('../../../services/fahrerLadeliste');
 const { zuladungenAnsicht } = require('../../../services/fahrerZuladungen');
 const { rechneBestand } = require('../../../services/fahrerBestand');
@@ -103,13 +102,14 @@ const stoppAnsicht = (s, tourStatus, bar) => ({
  * @param {() => Promise<object[]>} deps.holeBestellungen  Bestellungen aus der Shop-API
  * @param {(q: string) => Promise<object[]>} [deps.sucheKunden]  Kundensuche in der Shop-API (nur lesen)
  * @param {(id: string) => Promise<object|null>} [deps.holeKunde]  Kundenzeile aus der Shop-API (nur lesen), für die Adresse
- * @param {() => Promise<object[]>} [deps.holeKundenstamm]  Kundenstamm (services/fahrerKundenstamm.js), für Telefon und Barzahler
+ * @param {() => Promise<object[]>} [deps.holeKundenstamm]  Kundenstamm (services/fahrerKundenstamm.js), für Telefon und Barzahler im A4-Ausdruck
+ * @param {() => Promise<Map<string, boolean>>} [deps.holeBarzahler]  Barzahler je Kundennummer (#735), für die Stopps
  * @param {(id: string) => Promise<object|null>} [deps.holeBestellung]  eine Bestellung, sonst aus holeBestellungen gesucht
  * @param {object} [deps.einstellungen]   { lesen, setzen } (services/fahrerEinstellungen.js), für den Stichtag bestellungen_ab
  * @param {() => Promise<object[]>} [deps.holeLagerorte]  Lagerorte der Warenwirtschaft (services/wawiLager.js, nur lesen), für das Fahrzeug (#727)
  * @param {() => number} [deps.uhr]       Millisekunden, für Tests
  */
-function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async () => [], holeKunde = async () => null, holeKundenstamm = async () => [], einstellungen = null, holeLagerorte = async () => [], uhr = Date.now,
+function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async () => [], holeKunde = async () => null, holeKundenstamm = async () => [], holeBarzahler = async () => new Map(), einstellungen = null, holeLagerorte = async () => [], uhr = Date.now,
   holeBestellung = async (id) => (await holeBestellungen()).find((b) => String(b?.id) === id) || null }) {
   const abgleich = erstelleBestellAbgleich({ store, holeBestellung, holeKunde, uhr });
   // Stichtag „Bestellungen ab“: je Anfrage einmal gelesen, gilt für Auswahlliste, Vorlage und Übernahme gleich
@@ -336,7 +336,7 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
 
   router.get('/:id', sicher(async (req, res) => {
     const t = await oder404(req.params.id);
-    const [stoppListe, bar] = await Promise.all([store.stopps(t.id), barzahlerKarte(holeKundenstamm)]);
+    const [stoppListe, bar] = await Promise.all([store.stopps(t.id), holeBarzahler()]);
     res.json({ ...tourAnsicht(t), stoppListe: stoppListe.map((s) => stoppAnsicht(s, t.status, bar)) });
   }));
 
