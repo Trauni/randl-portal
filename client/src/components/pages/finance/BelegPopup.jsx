@@ -17,7 +17,7 @@ export const euro = (c) => (c == null ? '–' : `${(Number(c) / 100).toLocaleStr
 export const zahl = (v) => (v == null ? '' : Number(v).toLocaleString('de-DE', { maximumFractionDigits: 2 }));
 
 export const TYPEN = {
-  'tour.gestartet': 'Tour gestartet', 'tour.beendet': 'Tour beendet', 'stopp.nicht_angetroffen': 'Nicht ausgeliefert',
+  'tour.gestartet': 'Tour gestartet', 'tour.beendet': 'Tour beendet', 'stopp.nicht_angetroffen': 'Nicht ausgeliefert', 'stopp.schon_erledigt': 'Schon erledigt (Beleg auf anderem Gerät)',
   'beleg.erstellt': 'Beleg erstellt', 'beleg.storniert': 'Barverkauf storniert', 'tour.zugeladen': 'Ware zugeladen',
 };
 export const MARKIERUNG = {

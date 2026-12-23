@@ -66,3 +66,16 @@ test('Sonderfälle: mehr geliefert als geladen, Artikel ohne ADR-Angaben, Zubeh�
   assert.equal(z(b, 'GZ1'), undefined);
   assert.equal(b.punkte, 0);
 });
+
+test('schon erledigt (#544): ohne Beleg zählt die Bestellung als geliefert, mit Beleg nur der Beleg', () => {
+  const stopps = [
+    { status: 'beliefert', belege: 0, positionen: [{ artikelNr: '7801200', soll: 4, leergut: null }, { artikelNr: 'T022', soll: 0, leergut: 2 }, { artikelNr: 'GZ1', soll: 1 }] },
+    { status: 'beliefert', belege: 1, positionen: [{ artikelNr: '7801200', soll: 3 }] },
+    { status: 'offen', belege: 0, positionen: [{ artikelNr: '7801200', soll: 2 }] },
+  ];
+  const b = rechneBestand({ artikel, stopps, geliefert: [{ artikelNr: '7801200', bezeichnung: 'Propan 11 kg', geliefert: 3, leergut: 1 }] });
+  assert.equal(b.belegeFehlen, 1);
+  assert.deepEqual([z(b, '7801200').geladen, z(b, '7801200').geliefert, z(b, '7801200').voll, z(b, '7801200').leergut], [9, 7, 2, 5]);
+  assert.deepEqual([z(b, 'T022').voll, z(b, 'T022').leergut], [0, 2], 'nur Leergut abgeholt');
+  assert.equal(rechneBestand({ artikel, stopps: [stopp([{ artikelNr: '7801200', soll: 4 }], 'beliefert')] }).belegeFehlen, 0, 'ohne Angabe der Belege wird nichts angenommen');
+});

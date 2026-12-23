@@ -4,13 +4,15 @@
  */
 const { getPool } = require('../db');
 const { FahrerFehler } = require('./fahrerKrypto');
-const { gibNichtGelieferteFrei } = require('./fahrerTouren');
+const { gibNichtGelieferteFrei, setzeGeraet } = require('./fahrerTouren');
 
 const TOUR = `t.id, DATE_FORMAT(t.datum, '%Y-%m-%d') AS datum, t.bezeichnung, t.employee_id, t.fahrzeug, t.ladebasis_id, t.status,
   t.version, t.geraet_id, t.gestartet_am, t.beendet_am, t.beendet_durch, t.buero_check_am, t.buero_check_von, e.full_name AS fahrer_name, l.name AS ladebasis_name,
+  g.kennung AS geraet_kennung, g.zuletzt_gesehen AS geraet_gesehen, t.uebergeben_am, v.kennung AS uebergeben_von_kennung, v.zuletzt_gesehen AS uebergeben_von_gesehen,
   (SELECT COUNT(*) FROM fahrer_stopp s WHERE s.tour_id = t.id) AS stopps,
   (SELECT COUNT(*) FROM fahrer_beleg b WHERE b.tour_id = t.id) AS belege`;
-const TOUR_VON = 'fahrer_tour t LEFT JOIN employees e ON e.id = t.employee_id LEFT JOIN fahrer_ladebasis l ON l.id = t.ladebasis_id';
+const TOUR_VON = `fahrer_tour t LEFT JOIN employees e ON e.id = t.employee_id LEFT JOIN fahrer_ladebasis l ON l.id = t.ladebasis_id
+  LEFT JOIN fahrer_geraet g ON g.id = t.geraet_id LEFT JOIN fahrer_geraet v ON v.id = t.uebergeben_von`;
 
 /** Aktive Mitarbeiter für die Fahrer-Auswahl. */
 async function fahrer() {
@@ -33,8 +35,11 @@ async function tourNachId(id) {
 
 async function stopps(tourId) {
   const [rows] = await getPool().execute(
-    `SELECT id, reihenfolge, auftrag_ref, bestell_id, kunde_nr, kunde_name, kunde_adresse, hinweise, lieferzeit, status
-       FROM fahrer_stopp WHERE tour_id = ? ORDER BY reihenfolge, id`, [tourId]);
+    `SELECT s.id, s.reihenfolge, s.auftrag_ref, s.bestell_id, s.kunde_nr, s.kunde_name, s.kunde_adresse, s.hinweise, s.lieferzeit, s.status,
+            (SELECT COUNT(*) FROM fahrer_beleg b WHERE b.stopp_id = s.id) AS belege,
+            IF(s.status = 'offen', (SELECT MAX(a.tour_id) FROM fahrer_stopp a JOIN fahrer_tour t ON t.id = a.tour_id
+               WHERE a.bestell_id = s.bestell_id AND a.id <> s.id AND a.status = 'beliefert' AND t.status <> 'storniert'), NULL) AS geliefert_tour
+       FROM fahrer_stopp s WHERE s.tour_id = ? ORDER BY s.reihenfolge, s.id`, [tourId]);
   if (!rows.length) return [];
   const [pos] = await getPool().query(
     'SELECT stopp_id, artikel_nr, soll_menge, soll_leergut FROM fahrer_stopp_position WHERE stopp_id IN (?) ORDER BY id', [rows.map((r) => r.id)]);
@@ -56,17 +61,32 @@ async function aendereKopf(id, { datum, bezeichnung, employeeId, fahrzeug, ladeb
   return r.affectedRows > 0;
 }
 
-/** Bestell-IDs, die schon in einer aktiven Tour stecken. */
+/** Geräte, auf die eine Tour umgesetzt werden kann (#544): gekoppelt, nicht gesperrt, kein Lager-Gerät. */
+async function tourGeraete() {
+  const [rows] = await getPool().execute(
+    `SELECT g.id, g.kennung, g.rolle, g.bezeichnung, g.employee_id, g.zuletzt_gesehen FROM fahrer_geraet g
+      WHERE g.public_key IS NOT NULL AND g.gesperrt_am IS NULL AND g.rolle <> 'lager' ORDER BY g.rolle, g.kennung`);
+  return rows;
+}
+
+/**
+ * Bestell-IDs, die schon in einer aktiven Tour stecken. Dazu gelieferte ohne eigene Sperre (#544): Kam der Beleg erst nach,
+ * als die Bestellung schon neu eingeplant war, bleibt sie belegt, auch wenn der neue Stopp entfernt oder storniert wird.
+ * Wird die Tour der Lieferung selbst storniert, ist sie wie bisher frei.
+ */
 async function belegteBestellungen() {
-  const [rows] = await getPool().execute('SELECT bestell_sperre FROM fahrer_stopp WHERE bestell_sperre IS NOT NULL');
+  const [rows] = await getPool().execute(
+    "SELECT COALESCE(s.bestell_sperre, s.bestell_id) AS bestell_sperre FROM fahrer_stopp s JOIN fahrer_tour t ON t.id = s.tour_id WHERE s.bestell_sperre IS NOT NULL OR (s.status = 'beliefert' AND s.bestell_id IS NOT NULL AND t.status <> 'storniert')");
   return new Set(rows.map((r) => r.bestell_sperre));
 }
 
-/** Touren zu belegten Bestellungen: Map(Bestell-ID → { id, bezeichnung, datum }). */
+/** Touren zu belegten Bestellungen: Map(Bestell-ID → { id, bezeichnung, datum }). Der Stopp mit der Sperre steht hinten und gewinnt. */
 async function tourenZuBestellungen() {
   const [rows] = await getPool().execute(
-    `SELECT s.bestell_sperre, t.id, t.bezeichnung, DATE_FORMAT(t.datum, '%Y-%m-%d') AS datum
-       FROM fahrer_stopp s JOIN fahrer_tour t ON t.id = s.tour_id WHERE s.bestell_sperre IS NOT NULL`);
+    `SELECT COALESCE(s.bestell_sperre, s.bestell_id) AS bestell_sperre, t.id, t.bezeichnung, DATE_FORMAT(t.datum, '%Y-%m-%d') AS datum
+       FROM fahrer_stopp s JOIN fahrer_tour t ON t.id = s.tour_id
+      WHERE s.bestell_sperre IS NOT NULL OR (s.status = 'beliefert' AND s.bestell_id IS NOT NULL AND t.status <> 'storniert')
+      ORDER BY s.bestell_sperre IS NOT NULL, s.id`);
   return new Map(rows.map((r) => [String(r.bestell_sperre), { id: r.id, bezeichnung: r.bezeichnung, datum: r.datum }]));
 }
 
@@ -410,5 +430,6 @@ module.exports = {
   lexwareBelege, protokolliere, protokoll, stoppZuBestellung, uebernimmBestellung, storniereStopp,
   vorlagen, vorlageNachId, speichereVorlage, loescheVorlage,
   fahrer, touren, tourNachId, stopps, legeAn, aendereKopf, belegteBestellungen, tourenZuBestellungen, bestellVermerke, setzeBestellVermerke, unbekannteArtikel, artikelFuerLadeliste, zuladungen, geliefertJeArtikel, setzeBueroCheck, loescheBueroCheck,
+  tourGeraete, setzeGeraet,
   fuegeStoppHinzu, entferneStopp, aendereStopp, sortiere, setzeStatus, loesche,
 };

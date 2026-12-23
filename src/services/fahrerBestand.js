@@ -5,6 +5,9 @@
  *   voll     = geladen − geliefert laut Belegen, mindestens 0
  *   leergut  = Leergut laut Belegen − beim Zuladen abgeladenes Leergut, mindestens 0
  *
+ * „Schon erledigt“ (#544): Stopp beliefert, der Beleg liegt noch auf dem ausgefallenen Gerät. Bis er kommt, zählt wie in der
+ * App die Bestellung als geliefert (Leergut wie bestellt, sonst 1:1). belegeFehlen sagt, bei wie vielen Stopps das so ist.
+ *
  * Punkte nach ADR 1.1.3.6 für das, was noch voll an Bord ist, aus dem Artikelstamm (wie die Ladeliste, #607).
  * Zubehör, Dienstleistung und Provision (Typ Z, D, V) zählen nicht zum Bestand (#629). Leergut zählt keine Punkte.
  * Reine Funktion ohne DB.
@@ -12,12 +15,13 @@
 const { adrAngaben, GRENZE } = require('./fahrerLadeliste');
 
 const KEIN_BESTAND = new Set(['Z', 'D', 'V']);
+const OHNE_LEERGUT = new Set([...KEIN_BESTAND, 'S']); // Nutzung (S) hat kein Leergut, wie in der App
 const anzahl = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0);
 const runde = (n) => Math.round(n * 10) / 10;
 
 /**
  * @param {object} d
- * @param {object[]} d.stopps      [{ status, positionen: [{ artikelNr, soll }] }]
+ * @param {object[]} d.stopps      [{ status, belege?, positionen: [{ artikelNr, soll, leergut? }] }]; belege = Zahl der Belege, fehlt = unbekannt
  * @param {object[]} d.zugeladen   Summe je Artikel aus zuladungenAnsicht: [{ artikelNr, bezeichnung, zugeladen, leergutAb }]
  * @param {object[]} d.geliefert   Summe je Artikel aus den Belegen: [{ artikelNr, bezeichnung, geliefert, leergut }]
  * @param {object} d.artikel       { [artikelNr]: Zeile aus gas_artikel }
@@ -52,6 +56,19 @@ function rechneBestand({ stopps = [], zugeladen = [], geliefert = [], artikel = 
     x.leergutAuf += anzahl(g.leergut);
   }
 
+  let belegeFehlen = 0;
+  for (const s of stopps) {
+    if (s.status !== 'beliefert' || s.belege == null || Number(s.belege) > 0) continue;
+    belegeFehlen++;
+    for (const p of s.positionen || []) {
+      const soll = anzahl(p.soll), leer = OHNE_LEERGUT.has(artikel[p.artikelNr]?.typ) ? 0 : p.leergut == null ? soll : anzahl(p.leergut);
+      if (!soll && !leer) continue;
+      const x = zeile(p.artikelNr);
+      x.geliefert += soll;
+      x.leergutAuf += leer;
+    }
+  }
+
   const unvollstaendig = [];
   let punkte = 0;
   const liste = [...zeilen.values()].filter((x) => !x.keinBestand).map(({ keinBestand, ...x }) => {
@@ -67,7 +84,7 @@ function rechneBestand({ stopps = [], zugeladen = [], geliefert = [], artikel = 
   const summe = (feld) => liste.reduce((n, x) => n + x[feld], 0);
   return {
     grenze, punkte: runde(punkte), ueber: punkte > grenze, unvollstaendig: unvollstaendig.sort(),
-    zeilen: liste,
+    zeilen: liste, belegeFehlen,
     geladenGesamt: summe('geladen'), zugeladenGesamt: summe('zugeladen'), geliefertGesamt: summe('geliefert'),
     vollGesamt: summe('voll'), leergutGesamt: summe('leergut'), abgeladenGesamt: summe('abgeladen'),
     // Mehr geliefert als geladen: Ware, die weder auf der Ladeliste stand noch als Zuladung gemeldet wurde

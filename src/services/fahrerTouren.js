@@ -8,9 +8,10 @@ const { FahrerFehler } = require('./fahrerKrypto');
 
 const TOUR_FELDER = `t.id, DATE_FORMAT(t.datum, '%Y-%m-%d') AS datum, t.bezeichnung, t.employee_id, t.fahrzeug, t.status,
   t.version, t.geraet_id, t.beendet_durch, e.full_name AS fahrer_name, g.kennung AS geraet_kennung,
+  g.zuletzt_gesehen AS geraet_gesehen, t.uebergeben_am, v.kennung AS uebergeben_von_kennung, v.zuletzt_gesehen AS uebergeben_von_gesehen,
   l.name AS ladebasis_name, l.adresse AS ladebasis_adresse`;
 const TOUR_JOIN = `fahrer_tour t LEFT JOIN employees e ON e.id = t.employee_id LEFT JOIN fahrer_geraet g ON g.id = t.geraet_id
-  LEFT JOIN fahrer_ladebasis l ON l.id = t.ladebasis_id`;
+  LEFT JOIN fahrer_geraet v ON v.id = t.uebergeben_von LEFT JOIN fahrer_ladebasis l ON l.id = t.ladebasis_id`;
 
 const platzhalter = (n) => Array(n).fill('?').join(', ');
 
@@ -42,6 +43,58 @@ async function positionenZuStopps(stoppIds) {
       WHERE stopp_id IN (${platzhalter(stoppIds.length)}) ORDER BY stopp_id, id`,
     stoppIds
   );
+  return rows;
+}
+
+/**
+ * Was zu den Touren schon gebucht ist (#544), damit ein Gerät nach der Übernahme den Fahrzeugbestand richtig rechnet:
+ * Belege samt Positionen und Zuladungen, von allen Geräten. Büro-Korrekturen (#669) gelten, stornierte Belege fehlen.
+ * → { belege: [{ ls_nummer, tour_id, stopp_id, kennung, positionen }], zuladungen: [{ uuid, tour_id, payload }] }
+ */
+async function gebuchtZuTouren(tourIds) {
+  if (!tourIds.length) return { belege: [], zuladungen: [] };
+  const [belege] = await getPool().query(
+    `SELECT b.ls_nummer, b.tour_id, b.stopp_id, g.kennung FROM fahrer_beleg b LEFT JOIN fahrer_geraet g ON g.id = b.geraet_id
+      WHERE b.tour_id IN (?) AND b.storniert_am IS NULL ORDER BY b.erstellt_am, b.ls_nummer`, [tourIds]);
+  const [positionen] = belege.length ? await getPool().query(
+    `SELECT ls_nummer, artikel_nr, bezeichnung, COALESCE(geliefert_korr, geliefert) AS geliefert, COALESCE(leergut_korr, leergut) AS leergut
+       FROM fahrer_beleg_position WHERE ls_nummer IN (?) ORDER BY id`, [belege.map((b) => b.ls_nummer)]) : [[]];
+  const [zuladungen] = await getPool().query(
+    "SELECT uuid, tour_id, payload FROM fahrer_ereignis WHERE tour_id IN (?) AND typ = 'tour.zugeladen' AND status = 'ok' ORDER BY id", [tourIds]);
+  return { belege: belege.map((b) => ({ ...b, positionen: positionen.filter((p) => p.ls_nummer === b.ls_nummer) })), zuladungen };
+}
+
+/**
+ * Laufende Tour auf ein anderes Gerät umsetzen (#544): durch den Fahrer auf dem Notfall-Handy oder durch das Büro.
+ * Greift nur, wenn die Tour noch auf dem erwarteten Gerät läuft; false = inzwischen beendet, storniert oder schon umgesetzt.
+ * Der Eintrag im Protokoll gehört zur selben Transaktion.
+ */
+async function setzeGeraet({ tourId, vonGeraetId, nachGeraetId, jetzt, von = null, grund = null }) {
+  const conn = await getPool().getConnection();
+  try {
+    await conn.beginTransaction();
+    const [r] = await conn.execute(
+      `UPDATE fahrer_tour SET uebergeben_von = ?, uebergeben_am = ?, geraet_id = ?, version = version + 1
+        WHERE id = ? AND status = 'unterwegs' AND geraet_id <=> ?`,
+      [vonGeraetId, jetzt, nachGeraetId, tourId, vonGeraetId]);
+    if (!r.affectedRows) { await conn.rollback(); return false; }
+    await conn.execute("INSERT INTO fahrer_tour_protokoll (tour_id, aktion, von, am, grund, geraet_id) VALUES (?, 'uebergabe', ?, ?, ?, ?)", [tourId, von, jetzt, grund, vonGeraetId]);
+    await conn.commit();
+    return true;
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+/** Geräte, von denen die Touren schon übergeben wurden (#544), je Gerät und Tour einmal: [{ tour_id, geraet_id, kennung, zuletzt_gesehen }] */
+async function uebergabenZuTouren(tourIds) {
+  if (!tourIds.length) return [];
+  const [rows] = await getPool().query(
+    `SELECT DISTINCT p.tour_id, p.geraet_id, g.kennung, g.zuletzt_gesehen FROM fahrer_tour_protokoll p JOIN fahrer_geraet g ON g.id = p.geraet_id
+      WHERE p.tour_id IN (?) AND p.aktion = 'uebergabe' ORDER BY p.tour_id, g.kennung`, [tourIds]);
   return rows;
 }
 
@@ -102,6 +155,24 @@ async function gibNichtGelieferteFrei(conn, tourId) {
   await conn.execute("UPDATE fahrer_stopp SET bestell_sperre = NULL WHERE tour_id = ? AND status IN ('offen', 'nicht_angetroffen')", [tourId]);
 }
 
+/**
+ * Bestellung nach einem Stopp-Ereignis, das erst nach dem Tourende ankommt (#544): Beim Tourende wurde sie frei, weil der
+ * Stopp nicht beliefert war. Kommt der Beleg vom ausgefallenen Tablet nach, ist sie wieder belegt, sonst würde sie ein
+ * zweites Mal ausgeliefert. Ist sie schon neu eingeplant, bleibt es dabei (IGNORE: eindeutiger Index auf bestell_sperre),
+ * der Beleg wird trotzdem angenommen. Umgekehrt gibt „nicht ausgeliefert“ sie nach dem Tourende frei.
+ */
+async function gleicheBestellSperreAb(conn, { stoppId, status }) {
+  if (status === 'beliefert') {
+    const [r] = await conn.execute(
+      "UPDATE IGNORE fahrer_stopp SET bestell_sperre = bestell_id WHERE id = ? AND status = 'beliefert' AND bestell_id IS NOT NULL AND bestell_sperre IS NULL", [stoppId]);
+    if (r.warningStatus) console.warn(`[Fahrer] Stopp ${stoppId} ist beliefert, seine Bestellung steckt aber schon in einer anderen Tour`);
+  } else if (status === 'nicht_angetroffen') {
+    await conn.execute(
+      `UPDATE fahrer_stopp s JOIN fahrer_tour t ON t.id = s.tour_id SET s.bestell_sperre = NULL
+        WHERE s.id = ? AND s.status = 'nicht_angetroffen' AND t.status IN ('beendet', 'storniert')`, [stoppId]);
+  }
+}
+
 /** Eine Änderung aus der Fachlogik innerhalb der Buchungs-Transaktion anwenden. */
 async function wendeAn(conn, a, ereignisId) {
   switch (a.art) {
@@ -111,19 +182,25 @@ async function wendeAn(conn, a, ereignisId) {
         [a.geraetId, a.zeit, a.tourId]
       );
       return;
-    case 'tourEnde':
-      await conn.execute(
-        "UPDATE fahrer_tour SET status = 'beendet', beendet_am = ?, beendet_durch = 'fahrer' WHERE id = ? AND status = 'unterwegs'",
-        [a.zeit, a.tourId]
+    case 'tourEnde': {
+      // Mit Gerät (#544): Übernimmt das Handy im selben Moment, beendet das alte Tablet die Tour nicht mehr.
+      const [r] = await conn.execute(
+        "UPDATE fahrer_tour SET status = 'beendet', beendet_am = ?, beendet_durch = 'fahrer' WHERE id = ? AND status = 'unterwegs' AND geraet_id = ?",
+        [a.zeit, a.tourId, a.geraetId]
       );
-      await gibNichtGelieferteFrei(conn, a.tourId);
+      if (r.affectedRows) await gibNichtGelieferteFrei(conn, a.tourId);
       return;
-    case 'stoppStatus':
+    }
+    case 'stoppStatus': {
+      // auchOhneBeleg (#544): „schon erledigt“ zurücknehmen. Mit Beleg bleibt der Stopp beliefert.
+      const ohneBeleg = a.auchOhneBeleg ? " OR (status = 'beliefert' AND NOT EXISTS (SELECT 1 FROM fahrer_beleg b WHERE b.stopp_id = fahrer_stopp.id))" : '';
       await conn.execute(
-        `UPDATE fahrer_stopp SET status = ? WHERE id = ? AND status IN (${platzhalter(a.nurAus.length)})`,
+        `UPDATE fahrer_stopp SET status = ? WHERE id = ? AND (status IN (${platzhalter(a.nurAus.length)})${ohneBeleg})`,
         [a.status, a.stoppId, ...a.nurAus]
       );
+      await gleicheBestellSperreAb(conn, a);
       return;
+    }
     case 'beleg': {
       const b = a.beleg;
       await conn.execute(
@@ -210,6 +287,9 @@ module.exports = {
   ladbareTouren,
   stoppsZuTouren,
   positionenZuStopps,
+  gebuchtZuTouren,
+  setzeGeraet,
+  uebergabenZuTouren,
   artikel,
   tourNachId,
   stoppNachId,
