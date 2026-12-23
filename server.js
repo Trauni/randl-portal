@@ -233,6 +233,12 @@ app.use('/api/fahrer-touren', requireArea('fahrer.geraete'), require('./src/rout
     if (!res.ok) throw new Error(`Shop-API ${res.status}`);
     return (await res.json()).orders || [];
   },
+  holeBestellung: async (id) => {
+    const res = await require('./src/routes/api/finance/shopClient').shopFetch(`/admin/webshop-orders/${encodeURIComponent(id)}`);
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`Shop-API ${res.status}`);
+    return res.json();
+  },
   holeKunde: async (id) => {
     const res = await require('./src/routes/api/finance/shopClient').shopFetch(`/admin/customers/${encodeURIComponent(id)}`);
     if (res.status === 404) return null;

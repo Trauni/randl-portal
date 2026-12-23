@@ -3,6 +3,18 @@ const router = require('express').Router();
 const { shopFetch } = require('./shopClient');
 const { naechsteUebertragung, istAutoPushKandidat } = require('../../../utils/serAutoPush');
 
+// Steckt die Bestellung schon in einer Tour, zieht der Stopp mit (services/fahrerBestellAbgleich.js). Das Ergebnis geht
+// als Feld „dispo“ an die Oberfläche. Fehler hier dürfen das Speichern im Shop nie verhindern, darum nur Hinweis und Log.
+const abgleich = () => require('../../../services/fahrerBestellAbgleich').standard();
+const wer = (req) => String(req.session?.user?.fullName || req.session?.user?.username || '').trim().slice(0, 120) || null;
+const UNGEPRUEFT = { status: 'fehler', achtung: true, text: 'Ob die Bestellung in einer Tour steckt, ließ sich gerade nicht prüfen. Bitte in der Disposition nachsehen.' };
+async function dispo(fn) {
+  try { return await fn(); } catch (err) {
+    console.error('[Finance/Orders] Abgleich mit der Tour:', err.message);
+    return UNGEPRUEFT;
+  }
+}
+
 router.get('/', async (req, res) => {
   try {
     const params = new URLSearchParams();
@@ -57,8 +69,13 @@ router.post('/', async (req, res) => {
 
 router.put('/:id', async (req, res) => {
   try {
+    const alt = await dispo(() => abgleich().vorher(req.params.id));
     const upstream = await shopFetch('/admin/webshop-orders/' + req.params.id, { method: 'PUT', body: JSON.stringify(req.body) });
     const data = await upstream.json();
+    if (upstream.ok && alt) {
+      const d = alt === UNGEPRUEFT ? alt : await dispo(() => abgleich().nachAenderung(req.params.id, alt, { von: wer(req) }));
+      if (d) data.dispo = d;
+    }
     res.status(upstream.status).json(data);
   } catch (err) { res.status(500).json({ error: 'Shop-API nicht erreichbar' }); }
 });
@@ -67,6 +84,10 @@ router.delete('/:id', async (req, res) => {
   try {
     const upstream = await shopFetch('/admin/webshop-orders/' + req.params.id, { method: 'DELETE' });
     const data = await upstream.json();
+    if (upstream.ok) {
+      const d = await dispo(() => abgleich().nachStorno(req.params.id, { von: wer(req) }));
+      if (d) data.dispo = d;
+    }
     res.status(upstream.status).json(data);
   } catch (err) { res.status(500).json({ error: 'Shop-API nicht erreichbar' }); }
 });
