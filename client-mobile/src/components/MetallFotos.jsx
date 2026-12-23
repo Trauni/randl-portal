@@ -97,9 +97,9 @@ export default function MetallFotos() {
   if (!vorgang) {
     return (
       <section>
-        <h2 className="section-title"><Camera size={17} />Maschinenbau: Fotos</h2>
+        <h2 className="page-title">Maschinenbau: Fotos</h2>
         <div className="search-box">
-          <Search size={16} />
+          <Search size={20} />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Vorgang, Kunde, Bezeichnung …" inputMode="search" />
         </div>
         {error && <p className="error">{error}</p>}
@@ -110,7 +110,7 @@ export default function MetallFotos() {
               <span className="card-sub">{v.kunde_name}{v.status?.text ? ` · ${v.status.text}` : ''}</span>
             </li>
           ))}
-          {!loading && treffer.length === 0 && <li className="card card-empty">Keine laufenden Vorgänge gefunden.</li>}
+          {!loading && treffer.length === 0 && <li className="card-empty">Keine laufenden Vorgänge gefunden.</li>}
         </ul>
       </section>
     )
@@ -119,17 +119,17 @@ export default function MetallFotos() {
   const laeuft = fortschritt !== null
   return (
     <section>
-      <button type="button" className="link-btn" onClick={() => setVorgang(null)}><ChevronLeft size={15} style={{ verticalAlign: 'middle' }} />Anderer Vorgang</button>
-      <h2 className="section-title"><Camera size={17} />{vorgang.vorgangsnummer}</h2>
+      <button type="button" className="link-btn" onClick={() => setVorgang(null)}><ChevronLeft size={18} />Anderer Vorgang</button>
+      <h2 className="page-title">{vorgang.vorgangsnummer}</h2>
       <p className="hint">{vorgang.bezeichnung} · {vorgang.kunde_name}</p>
 
       <input ref={kamera} type="file" accept="image/*" capture="environment" hidden onChange={(e) => lade(e.target.files)} />
       <input ref={galerie} type="file" accept="image/*,.pdf" multiple hidden onChange={(e) => lade(e.target.files)} />
       <div className="mf-actions">
-        <button type="button" className="mf-btn btn-primary" disabled={laeuft} onClick={() => kamera.current?.click()}>
+        <button type="button" className="btn-primary" disabled={laeuft} onClick={() => kamera.current?.click()}>
           <Camera size={18} />Foto aufnehmen
         </button>
-        <button type="button" className="mf-btn btn-secondary" disabled={laeuft} onClick={() => galerie.current?.click()}>
+        <button type="button" className="btn-secondary" disabled={laeuft} onClick={() => galerie.current?.click()}>
           <ImagePlus size={18} />Aus Galerie
         </button>
       </div>
@@ -149,7 +149,7 @@ export default function MetallFotos() {
             </label>
           </li>
         ))}
-        {dateien.length === 0 && <li className="card card-empty">Noch keine Fotos zu diesem Vorgang.</li>}
+        {dateien.length === 0 && <li className="card-empty">Noch keine Fotos zu diesem Vorgang.</li>}
       </ul>
     </section>
   )

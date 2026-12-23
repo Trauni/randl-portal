@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Search, QrCode } from 'lucide-react'
+import { Search } from 'lucide-react'
 
 // Verifiziert gegen /srv/docker/gas-webshop/admin-backend/src/routes/customers.js (11.08.2026):
 // GET /api/finance/customers/:id/qr-code -> { url, qr: "data:image/png;base64,...", customer }
@@ -69,7 +69,7 @@ export default function CustomerQr() {
   if (qr) {
     return (
       <section>
-        <h2 className="section-title"><QrCode size={17} />Erstanmeldung</h2>
+        <h2 className="page-title">Erstanmeldung</h2>
         <div className="qr-card">
           <img src={qr.qr} alt="QR-Code Erstanmeldung" className="qr-image" />
           <p className="qr-customer">{qr.customer}</p>
@@ -84,9 +84,9 @@ export default function CustomerQr() {
 
   return (
     <section>
-      <h2 className="section-title"><QrCode size={17} />Kunden-QR-Code</h2>
+      <h2 className="page-title">Kunden-QR-Code</h2>
       <div className="search-box">
-        <Search size={16} />
+        <Search size={20} />
         <input
           placeholder="Kunde suchen (Name, Kundennummer, Ort)…"
           value={customerSearch.query}

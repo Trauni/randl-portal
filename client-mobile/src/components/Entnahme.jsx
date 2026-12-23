@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { PackageMinus, Search, Plus, Minus, Check } from 'lucide-react'
+import { Search } from 'lucide-react'
+import Mengenfeld from './Mengenfeld.jsx'
 
 // #682 PR 6: Eigenverbrauch am Handy in drei Schritten – Bereich, Artikel, buchen.
 // Gebucht wird auf die angemeldete Person (POST /api/wawi/buchungen, Recht lager.entnahme).
@@ -13,16 +14,6 @@ const holen = async (pfad, opt = {}) => {
   const d = await r.json().catch(() => ({}))
   if (!r.ok) throw new Error(d.error || `Fehler ${r.status}`)
   return d
-}
-
-function Zaehler({ wert, onChange }) {
-  return (
-    <div className="qty-row" style={{ marginTop: 0, marginLeft: 'auto' }}>
-      <button type="button" className="btn-secondary" aria-label="weniger" style={{ minWidth: 44, minHeight: 44, borderRadius: 10 }} onClick={() => onChange(Math.max(0, wert - 1))}><Minus size={16} /></button>
-      <span style={{ minWidth: 28, textAlign: 'center', fontWeight: 600 }}>{wert}</span>
-      <button type="button" className="btn-primary" aria-label="mehr" style={{ minWidth: 44, minHeight: 44, borderRadius: 10, border: 'none' }} onClick={() => onChange(wert + 1)}><Plus size={16} /></button>
-    </div>
-  )
 }
 
 export default function Entnahme({ user }) {
@@ -65,7 +56,7 @@ export default function Entnahme({ user }) {
   }, [suche, artikel])
   const gewaehlt = Object.entries(mengen).filter(([, m]) => m > 0)
   const mitFlasche = gewaehlt.some(([nr]) => nachNr[nr]?.typ === 'F')
-  const setMenge = (nr, m) => setMengen((x) => ({ ...x, [nr]: m }))
+  const setMenge = (nr, m) => setMengen((x) => ({ ...x, [nr]: Math.min(999, Math.max(0, parseInt(m, 10) || 0)) }))
   const waehleBereich = (b) => { setBereich(b); localStorage.setItem(MERKER, b) }
 
   const buchen = async () => {
@@ -82,9 +73,9 @@ export default function Entnahme({ user }) {
     const a = nachNr[nr]
     if (!a) return null
     return (
-      <li key={nr} className="card" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        <span style={{ flex: 1, minWidth: 0 }}>{a.bezeichnung}<span className="card-sub" style={{ display: 'block' }}>{a.artikel_nr}{extra ? ` · ${extra}` : ''}</span></span>
-        <Zaehler wert={mengen[nr] || 0} onChange={(m) => setMenge(nr, m)} />
+      <li key={nr} className="card card-artikel">
+        <div className="liste-text"><span>{a.bezeichnung}</span><span className="card-sub">{a.artikel_nr}{extra ? ` · ${extra}` : ''}</span></div>
+        <div className="menge-klein"><Mengenfeld label={a.bezeichnung} wert={mengen[nr] || 0} onChange={(m) => setMenge(nr, m)} /></div>
       </li>
     )
   }
@@ -97,8 +88,8 @@ export default function Entnahme({ user }) {
   if (fertig) {
     return (
       <section>
-        <h2 className="section-title"><Check size={17} />Entnahme gebucht</h2>
-        <div className="card">
+        <h2 className="page-title">Entnahme gebucht</h2>
+        <div className="card feld-abstand">
           <span>Für {BEREICHE[bereich]}{fertig.ort ? `, aus ${fertig.ort}` : ''}</span>
           <ul>{fertig.zeilen.map((z) => <li key={z}>{z}</li>)}</ul>
           <span className="card-sub">Gebucht auf {user?.fullName || user?.username || 'dich'}.</span>
@@ -110,13 +101,12 @@ export default function Entnahme({ user }) {
 
   return (
     <section>
-      <h2 className="section-title"><PackageMinus size={17} />Entnahme</h2>
+      <h2 className="page-title">Entnahme</h2>
 
-      <p className="hint" style={{ fontWeight: 600 }}>1 · Für welchen Bereich?</p>
-      <div className="aktionen-grid">
+      <h3 className="schritt">1 · Für welchen Bereich?</h3>
+      <div className="aktionen-grid aktionen-wahl">
         {Object.entries(BEREICHE).map(([id, name]) => (
           <button key={id} type="button" className="aktion-kachel" aria-pressed={bereich === id}
-            style={bereich === id ? { outline: '3px solid var(--randl-red)', outlineOffset: -3 } : undefined}
             onClick={() => waehleBereich(id)}>
             <span>{name}</span>
           </button>
@@ -125,7 +115,7 @@ export default function Entnahme({ user }) {
 
       {bereich && (
         <>
-          <p className="hint" style={{ fontWeight: 600, marginTop: 16 }}>2 · Was nimmst du?</p>
+          <h3 className="schritt">2 · Was nimmst du?</h3>
           {oft.length > 0 && (
             <>
               <p className="hint">Oft entnommen von {BEREICHE[bereich]}</p>
@@ -133,7 +123,7 @@ export default function Entnahme({ user }) {
             </>
           )}
           <div className="search-box">
-            <Search size={16} />
+            <Search size={20} />
             <input placeholder="Artikel suchen (Name, Nummer)…" value={suche} onChange={(e) => setSuche(e.target.value)} />
           </div>
           <ul className="card-list">{treffer.filter((a) => !oft.some((o) => o.artikel_nr === a.artikel_nr)).map((a) => zeile(a.artikel_nr))}</ul>
@@ -145,20 +135,20 @@ export default function Entnahme({ user }) {
 
       {bereich && gewaehlt.length > 0 && (
         <>
-          <p className="hint" style={{ fontWeight: 600, marginTop: 16 }}>3 · Buchen</p>
-          <div className="card" style={{ gap: 10 }}>
+          <h3 className="schritt">3 · Buchen</h3>
+          <div className="feld-karte">
             <label className="note-label">Wofür?
-              <input className="qty-input" style={{ width: '100%' }} value={zweck} maxLength={200} placeholder="z. B. Heizung Fest Prien" onChange={(e) => setZweck(e.target.value)} />
+              <input value={zweck} maxLength={200} placeholder="z. B. Heizung Fest Prien" onChange={(e) => setZweck(e.target.value)} />
             </label>
             {orte.length > 1 && (
               <label className="note-label">Aus welchem Lager?
-                <select className="qty-input" style={{ width: '100%' }} value={ortId} onChange={(e) => setOrtId(e.target.value)}>
+                <select value={ortId} onChange={(e) => setOrtId(e.target.value)}>
                   {orte.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
                 </select>
               </label>
             )}
             {mitFlasche && (
-              <label className="schalter" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, minHeight: 44 }}>
+              <label className="schalter">
                 <span>Leere Flasche gleich zurückgestellt</span>
                 <input type="checkbox" role="switch" checked={leerZurueck} onChange={(e) => setLeerZurueck(e.target.checked)} />
               </label>

@@ -33,9 +33,9 @@ export default function Freigaben({ onGelesen }) {
   if (liste === null) return <p className="hint">Lädt…</p>
   return (
     <>
-      <div className="section-title">Offene Anträge ({liste.length})</div>
+      <h2 className="page-title">Offene Anträge ({liste.length})</h2>
       {fehler && <p className="error-text">{fehler}</p>}
-      {liste.length === 0 && !fehler && <div className="card card-empty">Nichts offen</div>}
+      {liste.length === 0 && !fehler && <div className="card-empty">Nichts offen</div>}
       <div className="card-list">
         {liste.map((r) => (
           <div key={r.id} className="card">
@@ -48,14 +48,14 @@ export default function Freigaben({ onGelesen }) {
             )}
             {ablehnen === r.id ? (
               <div className="mf-actions">
-                <input className="search-box" placeholder="Grund (optional)" value={grund} onChange={(e) => setGrund(e.target.value)} />
+                <input className="feld grund-feld" aria-label="Grund (optional)" placeholder="Grund (optional)" value={grund} onChange={(e) => setGrund(e.target.value)} />
                 <button type="button" className="btn-secondary" disabled={busy === r.id} onClick={() => entscheide(r, 'reject')}>Ablehnen bestätigen</button>
                 <button type="button" className="link-btn" onClick={() => setAblehnen(null)}>Abbrechen</button>
               </div>
             ) : (
               <div className="mf-actions">
-                <button type="button" className="btn-primary" disabled={busy === r.id} onClick={() => entscheide(r, 'approve')}><Check size={16} /> Genehmigen</button>
-                <button type="button" className="btn-secondary" disabled={busy === r.id} onClick={() => { setAblehnen(r.id); setGrund('') }}><X size={16} /> Ablehnen</button>
+                <button type="button" className="btn-primary" disabled={busy === r.id} onClick={() => entscheide(r, 'approve')}><Check size={18} /> Genehmigen</button>
+                <button type="button" className="btn-secondary" disabled={busy === r.id} onClick={() => { setAblehnen(r.id); setGrund('') }}><X size={18} /> Ablehnen</button>
               </div>
             )}
           </div>

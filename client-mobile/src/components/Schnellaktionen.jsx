@@ -25,14 +25,24 @@ export default function Schnellaktionen({ hasArea, onNavigate }) {
   }, [fragWawi])
   const sichtbar = AKTIONEN.filter((a) => hasArea(a.area) && (!a.wawi || wawi))
   if (sichtbar.length === 0) return null
+  // Die Bestellung steht als großer Knopf voran, der Rest darunter in der gewohnten Reihenfolge
+  const haupt = sichtbar.find((a) => a.key === 'bestellung')
+  const rest = sichtbar.filter((a) => a !== haupt)
   return (
-    <div className="aktionen-grid">
-      {sichtbar.map(({ key, label, icon: Icon }) => (
+    <>
+    {haupt && (
+      <button type="button" className="btn-primary haupt-aktion" onClick={() => onNavigate(haupt.key)}>
+        <haupt.icon size={22} />{haupt.label}
+      </button>
+    )}
+    {rest.length > 0 && <div className="aktionen-grid">
+      {rest.map(({ key, label, icon: Icon }) => (
         <button key={key} type="button" className="aktion-kachel" onClick={() => onNavigate(key)}>
-          <Icon size={20} />
+          <Icon size={23} />
           <span>{label}</span>
         </button>
       ))}
-    </div>
+    </div>}
+    </>
   )
 }

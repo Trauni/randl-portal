@@ -66,7 +66,7 @@ function Shell() {
     return () => { clearInterval(t); window.removeEventListener('hashchange', beiHash); document.removeEventListener('visibilitychange', beiSicht) }
   }, [user, ladeAnzahl])
 
-  const geheZu = (v) => { setView(v); setMenuOpen(false); if (window.location.hash) window.history.replaceState(null, '', window.location.pathname) }
+  const geheZu = (v) => { setView(v); setMenuOpen(false); window.scrollTo(0, 0); if (window.location.hash) window.history.replaceState(null, '', window.location.pathname) }
 
   if (loading) return <div className="center-msg">Lädt…</div>
   if (!user) return <div className="center-msg">Weiterleitung zum Login…</div>
@@ -77,11 +77,11 @@ function Shell() {
     <div className="app-shell">
       <header className="topbar">
         <button type="button" className="icon-btn" aria-label="Menü" onClick={() => setMenuOpen(true)}>
-          <Menu size={22} />
+          <Menu size={24} />
         </button>
         <span className="topbar-title">Randl Mitarbeiterportal</span>
-        <button type="button" className="icon-btn bell-btn" aria-label="Mitteilungen" onClick={() => geheZu('mitteilungen')}>
-          <Bell size={22} />
+        <button type="button" className="icon-btn" aria-label={ungelesen > 0 ? `Mitteilungen, ${ungelesen} ungelesen` : 'Mitteilungen'} onClick={() => geheZu('mitteilungen')}>
+          <Bell size={24} />
           {ungelesen > 0 && <span className="bell-badge">{ungelesen > 99 ? '99+' : ungelesen}</span>}
         </button>
         <div className="avatar">{user.avatarInitials || '?'}</div>

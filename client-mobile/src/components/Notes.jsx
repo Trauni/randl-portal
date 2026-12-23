@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { NotebookPen, Trash2, Check, Undo2 } from 'lucide-react'
+import { Trash2, Check, Undo2 } from 'lucide-react'
 
 // Notizen direkt im Portal gespeichert (kein Nextcloud) -- Entscheidung 11.08.2026.
 // Backend: src/routes/api/notes.js, Tabelle employee_notes, Area "notizen"
@@ -81,7 +81,7 @@ export default function Notes() {
 
   return (
     <section>
-      <h2 className="section-title"><NotebookPen size={17} />Notizen</h2>
+      <h2 className="page-title">Notizen</h2>
 
       <form onSubmit={submit} className="vacation-form">
         <label>
@@ -111,8 +111,8 @@ export default function Notes() {
                   <button type="button" className="add-btn" onClick={() => toggleDone(n)}>
                     <Check size={16} /> Erledigt
                   </button>
-                  <button type="button" className="remove-btn" onClick={() => remove(n.id)}>
-                    <Trash2 size={16} />
+                  <button type="button" className="remove-btn" aria-label="Notiz löschen" onClick={() => remove(n.id)}>
+                    <Trash2 size={20} />
                   </button>
                 </div>
               </li>
@@ -132,8 +132,8 @@ export default function Notes() {
                       <button type="button" className="add-btn" onClick={() => toggleDone(n)}>
                         <Undo2 size={16} /> Zurück
                       </button>
-                      <button type="button" className="remove-btn" onClick={() => remove(n.id)}>
-                        <Trash2 size={16} />
+                      <button type="button" className="remove-btn" aria-label="Notiz löschen" onClick={() => remove(n.id)}>
+                        <Trash2 size={20} />
                       </button>
                     </div>
                   </li>

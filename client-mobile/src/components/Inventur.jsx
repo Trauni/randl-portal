@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ClipboardList, Check, Plus } from 'lucide-react'
+import { Plus } from 'lucide-react'
 
 // #682 PR 7: Inventur am Handy für jeden Lagerort (Recht lager.inventur).
 // je Artikel gezählt, bei Außenlagern „davon reserviert“, „nachliefern“ live. Gebucht wird nur die Differenz.
@@ -86,25 +86,25 @@ export default function Inventur({ startOrtId = null, titel = 'Inventur' }) {
   if (fertig) {
     return (
       <section>
-        <h2 className="section-title"><Check size={17} />Inventur gebucht</h2>
-        <div className="card">
+        <h2 className="page-title">Inventur gebucht</h2>
+        <div className="card feld-abstand">
           <strong>Nachliefern: {fertig.summe}</strong>
           {fertig.offen.length ? <ul>{fertig.offen.map((t) => <li key={t}>{t}</li>)}</ul> : <span className="card-sub">Nichts nachzuliefern.</span>}
           <span className="card-sub">{fertig.differenzen} {fertig.differenzen === 1 ? 'Differenz' : 'Differenzen'} zum Bestand gebucht. Bestellen am PC unter Warenwirtschaft → Bestellvorschlag.</span>
         </div>
-        <button type="button" className="link-btn" onClick={() => { setFertig(null); setNotiz(''); setRunde((r) => r + 1) }}>Neue Zählung</button>
+        <button type="button" className="submit-order-btn" onClick={() => { setFertig(null); setNotiz(''); setRunde((r) => r + 1) }}>Neue Zählung</button>
       </section>
     )
   }
 
   return (
     <section>
-      <h2 className="section-title"><ClipboardList size={17} />{titel}</h2>
+      <h2 className="page-title">{titel}</h2>
       {fehler && <p className="error">{fehler}</p>}
       {!orte && !fehler && <p className="hint">Lädt…</p>}
       {orte && (
         <label className="note-label">Lagerort
-          <select className="qty-input" style={{ width: '100%' }} value={ortId} onChange={(e) => setOrtId(e.target.value)}>
+          <select value={ortId} onChange={(e) => setOrtId(e.target.value)}>
             <option value="">– wählen –</option>
             {orte.map((o) => <option key={o.id} value={o.id}>{o.name}{o.gezaehlt_am ? '' : ' (nicht gezählt)'}</option>)}
           </select>
@@ -113,14 +113,14 @@ export default function Inventur({ startOrtId = null, titel = 'Inventur' }) {
       {ortId && !zeilen && !fehler && <p className="hint">Lädt…</p>}
       {zeilen && (
         <>
-          {summe > 0 && <div className="card"><strong>Nachliefern: {summe}</strong><span className="card-sub">{offen.map((x) => `${x.z.bezeichnung}: ${x.n}`).join(' · ')}</span></div>}
+          {summe > 0 && <div className="card feld-abstand"><strong>Nachliefern: {summe}</strong><span className="card-sub">{offen.map((x) => `${x.z.bezeichnung}: ${x.n}`).join(' · ')}</span></div>}
           <p className="hint">Nur Eingetragenes wird gezählt; leer bleibt, wie es ist. Fehlt ein Artikel, oben suchen und hinzufügen.</p>
-          <input type="search" className="qty-input" style={{ width: '100%', marginBottom: 8 }} placeholder="Artikel suchen (Name, Nummer, Gasart)" value={suche} onChange={(e) => setSuche(e.target.value)} />
+          <input type="search" className="feld feld-abstand" placeholder="Artikel suchen (Name, Nummer, Gasart)" value={suche} onChange={(e) => setSuche(e.target.value)} />
           {zumHinzufuegen.length > 0 && (
             <ul className="card-list">
               {zumHinzufuegen.map((a) => (
                 <li key={a.artikel_nr} className="card">
-                  <button type="button" className="link-btn" style={{ display: 'flex', alignItems: 'center', gap: 6, textAlign: 'left' }} onClick={() => hinzufuegen(a)}>
+                  <button type="button" className="link-btn" onClick={() => hinzufuegen(a)}>
                     <Plus size={16} /><span>{a.bezeichnung}<span className="card-sub"> · {a.artikel_nr}</span></span>
                   </button>
                 </li>
@@ -136,7 +136,7 @@ export default function Inventur({ startOrtId = null, titel = 'Inventur' }) {
                 <li key={z.artikel_nr} className="card">
                   <span>{z.bezeichnung}</span>
                   <span className="card-sub">{z.artikel_nr}{z.mindest != null ? ` · Mindestbestand ${z.mindest}` : ''}</span>
-                  <div className="qty-row" style={{ flexWrap: 'wrap' }}>
+                  <div className="qty-row">
                     {z.zustaende.map((s) => (
                       <label key={s}>{z.zustaende.length > 1 || s !== basis(z.typ) ? ZUSTAND[s] : 'Gezählt'}
                         <input type="number" min="0" inputMode="decimal" className="qty-input" value={w[s] ?? ''} placeholder={String(z.soll[s] || 0)}
@@ -149,14 +149,14 @@ export default function Inventur({ startOrtId = null, titel = 'Inventur' }) {
                       </label>
                     )}
                   </div>
-                  {n != null && <span className="card-sub">Nachliefern: {n}</span>}
+                  {n != null && <span className={`card-sub${n > 0 ? ' wert-warn' : ''}`}>Nachliefern: {n}</span>}
                 </li>
               )
             })}
-            {!zeilen.length && <li className="card"><span>An diesem Ort ist noch nichts gebucht und keine Schwelle gesetzt. Oben Artikel suchen und hinzufügen.</span></li>}
+            {!zeilen.length && <li className="card-empty">An diesem Ort ist noch nichts gebucht und keine Schwelle gesetzt. Oben Artikel suchen und hinzufügen.</li>}
           </ul>
           <label className="note-label">Notiz
-            <textarea value={notiz} maxLength={500} onChange={(e) => setNotiz(e.target.value)} rows={2} style={{ width: '100%' }} />
+            <textarea value={notiz} maxLength={500} onChange={(e) => setNotiz(e.target.value)} rows={2} />
           </label>
           <button type="button" className="submit-order-btn" disabled={busy || !gezaehlt.length} onClick={buchen}>
             {busy ? 'Buche…' : `Inventur buchen (${gezaehlt.length})`}

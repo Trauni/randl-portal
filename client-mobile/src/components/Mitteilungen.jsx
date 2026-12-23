@@ -52,7 +52,7 @@ function Einstellungen() {
         {pushUnterstuetzt() && !daten.pushVerfuegbar && <p className="hint">Push ist auf dem Server noch nicht eingerichtet. Mitteilungen erscheinen trotzdem hier.</p>}
         {pushUnterstuetzt() && daten.pushVerfuegbar && (
           <button type="button" className={geraet ? 'btn-secondary' : 'btn-primary'} onClick={umschalten}>
-            {geraet ? <><BellOff size={16} /> Push auf diesem Gerät ausschalten</> : <><BellRing size={16} /> Push auf diesem Gerät einschalten</>}
+            {geraet ? <><BellOff size={18} /> Push auf diesem Gerät ausschalten</> : <><BellRing size={18} /> Push auf diesem Gerät einschalten</>}
           </button>
         )}
         {geraet && <button type="button" className="link-btn" onClick={testen}>Testnachricht senden</button>}
@@ -111,7 +111,7 @@ export default function Mitteilungen({ onNavigate, onGelesen }) {
       {tab === 'einst' ? <Einstellungen /> : (
         <>
           {liste === null && <p className="hint">Lädt…</p>}
-          {liste && liste.length === 0 && <div className="card card-empty">Keine Mitteilungen</div>}
+          {liste && liste.length === 0 && <div className="card-empty">Keine Mitteilungen</div>}
           {liste && liste.some((m) => !m.gelesen_am) && <button type="button" className="link-btn" onClick={alleGelesen}>Alle als gelesen markieren</button>}
           <div className="card-list">
             {(liste || []).map((m) => (

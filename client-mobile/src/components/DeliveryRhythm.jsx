@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { CalendarDays } from 'lucide-react'
 
 const RHYTHMUS_LABELS = { woechentlich: 'Wöchentlich', woche_1: '1. Woche (gerade KW)', woche_2: '2. Woche (ungerade KW)', alle_3: 'Alle 3 Wochen', alle_4: 'Alle 4 Wochen' }
 const RHYTHMUS_KEYS = ['woechentlich', 'woche_1', 'woche_2', 'alle_3', 'alle_4']
@@ -14,6 +13,8 @@ const RHYTHMUS_KEYS = ['woechentlich', 'woche_1', 'woche_2', 'alle_3', 'alle_4']
 function customerLabel(e) {
   return e.company_name || e.name || 'Unbenannt'
 }
+
+const datum = (iso) => { const [j, m, t] = String(iso).slice(0, 10).split('-'); return `${t}.${m}.${j}` }
 
 export default function DeliveryRhythm() {
   const [entries, setEntries] = useState([])
@@ -35,13 +36,13 @@ export default function DeliveryRhythm() {
 
   return (
     <section>
-      <h2 className="section-title"><CalendarDays size={17} />Lieferrhythmus</h2>
+      <h2 className="page-title">Lieferrhythmus</h2>
       {error && <p className="error">{error}</p>}
       {RHYTHMUS_KEYS.map((key) => {
         const group = entries.filter((e) => e.rhythmus === key)
         return (
           <div key={key}>
-            <h3 style={{ fontSize: '.78rem', fontWeight: 600, color: 'var(--text2, #666)', margin: '1rem 0 .4rem', textTransform: 'uppercase', letterSpacing: '.04em' }}>
+            <h3 className="gruppen-titel">
               {RHYTHMUS_LABELS[key]} ({group.length})
             </h3>
             <ul className="card-list">
@@ -53,8 +54,8 @@ export default function DeliveryRhythm() {
                     <span>{customerLabel(e)}</span>
                     <span className="card-sub">{e.lexware_customer_number || e.customer_number} · {e.billing_zip} {e.billing_city}</span>
                     {isAussetzend && (
-                      <span className="card-sub" style={{ color: '#E8A020' }}>
-                        ⏸ Aussetzend: {e.aussetzen_von?.slice(0, 10)} – {e.aussetzen_bis?.slice(0, 10)}{e.notiz ? ` · ${e.notiz}` : ''}
+                      <span className="card-sub wert-warn">
+                        Aussetzend: {datum(e.aussetzen_von)} – {datum(e.aussetzen_bis)}{e.notiz ? ` · ${e.notiz}` : ''}
                       </span>
                     )}
                     {items.length > 0 && (
@@ -65,7 +66,7 @@ export default function DeliveryRhythm() {
                   </li>
                 )
               })}
-              {group.length === 0 && <li className="card"><span>Keine Kunden.</span></li>}
+              {group.length === 0 && <li className="card-empty">Keine Kunden.</li>}
             </ul>
           </div>
         )

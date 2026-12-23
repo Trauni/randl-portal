@@ -13,7 +13,7 @@ export default function DashboardHinweise({ hasArea, ungelesen, onNavigate }) {
 
   const kacheln = [
     { key: 'mitteilungen', icon: Bell, zahl: ungelesen, label: 'ungelesen', aktiv: ungelesen > 0 },
-    darfFreigeben && { key: 'freigaben', icon: CheckCheck, zahl: offen ?? '–', label: 'Anträge offen', aktiv: offen > 0 },
+    darfFreigeben && { key: 'freigaben', icon: CheckCheck, zahl: offen ?? '–', label: offen === 1 ? 'Antrag offen' : 'Anträge offen', aktiv: offen > 0 },
   ].filter(Boolean)
 
   return (
@@ -21,7 +21,7 @@ export default function DashboardHinweise({ hasArea, ungelesen, onNavigate }) {
       {kacheln.map(({ key, icon: Icon, zahl, label, aktiv }) => (
         <button key={key} type="button" className={`card card-clickable hinweis-kachel${aktiv ? ' hinweis-aktiv' : ''}`}
           onClick={() => onNavigate(key)}>
-          <Icon size={16} /> <strong>{zahl}</strong> <span className="card-sub">{label}</span>
+          <Icon size={19} /> <strong>{zahl}</strong> <span className="card-sub">{label}</span>
         </button>
       ))}
     </div>

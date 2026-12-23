@@ -1,7 +1,9 @@
+import { useState } from 'react'
 import {
   LayoutDashboard, ShoppingCart, UserPlus, QrCode, NotebookPen,
-  Plane, Clock, User, LogOut, CalendarDays, Camera, Bell, CheckCheck,
+  Plane, Clock, User, LogOut, CalendarDays, Camera, Bell, CheckCheck, Moon,
 } from 'lucide-react'
+import { gespeichertesTheme, setzeTheme } from '../utils/theme.js'
 
 const ITEMS = [
   { key: 'dashboard', label: 'Mini-Dashboard', area: 'dashboard', icon: LayoutDashboard },
@@ -19,9 +21,10 @@ const ITEMS = [
 ]
 
 export default function BurgerMenu({ user, hasArea, activeView, onNavigate, onClose }) {
+  const [dunkel, setDunkel] = useState(() => gespeichertesTheme() === 'dunkel')
   return (
     <div className="menu-overlay" onClick={onClose}>
-      <nav className="menu-panel" onClick={(e) => e.stopPropagation()}>
+      <nav className="menu-panel" aria-label="Menü" onClick={(e) => e.stopPropagation()}>
         <div className="menu-user-row">
           <div className="avatar large">{user.avatarInitials || '?'}</div>
           <div>
@@ -37,18 +40,23 @@ export default function BurgerMenu({ user, hasArea, activeView, onNavigate, onCl
               key={item.key}
               type="button"
               className={`menu-item${activeView === item.key ? ' active' : ''}`}
-              disabled={item.disabled}
-              onClick={() => !item.disabled && onNavigate(item.key)}
+              onClick={() => onNavigate(item.key)}
             >
-              <Icon size={18} />
+              <Icon size={22} />
               <span className="menu-item-label">{item.label}</span>
-              {item.hint && <span className="menu-hint">{item.hint}</span>}
             </button>
           )
         })}
 
+        <label className="menu-item menu-ansicht">
+          <Moon size={22} />
+          <span className="menu-item-label">Dunkle Ansicht</span>
+          <input type="checkbox" role="switch" checked={dunkel}
+            onChange={(e) => setDunkel(setzeTheme(e.target.checked ? 'dunkel' : 'hell') === 'dunkel')} />
+        </label>
+
         <a className="menu-item menu-logout" href="/auth/logout">
-          <LogOut size={18} />
+          <LogOut size={20} />
           <span className="menu-item-label">Abmelden</span>
         </a>
       </nav>

@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { Clock } from 'lucide-react'
 
 // Stoppuhr für das Mini-Dashboard (ganz oben): Start / Pause / Weiter / Stopp.
 // Gleiche API wie die Zeiterfassung-Seite (/api/zeit/*).
@@ -50,11 +49,11 @@ export default function Stempeluhr() {
   const seitPause = laufend?.pause_start ? (jetzt - new Date(laufend.pause_start).getTime()) / 1000 : 0
 
   return (
-    <div className="timer-card" style={{ marginBottom: 16 }}>
-      {fehler && <p className="error-text" style={{ margin: 0 }}>{fehler}</p>}
+    <div className="timer-card">
+      {fehler && <p className="error-text">{fehler}</p>}
       {!laufend && (
         <>
-          <p className="timer-display" style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Clock size={22} />00:00:00</p>
+          <p className="timer-display">00:00:00</p>
           <button type="button" className="btn-primary" disabled={busy} onClick={() => aufruf('/api/zeit/start')}>Start</button>
         </>
       )}
