@@ -14,17 +14,15 @@ import ITBereich from './components/pages/it/ITBereich'
 import Orders   from './components/pages/finance/Orders';
 import Kundenbereich from './components/pages/finance/Kundenbereich';
 import DeliveryRhythm from './components/pages/finance/DeliveryRhythm';
-import ShopNews from './components/pages/finance/ShopNews';
 import EinkaufspreiseWeiter from './components/pages/finance/EinkaufspreiseWeiter';
 import ArtikelListe from './components/pages/finance/ArtikelListe';
 import ArtikelDetail from './components/pages/finance/ArtikelDetail';
-import Einstellungen from './components/pages/finance/Einstellungen';
+import Einstellungen, { AlteWawiEinstellungen } from './components/pages/einstellungen/Einstellungen';
 import FahrerApp from './components/pages/FahrerApp';
 import Belege from './components/pages/finance/Belege';
 import Disposition from './components/pages/finance/Disposition';
 import WawiBestaende from './components/pages/wawi/Bestaende';
 import WawiBuchungen from './components/pages/wawi/Buchungen';
-import WawiEinstellungen from './components/pages/wawi/WawiEinstellungen';
 import WawiReservierungen from './components/pages/wawi/Reservierungen';
 import WawiUebersicht from './components/pages/wawi/Uebersicht';
 import WawiPflege from './components/pages/wawi/Pflege';
@@ -104,7 +102,8 @@ function AppRoutes() {
         <Route path="finance/kunden" element={<Kundenbereich />} />
         <Route path="finance/kunden/info-mail" element={<Kundenbereich tab="info-mail" />} />
         <Route path="finance/rhythmus"  element={<DeliveryRhythm />} />
-        <Route path="finance/mitteilungen" element={<ShopNews />} />
+        <Route path="finance/kunden/mitteilungen" element={<Kundenbereich tab="mitteilungen" />} />
+        <Route path="finance/mitteilungen" element={<Navigate to="/finance/kunden/mitteilungen" replace />} />
         <Route path="finance/info-mail" element={<Navigate to="/finance/kunden/info-mail" replace />} />
         {/* Alte Seiten Artikelstamm, Produkte und Einkaufspreise sind in „Artikel“ aufgegangen (#606) */}
         <Route path="gashandel/artikel" element={<Navigate to="/gashandel/artikel/liste" replace />} />
@@ -118,11 +117,13 @@ function AppRoutes() {
         <Route path="wawi/buchungen" element={hasArea('artikel.lesen') ? <WawiBuchungen /> : <Navigate to="/dashboard" replace />} />
         <Route path="wawi/bestellvorschlag" element={hasArea('artikel.lesen') ? <WawiBestellvorschlag /> : <Navigate to="/dashboard" replace />} />
         <Route path="wawi/reservierungen" element={hasArea('artikel.lesen') ? <WawiReservierungen /> : <Navigate to="/dashboard" replace />} />
-        <Route path="wawi/einstellungen" element={hasArea('lager.einstellungen') ? <WawiEinstellungen /> : <Navigate to="/dashboard" replace />} />
+        <Route path="wawi/einstellungen" element={<AlteWawiEinstellungen />} />
         <Route path="gashandel/einkaufspreise" element={<EinkaufspreiseWeiter />} />
-        <Route path="gashandel/einstellungen" element={<Einstellungen />} />
+        <Route path="einstellungen" element={<Einstellungen />} />
+        <Route path="einstellungen/:punkt" element={<Einstellungen />} />
+        <Route path="gashandel/einstellungen" element={<Navigate to="/einstellungen" replace />} />
         <Route path="gashandel/belege" element={<Belege />} />
-        <Route path="gashandel/ladebasen" element={<Navigate to="/gashandel/einstellungen" replace />} />
+        <Route path="gashandel/ladebasen" element={<Navigate to="/einstellungen/ladebasen" replace />} />
         <Route path="gashandel/disposition" element={<Disposition />} />
         <Route path="gashandel/tourplanung" element={<Navigate to="/gashandel/disposition" replace />} />
         <Route path="finance/bestellungen" element={<Orders />} />

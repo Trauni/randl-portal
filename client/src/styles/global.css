@@ -720,3 +720,11 @@ td.mono { font-family: 'DM Mono', monospace; font-size: 12.5px; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 /* Ausgabe von Skripten und Container-Protokollen */
 .ui-ausgabe { margin: 0; background: #14161a; color: #e6e3dc; padding: 14px; border-radius: 8px; font-family: 'DM Mono', ui-monospace, monospace; font-size: 12.5px; line-height: 1.55; max-height: 420px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+
+/* ── Zentrale Einstellungen (/einstellungen) ──────────────────────────────────
+   Übersicht mit Karten je Bereich. Die Detailseite nutzt Chips und Reiter. */
+.ui-einst-karten { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
+.ui-einst-zeile { grid-template-columns: minmax(0, 1fr) auto; text-decoration: none; }
+.ui-einst-zeile:hover { background: var(--bg2); }
+/* Knöpfe in Tabellenzeilen: brechen um, statt aus der Tabelle zu ragen */
+.ui-table td.ui-knoepfe { min-width: 215px; line-height: 2.3; }

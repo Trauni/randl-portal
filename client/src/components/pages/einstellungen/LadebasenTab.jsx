@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Panel, Tag } from '../../../ui';
+import { Panel, Tag } from '../../ui';
 
 // #514 Ladebasen für das ADR-Beförderungspapier der Fahrer-App (seit #608 unter Einstellungen).
 // Eine Zeile Adresse, Deaktivieren statt Löschen.

@@ -476,7 +476,7 @@ export default function Disposition() {
           <h1 className="page-title">Disposition</h1>
           <p className="page-subtitle" style={{ fontSize: 15, color: 'var(--text2)' }}>Tour anlegen, Bestellungen zuordnen, Reihenfolge festlegen, Ladeliste prüfen und freigeben. Das Tablet lädt die Tour mit „Touren neu laden“.</p>
         </div>
-        <Link className="btn btn-secondary" to="/gashandel/einstellungen" style={{ textDecoration: 'none' }}>Vorlagen pflegen</Link>
+        <Link className="btn btn-secondary" to="/einstellungen/tourvorlagen" style={{ textDecoration: 'none' }}>Vorlagen pflegen</Link>
         <button className="btn btn-secondary" onClick={() => setPanel((p) => (p === 'vorlage' ? '' : 'vorlage'))}>Tour aus Vorlage</button>
         <button className="btn btn-primary" onClick={() => setPanel((p) => (p === 'neu' ? '' : 'neu'))}>Tour anlegen</button>
       </div>

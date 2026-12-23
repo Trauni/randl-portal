@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Panel, Tag } from '../../../ui';
+import { Panel, Tag } from '../../ui';
 
 // #516 Lagerverkauf: Sonder-PIN fürs Storno (eine für alle Lager-Tablets) und Sammelmail an die Buchhaltung.
 // Konzept #513 Abschnitt 11 im Repo dr-ser-abloese.
@@ -76,7 +76,7 @@ export default function LagerverkaufTab() {
       <Panel title="Sammelmail an die Buchhaltung">
         <div className="ui-panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <p style={{ margin: 0, fontSize: 14, color: 'var(--text2)' }}>
-            Einmal am Tag ab der Uhrzeit: alle Belege der Lager-Tablets als PDF und eine Liste der Barverkäufe und Stornos mit Summe als Vorlage fürs Kassenbuch.
+            Einmal am Tag ab der Uhrzeit: alle Belege der Lager-Tablets und die Quittungen von den Touren als PDF, dazu eine Liste der Barverkäufe und Stornos mit Summe als Vorlage fürs Kassenbuch.
             Ohne Belege an dem Tag geht keine Mail raus. Versand über das Mailkonto des Shops, wie die Info-Mail.
           </p>
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 3fr) minmax(120px, 1fr) auto', gap: 12, alignItems: 'end' }}>

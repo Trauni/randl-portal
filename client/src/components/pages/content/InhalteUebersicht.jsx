@@ -117,7 +117,7 @@ export default function InhalteUebersicht() {
             ['/content/website/seiten', 'Website randl.group', 'Seiten, Aktuelles, Hinweisbalken, Bilder, Kundengalerie'],
             ['/content/shop/texte', 'Gasshop', 'Texte, Kacheln und Produktbilder, Zusatz-CSS'],
             ['/content/konverter', 'Konverter', 'Bilder und Videos fürs Web kleiner machen'],
-            ['/finance/mitteilungen', 'Mitteilungen an Shop-Kunden', 'stehen im Gashandel'],
+            ['/finance/kunden/mitteilungen', 'Mitteilungen an Shop-Kunden', 'stehen im Gashandel bei den Kunden'],
           ].map(([ziel, titel, text]) => (
             <Link key={ziel} to={ziel} className="ui-todo" style={{ gridTemplateColumns: 'minmax(0, 1fr) auto', textDecoration: 'none' }}>
               <span><b>{titel}</b><br /><span className="ui-table-sub">{text}</span></span>

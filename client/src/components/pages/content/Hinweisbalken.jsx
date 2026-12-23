@@ -168,7 +168,7 @@ export default function Hinweisbalken() {
 
       <div className="ui-aktionen">
         <button type="button" className="btn btn-primary" onClick={save} disabled={saving}>{saving ? 'Speichert…' : 'Speichern'}</button>
-        <Link className="ui-link" to="/finance/mitteilungen">Mitteilungen an Shop-Kunden stehen im Gashandel →</Link>
+        <Link className="ui-link" to="/finance/kunden/mitteilungen">Mitteilungen an Shop-Kunden stehen im Gashandel →</Link>
       </div>
       <Meldung msg={msg} />
     </div>

@@ -25,7 +25,7 @@ export const FELD = {
   kaufflasche_artikel_nr: ['kaufflasche_artikel_nr', 'Nutzung', 'kauf', 'Kein Leergut, die Flasche bleibt beim Kunden. Entweder Nutzung oder Pfandflasche, nie beides'],
   ek_gruppe: ['ek_gruppe', 'Preisgruppe Einkauf', 'ekgruppe', 'für den Rohertrag'],
   // #682 Warenwirtschaft: leer = nach Typ (Füllung, Pfand, Nutzung, Zubehör ja; Dienstleistung, Provision nein)
-  bestand_fuehren: ['bestand_fuehren', 'Bestand führen', 'select:1,0', 'leer = nach Typ, wie in Warenwirtschaft → Einstellungen „Bestand führen je Typ“. Ohne Bestand keine Buchung, keine Warnung; Pfand ohne Bestand: Leergut wird nicht gezählt'],
+  bestand_fuehren: ['bestand_fuehren', 'Bestand führen', 'select:1,0', 'leer = nach Typ, wie unter Einstellungen → Schalter „Bestand führen je Typ“. Ohne Bestand keine Buchung, keine Warnung; Pfand ohne Bestand: Leergut wird nicht gezählt'],
   lieferant_id: ['lieferant_id', 'Lieferant', 'lieferant', 'Hauptlieferant aus Lexware, für den Bestellvorschlag (Warenwirtschaft → Bestellvorschlag). Liste: Einstellungen → Lieferanten'],
 };
 

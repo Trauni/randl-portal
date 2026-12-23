@@ -90,7 +90,7 @@ before(async () => {
     pruefeBald: () => { pruefungen++; },
     fuerOrt: async () => new Map([[1, { mindest: 5, melde: 10, stufe: 'mindest' }]]),
     warnungenJeOrt: async () => ({ 10: 2 }),
-    uebersicht: async ({ darfEinstellungen }) => ({ kennzahlen: {}, zuErledigen: [{ key: 'abgleich', link: darfEinstellungen ? '/wawi/einstellungen?tab=abgleich' : null }] }),
+    uebersicht: async ({ darfEinstellungen }) => ({ kennzahlen: {}, zuErledigen: [{ key: 'abgleich', link: darfEinstellungen ? '/einstellungen/abgleich' : null }] }),
     pflege: async (liste) => { if (liste !== 'leergewicht') throw new R.WawiFehler('Unbekannte Liste'); return [{ artikel_nr: '7801100' }]; },
     schwellen: async (ort) => ({ ort: { id: ort }, gruppen: [], artikel: [] }),
     setzeSchwelle: async (e) => { gesetzteSchwellen.push(e); return { ok: true }; },
@@ -239,7 +239,7 @@ test('Warnungen: Übersicht, Pflegeliste, Schwellen nur mit lager.einstellungen;
   const u = await rufe('mitarbeiter', 'GET', '/uebersicht');
   assert.equal(u.status, 200);
   assert.equal(u.daten.zuErledigen[0].link, null, 'ohne Einstellungsrecht kein Link zum Abgleich');
-  assert.equal((await rufe('gf', 'GET', '/uebersicht')).daten.zuErledigen[0].link, '/wawi/einstellungen?tab=abgleich');
+  assert.equal((await rufe('gf', 'GET', '/uebersicht')).daten.zuErledigen[0].link, '/einstellungen/abgleich');
   assert.equal((await rufe('mitarbeiter', 'GET', '/pflege?liste=leergewicht')).daten.artikel[0].artikel_nr, '7801100');
   assert.equal((await rufe('mitarbeiter', 'GET', '/pflege?liste=quatsch')).status, 400);
   assert.equal((await rufe('gashandel', 'GET', '/schwellen?ort=10')).status, 403);

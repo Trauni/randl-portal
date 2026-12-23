@@ -1,26 +1,18 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { Panel } from '../ui';
+import { json, datum, mb } from './einstellungen/fahrerAppApi';
 
-// #666 Fahrer-App verteilen: neueste Release-APK herunterladen (alle mit Login), hochladen nur mit Recht fahrer.app (Geschäftsführung, Backoffice).
+// #666 Fahrer-App verteilen: neueste Release-APK herunterladen (alle mit Login), hochgeladen wird unter Einstellungen → App-Version (Recht fahrer.app: Geschäftsführung, Backoffice).
 // Die App verlinkt bei „Update verfügbar“ auf diese Seite (https://randlweb.de/fahrer-app).
-
-const datum = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : '–');
-const mb = (b) => `${(b / 1024 / 1024).toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB`;
-
-async function json(r) {
-  const d = r.status === 204 ? {} : await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || 'Fehler ' + r.status);
-  return d;
-}
 
 export default function FahrerApp() {
   const [stand, setStand] = useState(null);
   const [fehler, setFehler] = useState('');
 
-  const laden = useCallback(async () => {
-    try { setStand(await json(await fetch('/api/fahrer-app'))); setFehler(''); } catch (e) { setFehler(e.message); }
+  useEffect(() => {
+    fetch('/api/fahrer-app').then(json).then(setStand).catch((e) => setFehler(e.message));
   }, []);
-  useEffect(() => { laden(); }, [laden]);
 
   const v = stand?.neueste;
   return (
@@ -59,70 +51,7 @@ export default function FahrerApp() {
         </div>
       </Panel>
 
-      {stand?.darfHochladen && <Hochladen versionen={stand.versionen || []} neueste={v} onGeaendert={laden} />}
+      {stand?.darfHochladen && <p style={{ margin: 0 }}><Link className="ui-link" to="/einstellungen/app-version">Neue Version hochladen (Einstellungen → App-Version)</Link></p>}
     </div>
-  );
-}
-
-function Hochladen({ versionen, neueste, onGeaendert }) {
-  const [datei, setDatei] = useState(null);
-  const [hinweis, setHinweis] = useState('');
-  const [laeuft, setLaeuft] = useState(false);
-  const [meldung, setMeldung] = useState(null);
-
-  const hochladen = async (e) => {
-    e.preventDefault();
-    if (!datei) return setMeldung({ fehler: true, text: 'Bitte eine .apk-Datei wählen' });
-    const fd = new FormData();
-    fd.append('hinweis', hinweis);
-    fd.append('datei', datei);
-    setLaeuft(true); setMeldung(null);
-    try {
-      const v = await json(await fetch('/api/fahrer-app', { method: 'POST', body: fd }));
-      setMeldung({ text: `Aus der APK gelesen: ${v.versionName} (versionCode ${v.versionCode}). Sie ist online, die Geräte sehen sie beim nächsten Abgleich.` });
-      setDatei(null); setHinweis('');
-      e.target.reset();
-      onGeaendert();
-    } catch (err) { setMeldung({ fehler: true, text: err.message }); }
-    setLaeuft(false);
-  };
-
-  const entfernen = async (x) => {
-    if (!window.confirm(`Version ${x.versionName} (${x.versionCode}) samt Datei entfernen?`)) return;
-    try { await json(await fetch(`/api/fahrer-app/${x.versionCode}`, { method: 'DELETE' })); onGeaendert(); } catch (err) { setMeldung({ fehler: true, text: err.message }); }
-  };
-
-  return (
-    <Panel title="Neue Version hochladen">
-      <div className="ui-panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <p style={{ margin: 0, color: 'var(--text2)' }}>
-          Nur die signierte Release-APK. Version und versionCode liest das Portal aus der Datei selbst.
-          {neueste && <> Der versionCode muss größer als {neueste.versionCode} sein.</>}
-        </p>
-        <form onSubmit={hochladen} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <input className="form-input" type="file" accept=".apk,application/vnd.android.package-archive" onChange={(e) => setDatei(e.target.files?.[0] || null)} />
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>Was ist neu (optional, steht auf der Download-Seite)
-            <textarea className="form-input" rows={2} maxLength={500} value={hinweis} onChange={(e) => setHinweis(e.target.value)} />
-          </label>
-          <div><button className="btn btn-primary" type="submit" disabled={laeuft}>{laeuft ? 'Lädt hoch …' : 'Hochladen'}</button></div>
-        </form>
-        {meldung && <div className={`alert ${meldung.fehler ? 'alert-error' : 'alert-info'}`} role="status">{meldung.fehler ? '✗ ' : '✓ '}{meldung.text}</div>}
-
-        {versionen.length > 0 && (
-          <table className="ui-table">
-            <thead><tr><th>Version</th><th>versionCode</th><th>Hochgeladen</th><th>von</th><th className="r">Größe</th><th /></tr></thead>
-            <tbody>
-              {versionen.map((x) => (
-                <tr key={x.versionCode}>
-                  <td>{x.versionName}</td><td>{x.versionCode}</td><td>{datum(x.hochgeladenAm)}</td><td>{x.hochgeladenVon || '–'}</td>
-                  <td className="r">{mb(x.groesse)}</td>
-                  <td className="r"><button className="btn btn-secondary btn-sm" type="button" onClick={() => entfernen(x)}>Entfernen</button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-    </Panel>
   );
 }
