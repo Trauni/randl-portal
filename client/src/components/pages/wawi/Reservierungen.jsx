@@ -163,7 +163,7 @@ export default function Reservierungen() {
         <div className="ui-panel-body" style={{ fontSize: 14, color: 'var(--text2)', display: 'flex', flexDirection: 'column', gap: 6, maxWidth: 860 }}>
           <div><strong>Shop:</strong> jede offene Bestellung (wie in der Disposition) am Standard-Lager, fällig am Bestelltag. Die Bestellungen werden alle 5 Minuten gelesen, nie geändert.</div>
           <div><strong>Tour:</strong> Stopps geplanter Touren (Entwurf, freigegeben) am Lager der Ladebasis, fällig am Tourdatum. Kommt eine Bestellung in eine Tour, ersetzt die Tour ihre Shop-Reservierung.</div>
-          <div><strong>Erfüllt</strong> ist eine Reservierung, wenn die Bestellung erledigt ist oder die Tour losfährt (dann ist die Ware geladen). <strong>Aufgehoben</strong> bei Storno. Von Hand: <strong>verfallen</strong> 3 Tage nach Fälligkeit.</div>
+          <div><strong>Erfüllt</strong> ist eine Reservierung, wenn die Bestellung als „ausgeliefert“ vermerkt ist oder die Tour losfährt (dann ist die Ware geladen). <strong>Aufgehoben</strong> bei Storno. Von Hand: <strong>verfallen</strong> 3 Tage nach Fälligkeit.</div>
           <div><strong>Nicht gedeckt:</strong> Bestand am Lagerort reicht nicht, verteilt nach Fälligkeit (früheste zuerst). Ohne Anfangsinventur lässt sich das nicht sagen.</div>
           <div><strong>Lieferrhythmus:</strong> noch nicht; der Shop liefert nur die Woche, keinen Tag und keine verbindlichen Mengen.</div>
         </div>
