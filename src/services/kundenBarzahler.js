@@ -46,4 +46,17 @@ async function setze(kunde, an, von, db = getPool()) {
   return { barzahler: !!an };
 }
 
-module.exports = { schluessel, markiere, setze };
+/**
+ * Vor der Übergabe an Lexware (#735): Ist der Kunde Barzahler? true, false oder null (nicht feststellbar).
+ * kunde: Zeile aus dem Shop. Seine Nummern und die des Belegs zählen mit, falls eine davon an einem zweiten Shop-Kunden hängt.
+ * holeKarte: Barzahler je Nummer, frisch geladen (erstelleKundenstamm().barzahlerKarte); leer = Shop nicht erreichbar.
+ */
+async function istKundeBarzahler({ kunde, kundeNr }, { holeKarte, db = getPool() }) {
+  if (kunde && istBarzahler(kunde, await schluessel(db))) return true;
+  const karte = await holeKarte();
+  const werte = [kundeNr, kunde?.lexware_customer_number, kunde?.customer_number].map((nr) => karte.get(String(nr ?? '').trim()));
+  if (werte.includes(true)) return true;
+  return karte.size && (kunde || werte.includes(false)) ? false : null;
+}
+
+module.exports = { schluessel, markiere, setze, istKundeBarzahler };

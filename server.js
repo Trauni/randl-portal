@@ -226,8 +226,9 @@ app.use('/api/fahrer-touren', requireArea('fahrer.geraete'), require('./src/rout
   holeLagerorte: () => require('./src/services/wawiLager').orte(),
   // Stichtag „Bestellungen ab“ (Disposition → Einstellungen): ältere Bestellungen sind für Touren und Reservierungen erledigt
   einstellungen: require('./src/services/fahrerEinstellungen'),
-  // #686: Telefon und Barzahler für den A4-Ausdruck
+  // #686: Telefon und Barzahler für den A4-Ausdruck, #735: Barzahler am Stopp
   holeKundenstamm,
+  holeBarzahler: holeKundenstamm.barzahlerKarte,
   holeBestellungen: async () => {
     const res = await require('./src/routes/api/finance/shopClient').shopFetch('/admin/webshop-orders?limit=500');
     if (!res.ok) throw new Error(`Shop-API ${res.status}`);
@@ -274,6 +275,8 @@ const lieferschein = require('./src/services/fahrerLieferschein').erstelleLiefer
   store: require('./src/services/fahrerBelege'),
   lexware: require('./src/services/lexware'),
   ladeLexArtikel: () => require('./src/services/lexwareAlle').ladeAlleLexware(),
+  // #735: Barzahler gehen nur nach Rückfrage an Lexware
+  istBarzahler: (k) => require('./src/services/kundenBarzahler').istKundeBarzahler(k, { holeKarte: () => holeKundenstamm.barzahlerKarte({ frisch: true, fristMs: 8000 }) }),
   shop: {
     bestellung: (id) => shopJson(`/admin/webshop-orders/${encodeURIComponent(id)}`),
     kunde: (id) => shopJson(`/admin/customers/${encodeURIComponent(id)}`),
@@ -282,7 +285,7 @@ const lieferschein = require('./src/services/fahrerLieferschein').erstelleLiefer
     bestellungFertig: (id) => shopJson(`/admin/webshop-orders/${encodeURIComponent(id)}/done`, { method: 'PATCH' }),
   },
 });
-app.use('/api/fahrer-belege', requireArea('fahrer.geraete'), require('./src/routes/api/fahrer/belege').erstelleBelegeRouter({ store: require('./src/services/fahrerBelege'), holeKundenstamm, lieferschein }));
+app.use('/api/fahrer-belege', requireArea('fahrer.geraete'), require('./src/routes/api/fahrer/belege').erstelleBelegeRouter({ store: require('./src/services/fahrerBelege'), holeKundenstamm, holeBarzahler: holeKundenstamm.barzahlerKarte, lieferschein }));
 
 
 // Versionsanzeige (#334): einmal beim Start ermitteln
