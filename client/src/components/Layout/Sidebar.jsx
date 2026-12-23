@@ -1,6 +1,7 @@
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { hasArea } from '../../utils/permissions';
+import { sichtbareEinstellungen } from '../../utils/einstellungen';
 import { useWawiStatus } from '../pages/wawi/wawiApi';
 
 const Icon = ({ d, size=15 }) => (
@@ -33,6 +34,7 @@ const ICONS = {
   metall:     'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z',
   collapse:   'M11 19l-7-7 7-7M19 19l-7-7 7-7',
   expand:     'M13 5l7 7-7 7M5 5l7 7-7 7',
+  settings:   'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
   checklist:  'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9',
 };
 
@@ -87,7 +89,7 @@ const SECTION_PFADE = [
   ['zeltverleih', '/zeltverleih/'],
   ['maschinenbau', '/metallarbeiten/'],
   ['hr', '/hr/'],
-  ['it', '/it/'],
+  ['it', '/it/'], ['it', '/einstellungen'],
   ['content', '/content/'],
   ['persoenlich', '/profil'], ['persoenlich', '/urlaub'], ['persoenlich', '/zeit'],
 ];
@@ -164,6 +166,8 @@ export default function Sidebar({ user }) {
   }, [showMetallVorgaenge, location.pathname]);
   const showHR        = can('hr.urlaubskalender') || can('hr.zeitauswertung') || can('hr.mitarbeiter');
   const showIT        = can('it');
+  // Einstellungen stehen unter IT, auch für Gruppen ohne IT-Recht (z. B. Gashandel für Touren und Geräte)
+  const showEinstellungen = sichtbareEinstellungen(can).length > 0;
   const showContent   = can('content');
 
   const displayName = user?.display_name || user?.fullName || user?.username || '';
@@ -219,7 +223,6 @@ export default function Sidebar({ user }) {
             <NavItem to="/wawi/inventur" icon="checklist" label="Inventur" collapsed={collapsed}/>
             <NavItem to="/wawi/reservierungen" icon="calendar" label="Reservierungen" collapsed={collapsed}/>
             <NavItem to="/wawi/bestellvorschlag" icon="checklist" label="Bestellvorschlag" collapsed={collapsed}/>
-            {can('lager.einstellungen') && <NavItem to="/wawi/einstellungen" icon="products" label="Einstellungen" collapsed={collapsed}/>}
           </NavSection>
         )}
 
@@ -228,10 +231,8 @@ export default function Sidebar({ user }) {
             <NavItem to="/finance/kunden"       icon="employees" label="Kunden"            collapsed={collapsed}/>
             <NavItem to="/finance/bestellungen" icon="orders"    label="Bestellungen"      collapsed={collapsed}/>
             <NavItem to="/finance/rhythmus"     icon="calendar"  label="Lieferrhythmus"    collapsed={collapsed}/>
-            <NavItem to="/finance/mitteilungen" icon="bell"      label="Mitteilungen"      collapsed={collapsed}/>
             {showLadebasen && <NavItem to="/gashandel/disposition" icon="documents" label="Disposition" collapsed={collapsed}/>}
             {showLadebasen && <NavItem to="/gashandel/belege" icon="documents" label="Belege" collapsed={collapsed}/>}
-            {showLadebasen && <NavItem to="/gashandel/einstellungen" icon="products" label="Einstellungen" collapsed={collapsed}/>}
           </NavSection>
         )}
 
@@ -260,13 +261,16 @@ export default function Sidebar({ user }) {
           </NavSection>
         )}
 
-        {showIT && (
+        {(showIT || showEinstellungen) && (
           <NavSection id="it" label="IT Department" offen={!!sections.it} onToggle={toggleSection} collapsed={collapsed}>
             {/* Der IT-Bereich ist eine Seite mit Reitern (ITBereich.jsx) */}
-            <NavLink to="/it/uebersicht" className={() => `nav-item${location.pathname.startsWith('/it/') ? ' nav-item--active' : ''}${collapsed ? ' nav-item--collapsed' : ''}`} title={collapsed ? 'Server und Dienste' : undefined}>
-              <span className="nav-icon"><Icon d={ICONS.system}/></span>
-              {!collapsed && <span className="nav-label">Server und Dienste</span>}
-            </NavLink>
+            {showIT && (
+              <NavLink to="/it/uebersicht" className={() => `nav-item${location.pathname.startsWith('/it/') ? ' nav-item--active' : ''}${collapsed ? ' nav-item--collapsed' : ''}`} title={collapsed ? 'Server und Dienste' : undefined}>
+                <span className="nav-icon"><Icon d={ICONS.system}/></span>
+                {!collapsed && <span className="nav-label">Server und Dienste</span>}
+              </NavLink>
+            )}
+            {showEinstellungen && <NavItem to="/einstellungen" icon="settings" label="Einstellungen" collapsed={collapsed}/>}
           </NavSection>
         )}
 
@@ -306,7 +310,7 @@ export default function Sidebar({ user }) {
         .sidebar-toggle:hover{background:var(--bg3);color:var(--text1);}
         .sidebar--collapsed .sidebar-toggle{right:6px;}
         .sidebar-nav{flex:1;overflow-y:auto;overflow-x:hidden;padding:8px 0;scrollbar-width:thin;scrollbar-color:var(--bg3) transparent;}
-        .nav-item{display:flex;align-items:center;gap:9px;padding:8px 10px;margin:1px 10px;border-radius:8px;color:var(--text1);text-decoration:none;font-size:15px;font-weight:500;transition:background .12s,color .12s;white-space:nowrap;}
+        .nav-item{width:auto;display:flex;align-items:center;gap:9px;padding:8px 10px;margin:1px 10px;border-radius:8px;color:var(--text1);text-decoration:none;font-size:15px;font-weight:500;transition:background .12s,color .12s;white-space:nowrap;}
         .nav-item--collapsed{padding:8px 0;margin:1px 4px;justify-content:center;}
         .nav-item:hover{background:var(--bg2);color:var(--text1);}
         .nav-item--active{background:var(--nav-active-bg);color:var(--nav-active-fg);font-weight:700;}

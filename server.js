@@ -40,7 +40,6 @@ const contentAktuellesRouter = require('./src/routes/api/content/aktuelles');
 const contentKonverterRouter = require('./src/routes/api/content/konverter');
 const shopImagesRouter     = require('./src/routes/api/content/shop-images');
 const shopCmsRouter        = require('./src/routes/api/content/shop-cms');
-const shopProductsRouter   = require('./src/routes/api/content/shop-products');
 const hrEmployeesRouter    = require('./src/routes/api/hr/employees');
 const { auswertung: hrZeitRouter, eigen: zeitEigenRouter } = require('./src/routes/api/hr/zeiterfassung');
 const { router: hrRentmanRouter } = require('./src/routes/api/hr/rentman-sync');
@@ -165,7 +164,6 @@ app.use('/api/content/aktuelles', requireArea('content'), contentAktuellesRouter
 app.use('/api/content/konverter', requireArea('content'), contentKonverterRouter);
 app.use('/api/shop-images',    requireArea('content'), shopImagesRouter);
 app.use('/api/shop-cms',       requireArea('content'), shopCmsRouter);
-app.use('/api/shop-products',  requireArea('content'), shopProductsRouter);
 app.use('/api/hr/employees',   requireArea('hr.mitarbeiter'), hrEmployeesRouter);
 // Gleitzeitkonto (#490): Einstellungen = Personalstammdaten, nur GF (BookStack 188)
 app.use('/api/hr/gleitzeit/einstellungen', requireArea('hr.mitarbeiter'), require('./src/routes/api/hr/gleitzeit').einstellungen);

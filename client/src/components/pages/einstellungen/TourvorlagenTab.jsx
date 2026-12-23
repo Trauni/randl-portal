@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Panel } from '../../../ui';
+import { Panel } from '../../ui';
 
 // Tourvorlagen pflegen (#518, hierher verschoben mit #608): umbenennen, löschen, Kunden suchen, hinzufügen, entfernen, Reihenfolge.
 // Neue Vorlagen entstehen in der Disposition über "Als Vorlage speichern".

@@ -134,18 +134,18 @@ export default function Zeiterfassung() {
 
   return (
     <section>
-      <h2>Zeiterfassung</h2>
+      <h2 className="page-title">Zeiterfassung</h2>
       {fehler && <p className="error-text">{fehler}</p>}
       {konto && (
-        <p className="card-sub" style={{ margin: '0 0 12px' }}>
-          Gleitzeitkonto: <strong style={{ color: konto.minuten < 0 ? 'var(--red, #e05050)' : 'var(--green, #2ebd7a)' }}>{formatMinuten(konto.minuten)} h</strong>
+        <p className="konto-zeile">
+          Gleitzeitkonto: <strong className={konto.minuten < 0 ? 'wert-err' : 'wert-ok'}>{formatMinuten(konto.minuten)} h</strong>
           {konto.gebuchtBis && <> · Stand {new Date(konto.gebuchtBis + 'T00:00').toLocaleDateString('de-DE')}</>}
         </p>
       )}
 
       {minijob && (
-        <p className="card-sub" style={{ margin: '0 0 12px' }}>
-          Minijob diesen Monat: <strong style={{ color: minijob.istSekunden >= minijob.maxStunden * 3600 ? 'var(--red, #e05050)' : minijob.istSekunden >= minijob.maxStunden * 3240 ? '#d89614' : undefined }}>
+        <p className="konto-zeile">
+          Minijob diesen Monat: <strong className={minijob.istSekunden >= minijob.maxStunden * 3600 ? 'wert-err' : minijob.istSekunden >= minijob.maxStunden * 3240 ? 'wert-warn' : undefined}>
             {formatDauer(minijob.istSekunden).slice(0, 5)} von {String(minijob.maxStunden).replace('.', ',')} h
           </strong>
         </p>
@@ -238,10 +238,10 @@ export default function Zeiterfassung() {
         </form>
       )}
 
-      <h3>Heute</h3>
+      <h3 className="section-title">Heute</h3>
       <ul className="card-list">
         {heute.map((e) => (
-          <li key={e.id} className="card">
+          <li key={e.id} className="card card-zeile">
             <span>{(e.start || '').slice(11, 16)} – {e.end ? e.end.slice(11, 16) : 'läuft'}</span>
             {e.dauer != null && <span className="card-sub">{formatDauer(e.dauer)}</span>}
           </li>

@@ -60,7 +60,7 @@ export default function Profile() {
 
   return (
     <section>
-      <h2>Profil</h2>
+      <h2 className="page-title">Profil</h2>
       <dl className="profile-list">
         <dt>Name</dt><dd>{profile.fullName || profile.full_name}</dd>
         <dt>Abteilung</dt><dd>{profile.department || '–'}</dd>
@@ -76,11 +76,11 @@ export default function Profile() {
             />
           </label>
         ))}
-        {meldung?.fehler && <p className="hint" style={{ color: 'var(--randl-red)' }}>{meldung.fehler}</p>}
+        {meldung?.fehler && <p className="error">{meldung.fehler}</p>}
         {meldung?.ok && <p className="hint">{meldung.ok}</p>}
         <button type="submit" disabled={saving}>{saving ? 'Speichere…' : 'Speichern'}</button>
       </form>
-      <label className="note-label" style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 16 }}>
+      <label className="haken">
         <input type="checkbox" checked={Boolean(Number(profile.auto_pause_30))} onChange={(e) => pauseSetzen(e.target.checked)} />
         Automatisch 30 Minuten Pause buchen
       </label>

@@ -47,7 +47,7 @@ export default function NewCustomer() {
   if (result) {
     return (
       <section>
-        <h2 className="section-title">Kunde angelegt</h2>
+        <h2 className="page-title">Kunde angelegt</h2>
         <ul className="card-list">
           <li className="card">
             <span>{result.name}</span>
@@ -60,7 +60,7 @@ export default function NewCustomer() {
         </p>
         <button
           type="button"
-          className="link-btn"
+          className="submit-order-btn"
           onClick={() => { setResult(null); setForm(EMPTY) }}
         >
           Weiteren Kunden anlegen
@@ -71,13 +71,13 @@ export default function NewCustomer() {
 
   return (
     <section>
-      <h2 className="section-title">Neue Kunden anlegen</h2>
+      <h2 className="page-title">Neue Kunden anlegen</h2>
       <form onSubmit={submit} className="vacation-form">
         <label>
           Firma
           <input value={form.company_name} onChange={set('company_name')} placeholder="z. B. Muster GmbH" />
         </label>
-        <p className="hint">— oder, falls keine Firma —</p>
+        <p className="hint">Oder, falls keine Firma:</p>
         <label>
           Vorname
           <input value={form.first_name} onChange={set('first_name')} />

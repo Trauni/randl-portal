@@ -73,6 +73,7 @@ export default function Topbar({ user }) {
         .topbar-user-name{font-size:13px;font-weight:600;color:var(--text1);white-space:nowrap;line-height:1;}
         .topbar-user-role{font-size:11px;color:var(--text3);white-space:nowrap;line-height:1;}
         .topbar-avatar-chevron{color:var(--text3);}
+        @media (max-width:760px){.topbar{padding:0 8px;}.topbar-title,.topbar-quicklink-btn span,.topbar-user-info,.topbar-avatar-chevron{display:none;}.topbar-right{margin-left:auto;gap:6px;}.topbar-avatar-btn{padding:4px;}}
       `}</style>
     </header>
   );

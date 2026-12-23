@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Search, Plus, Trash2, ShoppingCart } from 'lucide-react'
+import { Search, Plus, Trash2 } from 'lucide-react'
+import Mengenfeld from './Mengenfeld.jsx'
 import { letzteBestellungAus, letzteBestellungUrl } from '../../../client/src/utils/letzteBestellung.js'
 
 // Verifiziert direkt gegen den Admin-Backend-Quellcode (11.08.2026,
@@ -223,7 +224,7 @@ export default function NewOrder({ user }) {
   if (result) {
     return (
       <section>
-        <h2 className="section-title"><ShoppingCart size={17} />Bestellung erfasst</h2>
+        <h2 className="page-title">Bestellung erfasst</h2>
         <ul className="card-list">
           <li className="card">
             <span>{result.customer_name}</span>
@@ -235,19 +236,19 @@ export default function NewOrder({ user }) {
         <p className="hint">
           Weiterverarbeitung (Preisprüfung, SER/Lexware-Übertragung) läuft wie gewohnt im Backoffice.
         </p>
-        <button type="button" className="link-btn" onClick={reset}>Weitere Bestellung erfassen</button>
+        <button type="button" className="submit-order-btn" onClick={reset}>Weitere Bestellung erfassen</button>
       </section>
     )
   }
 
   return (
-    <section>
-      <h2 className="section-title"><ShoppingCart size={17} />Bestellung erfassen</h2>
+    <section className={customer && items.length > 0 ? 'mit-fusszeile' : undefined}>
+      <h2 className="page-title">Bestellung erfassen</h2>
 
       {!customer && (
         <>
           <div className="search-box">
-            <Search size={16} />
+            <Search size={20} />
             <input
               placeholder="Kunde suchen (Name, Kundennummer, Ort)…"
               value={customerSearch.query}
@@ -273,26 +274,29 @@ export default function NewOrder({ user }) {
       {customer && (
         <>
           <div className="card selected-card">
-            <span>{customerLabel(customer)}</span>
-            <span className="card-sub">{customer.lexware_customer_number || customer.customer_number}</span>
+            <div className="liste-text">
+              <span>{customerLabel(customer)}</span>
+              <span className="card-sub">{customer.lexware_customer_number || customer.customer_number}</span>
+            </div>
             <button type="button" className="link-btn" onClick={() => setCustomer(null)}>Ändern</button>
           </div>
 
           {lastOrder && items.length === 0 && (
-            <div className="card">
+            <div className="card letzte-bestellung">
               <span>Letzte Bestellung: {new Date(lastOrder.created_at).toLocaleDateString('de-DE')}</span>
               <span className="card-sub">
                 {(typeof lastOrder.items === 'string' ? JSON.parse(lastOrder.items) : (lastOrder.items || [])).length} Position(en)
               </span>
-              <button type="button" className="link-btn" disabled={reorderBusy} onClick={() => doReorder(lastOrder)}>
+              <button type="button" className="btn-secondary" disabled={reorderBusy} onClick={() => doReorder(lastOrder)}>
                 {reorderBusy ? 'Lädt…' : '↺ Erneut bestellen'}
               </button>
             </div>
           )}
           {reorderNotice && <p className="hint">{reorderNotice}</p>}
+          {error && items.length === 0 && <p className="error" role="alert">{error}</p>}
 
           <div className="search-box">
-            <Search size={16} />
+            <Search size={20} />
             <input
               placeholder="Artikel suchen (Name, Artikelnummer)…"
               value={productSearch.query}
@@ -327,34 +331,18 @@ export default function NewOrder({ user }) {
               <h2 className="section-title">Positionen</h2>
               <ul className="card-list">
                 {items.map((i) => (
-                  <li key={i.productId} className="card">
-                    <span>{i.productName}</span>
-                    <div className="qty-row">
-                      <label className="card-sub">
-                        Voll
-                        <input
-                          type="number"
-                          min="0"
-                          className="qty-input"
-                          value={i.quantity}
-                          onChange={(e) => updateQty(i.productId, e.target.value)}
-                        />
-                      </label>
-                      <label className="card-sub">
-                        Leer
-                        <input
-                          type="number"
-                          min="0"
-                          className="qty-input"
-                          value={i.emptyReturn}
-                          onChange={(e) => updateLeer(i.productId, e.target.value)}
-                        />
-                      </label>
-                      {i.quantity === 0 && <span className="card-sub">nur Rückgabe</span>}
-                      <button type="button" className="remove-btn" onClick={() => removeItem(i.productId)}>
-                        <Trash2 size={16} />
+                  <li key={i.productId} className="card position">
+                    <div className="position-kopf">
+                      <span>{i.productName}</span>
+                      <button type="button" className="remove-btn" aria-label={`${i.productName} entfernen`} onClick={() => removeItem(i.productId)}>
+                        <Trash2 size={21} />
                       </button>
                     </div>
+                    <div className="position-mengen">
+                      <div><span>Voll</span><Mengenfeld label={`${i.productName}, voll`} wert={i.quantity} onChange={(v) => updateQty(i.productId, v)} /></div>
+                      <div><span>Leer</span><Mengenfeld label={`${i.productName}, leer`} wert={i.emptyReturn} onChange={(v) => updateLeer(i.productId, v)} /></div>
+                    </div>
+                    {i.quantity === 0 && <span className="card-sub">nur Rückgabe</span>}
                   </li>
                 ))}
               </ul>
@@ -364,10 +352,12 @@ export default function NewOrder({ user }) {
                 <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="z. B. Lieferung Freitag" />
               </label>
 
-              {error && <p className="error">{error}</p>}
-              <button type="button" onClick={submit} disabled={submitting} className="submit-order-btn">
-                {submitting ? 'Wird erfasst…' : 'Bestellung erfassen'}
-              </button>
+              <div className="fusszeile">
+                {error && <p className="error" role="alert">{error}</p>}
+                <button type="button" onClick={submit} disabled={submitting} className="submit-order-btn">
+                  {submitting ? 'Wird erfasst…' : 'Bestellung erfassen'}
+                </button>
+              </div>
             </>
           )}
         </>

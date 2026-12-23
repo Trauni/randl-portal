@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { UserX } from 'lucide-react'
 
 const tag = (iso) => new Date(iso).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })
 
@@ -13,10 +12,10 @@ export default function Abwesend() {
   if (!liste || liste.length === 0) return null
   return (
     <>
-      <h2 className="section-title"><UserX size={17} />Diese Woche abwesend</h2>
+      <h2 className="section-title">Diese Woche abwesend</h2>
       <ul className="card-list">
         {liste.map((a) => (
-          <li key={a.name + a.typ + a.von} className="card">
+          <li key={a.name + a.typ + a.von} className="card card-zeile">
             <span>{a.name}</span>
             <span className="card-sub">{a.typ} · {tag(a.von)}{a.bis && tag(a.bis) !== tag(a.von) ? ` – ${tag(a.bis)}` : ''}</span>
           </li>

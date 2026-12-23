@@ -78,7 +78,7 @@ export default function Bestaende() {
               {o.name}{o.gezaehlt_am ? <span>{o.artikel}</span> : <span>nicht gezählt</span>}{o.warnungen > 0 && <span style={{ color: 'var(--err-fg)' }} title="Warnungen">⚠ {o.warnungen}</span>}
             </button>
           ))}
-          {!orte.length && <span className="ui-table-sub">Noch kein Lagerort. Lagerorte legt die Geschäftsführung unter Warenwirtschaft → Einstellungen an.</span>}
+          {!orte.length && <span className="ui-table-sub">Noch kein Lagerort. Lagerorte legt die Geschäftsführung unter Einstellungen → Lagerorte an.</span>}
         </div>
       )}
 
