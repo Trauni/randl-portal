@@ -299,4 +299,5 @@ module.exports = {
   belegNachNummer,
   einstellung,
   bucheEreignis,
+  wendeAn, // Beleg am PC (#724): dieselben Schritte in eigener Transaktion
 };

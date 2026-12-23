@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Panel, Tabs, Tag } from '../../ui';
-import { BelegPopup, Markierung, OhneBestellung, Abgestellt, Korrigiert, Barzahler, LexwareStatus, TYPEN, MARKIERUNG, zeit, euro, zahl } from './BelegPopup';
+import BelegErfassen from './BelegErfassen';
+import { BelegPopup, belegName, ohneTourNormal, Markierung, OhneBestellung, Abgestellt, Korrigiert, Barzahler, LexwareStatus, TYPEN, MARKIERUNG, zeit, euro, zahl } from './BelegPopup';
 
 // #516 Belege der Fahrer-App im Büro: alle Lieferscheine und Barverkäufe (Tour und Lager) mit Positionen, Unterschrift,
 // Storno und Verlauf, dazu das Protokoll aller Vorgänge der Geräte. Recht fahrer.geraete wie Disposition und Einstellungen.
@@ -20,6 +21,7 @@ function BelegeListe({ geraete }) {
   const [daten, setDaten] = useState(null);
   const [fehler, setFehler] = useState('');
   const [offen, setOffen] = useState(null);
+  const [neu, setNeu] = useState(false); // #724: Beleg am PC erfassen
   const query = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
   const laden = useCallback(async () => {
     setFehler('');
@@ -37,10 +39,11 @@ function BelegeListe({ geraete }) {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10, alignItems: 'end' }}>
         <label style={lab}>Von<input className="form-input" type="date" value={f.von} onChange={set('von')} /></label>
         <label style={lab}>Bis<input className="form-input" type="date" value={f.bis} onChange={set('bis')} /></label>
-        <label style={lab}>Gerät<select className="form-select" value={f.geraet} onChange={set('geraet')}><option value="">alle</option>{geraete.map((g) => <option key={g.id} value={g.id}>{g.kennung}{g.rolle === 'lager' ? ' (Lager)' : ''}</option>)}</select></label>
+        <label style={lab}>Gerät<select className="form-select" value={f.geraet} onChange={set('geraet')}><option value="">alle</option>{geraete.map((g) => <option key={g.id} value={g.id}>{g.kennung}{g.rolle === 'lager' ? ' (Lager)' : g.rolle === 'buero' ? ' (PC)' : ''}</option>)}</select></label>
         <label style={lab}>Art<select className="form-select" value={f.art} onChange={set('art')}><option value="">alle</option><option value="LS">Lieferschein</option><option value="BV">Barverkauf/Quittung</option></select></label>
         <label style={lab}>Storno<select className="form-select" value={f.storniert} onChange={set('storniert')}><option value="">alle</option><option value="ja">nur stornierte</option><option value="nein">ohne stornierte</option></select></label>
         <label style={lab}>Suche<input className="form-input" placeholder="Nummer, Kunde, Name" value={f.q} onChange={set('q')} /></label>
+        <button type="button" className="btn btn-primary" onClick={() => setNeu(true)}>Neuer Beleg</button>
         <a className="btn btn-secondary" href={`/api/fahrer-belege/pdf?${query}`} target="_blank" rel="noreferrer">Als PDF</a>
       </div>
       {fehler && <div className="alert alert-error" role="alert">✗ {fehler}</div>}
@@ -50,6 +53,7 @@ function BelegeListe({ geraete }) {
           {belege.some((b) => b.belegart === 'BV') && <> · Barverkäufe ohne Stornos: <b>{euro(bar)}</b></>}
         </div>
       )}
+      {neu && <BelegErfassen onZu={() => { setNeu(false); laden(); }} onFertig={(nummer) => { setNeu(false); setOffen(nummer); laden(); }} />}
       {offen && <BelegPopup nummer={offen} onZu={zu} onGeaendert={laden} />}
       <div style={{ overflowX: 'auto' }}>
         <table className="ui-table">
@@ -58,10 +62,10 @@ function BelegeListe({ geraete }) {
             {belege.map((b) => (
               <tr key={b.nummer} onClick={() => setOffen(b.nummer)} style={{ cursor: 'pointer', background: offen === b.nummer ? 'var(--bg3, rgba(0,0,0,.04))' : undefined }}>
                 <td style={{ whiteSpace: 'nowrap' }}>{zeit(b.erstelltAm)}</td>
-                <td style={{ whiteSpace: 'nowrap', fontWeight: 600 }}>{b.nummer}<div className="ui-table-sub">{b.belegart === 'BV' ? (b.geraetRolle !== 'lager' ? 'Quittung' : 'Barverkauf') : 'Lieferschein'}</div></td>
+                <td style={{ whiteSpace: 'nowrap', fontWeight: 600 }}>{b.nummer}<div className="ui-table-sub">{belegName(b)}</div></td>
                 <td>{b.geraet}</td>
                 <td>{b.verkaeufer || b.fahrer || '–'}</td>
-                <td>{b.kunde || (b.kundeNr ? `Kunde ${b.kundeNr}` : b.belegart === 'BV' ? 'ohne Kunde' : '–')}{b.unterzeichner && <div className="ui-table-sub">unterschrieben: {b.unterzeichner}</div>}</td>
+                <td>{b.kunde || (b.kundeNr ? `Kunde ${b.kundeNr}` : b.belegart === 'BV' ? 'ohne Kunde' : '–')}{b.unterzeichner && <div className="ui-table-sub">{b.geraetRolle === 'buero' ? 'erhalten' : 'unterschrieben'}: {b.unterzeichner}</div>}</td>
                 <td>{b.tour ? b.tour.name : '–'}{b.bestellung && <div className="ui-table-sub">Bestellung {b.bestellung.ref || `#${String(b.bestellung.id).slice(-8).toUpperCase()}`}</div>}</td>
                 <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{zahl(b.menge)} / {zahl(b.leergut)}</td>
                 <td style={{ textAlign: 'right', whiteSpace: 'nowrap', textDecoration: b.storniertAm ? 'line-through' : undefined }}>{b.belegart === 'BV' ? euro(b.bruttoCent) : '–'}</td>
@@ -87,8 +91,8 @@ function Vorgaenge({ geraete }) {
   }, [query]);
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
   const liste = daten?.vorgaenge || [];
-  // „ohne Tour“ ist am Lager der Normalfall und wird dort nicht markiert (wie in der Belegliste).
-  const lager = new Set(geraete.filter((g) => g.rolle === 'lager').map((g) => g.kennung));
+  // „ohne Tour“ ist am Lager und am PC der Normalfall und wird dort nicht markiert (wie in der Belegliste).
+  const lager = new Set(geraete.filter((g) => ohneTourNormal(g.rolle)).map((g) => g.kennung));
   const zeigeMarke = (v) => v.markierung && !(v.markierung === 'ohne_tour' && lager.has(v.geraet));
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -134,7 +138,7 @@ export default function Belege() {
     <div style={{ maxWidth: 1300, display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div>
         <h1 className="page-title">Belege</h1>
-        <p className="page-subtitle" style={{ fontSize: 15, color: 'var(--text2)' }}>Lieferscheine und Barverkäufe aus der Fahrer-App, von der Tour und vom Lager, mit allen Vorgängen.</p>
+        <p className="page-subtitle" style={{ fontSize: 15, color: 'var(--text2)' }}>Lieferscheine und Barverkäufe von der Tour, vom Lager und vom PC, mit allen Vorgängen.</p>
       </div>
       <Panel>
         <Tabs items={TABS} value={tab} onChange={setTab} label="Belege" />

@@ -25,8 +25,12 @@ export const MARKIERUNG = {
   tour_unbekannt: 'Tour unbekannt', fremde_tour: 'fremde Tour', ohne_tour: 'ohne Tour',
 };
 
+// Am Lager-Tablet und am PC (#724) gehört ein Beleg nie zu einer Tour. BV von dort heißt Barverkauf, von der Tour Quittung (#558).
+export const ohneTourNormal = (rolle) => rolle === 'lager' || rolle === 'buero';
+export const belegName = (b) => (b.belegart !== 'BV' ? 'Lieferschein' : ohneTourNormal(b.geraetRolle) ? 'Barverkauf' : 'Quittung');
+
 export function Markierung({ b }) {
-  if (!b.markierung || (b.markierung === 'ohne_tour' && b.geraetRolle === 'lager')) return null;
+  if (!b.markierung || (b.markierung === 'ohne_tour' && ohneTourNormal(b.geraetRolle))) return null;
   return <Tag tone="warn">{MARKIERUNG[b.markierung] || b.markierung}</Tag>;
 }
 
@@ -157,6 +161,7 @@ function LexwareLieferschein({ nummer, stand, onGeaendert }) {
               <div className="ui-table-sub" style={{ marginTop: 4 }}>{SONDERPREIS_HINWEIS}</div>
             </div>
           )}
+          {v.hinweise?.map((x) => <div key={x} className="alert alert-info">{x}</div>)}
           {v.sperren.length > 0 && <div className="alert alert-error">{v.sperren.map((x, i) => <div key={i}>{x}</div>)}</div>}
           {s.fehler && <div className="alert alert-error">Letzter Versuch am {zeit(s.fehlerAm)} gescheitert: {s.fehler}</div>}
           {barFrage === 'ja' && <div className="alert alert-error"><b>Barzahler.</b> Hat der Kunde bar bezahlt, gehört dieser Lieferschein nicht an Lexware: Er bekäme zusätzlich eine Rechnung.</div>}
@@ -186,6 +191,8 @@ function BelegInhalt({ nummer, onZu, onGeaendert }) {
   if (!b) return <div style={{ color: 'var(--text3)', padding: 8 }}>{fehler || 'Lade …'}</div>;
   const bv = b.belegart === 'BV';
   const aenderbar = !bv && b.aenderbar?.moeglich;
+  const stornierbar = b.stornierbar?.moeglich;
+  const vomPc = b.geraetRolle === 'buero'; // #724: ohne Unterschrift erfasst
 
   const korrigierenStarten = () => {
     setAktionFehler('');
@@ -208,7 +215,7 @@ function BelegInhalt({ nummer, onZu, onGeaendert }) {
     setLaeuft(false);
   };
   const stornieren = async () => {
-    const grund = window.prompt(`Lieferschein ${b.nummer} stornieren? Er bleibt sichtbar, geht aber nicht mehr an Lexware.\n\nBegründung (Pflicht):`);
+    const grund = window.prompt(`${belegName(b)} ${b.nummer} stornieren? Er bleibt sichtbar${bv ? ' und zählt nicht mehr zur Bar-Summe' : ', geht aber nicht mehr an Lexware'}.${vomPc && b.bestellung ? ' Die Bestellung ist danach wieder offen.' : ''}\n\nBegründung (Pflicht):`);
     if (grund == null) return;
     setLaeuft(true); setAktionFehler('');
     try {
@@ -221,14 +228,14 @@ function BelegInhalt({ nummer, onZu, onGeaendert }) {
   return (
     <>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div style={{ fontWeight: 600, fontSize: 17, color: 'var(--text1)', paddingRight: 40 }}>{bv ? (b.geraetRolle !== 'lager' ? 'Quittung' : 'Barverkauf') : 'Lieferschein'} {b.nummer}</div>
+        <div style={{ fontWeight: 600, fontSize: 17, color: 'var(--text1)', paddingRight: 40 }}>{belegName(b)} {b.nummer}</div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 14, color: 'var(--text2)' }}>
-          <span>{zeit(b.erstelltAm)} · Gerät {b.geraet}{b.verkaeufer ? ` · Verkäufer ${b.verkaeufer}` : b.fahrer ? ` · Fahrer ${b.fahrer}` : ''}{b.tour ? ` · Tour ${b.tour.name}` : ''}{b.bestellung ? ` · Bestellung ${b.bestellung.ref || `#${String(b.bestellung.id).slice(-8).toUpperCase()}`}` : ''}</span>
+          <span>{zeit(b.erstelltAm)} · Gerät {b.geraet}{vomPc ? ` · erfasst von ${b.verkaeufer || '?'}` : b.verkaeufer ? ` · Verkäufer ${b.verkaeufer}` : b.fahrer ? ` · Fahrer ${b.fahrer}` : ''}{b.lagerort ? ` · Lager ${b.lagerort}` : ''}{b.tour ? ` · Tour ${b.tour.name}` : ''}{b.bestellung ? ` · Bestellung ${b.bestellung.ref || `#${String(b.bestellung.id).slice(-8).toUpperCase()}`}` : ''}</span>
           {b.storniertAm && <Tag tone="err">storniert</Tag>}<OhneBestellung b={b} /><Abgestellt b={b} /><Markierung b={b} /><Korrigiert b={b} /><Barzahler b={b} /><LexwareStatus b={b} />
           <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-            {aenderbar && !bearbeiten && <>
-              <button className="btn btn-secondary btn-sm" disabled={laeuft} onClick={korrigierenStarten}>Korrigieren</button>
-              <button className="btn btn-secondary btn-sm" disabled={laeuft} style={{ color: 'var(--err-fg)' }} onClick={stornieren}>Stornieren</button>
+            {!bearbeiten && <>
+              {aenderbar && <button className="btn btn-secondary btn-sm" disabled={laeuft} onClick={korrigierenStarten}>Korrigieren</button>}
+              {stornierbar && <button className="btn btn-secondary btn-sm" disabled={laeuft} style={{ color: 'var(--err-fg)' }} onClick={stornieren}>Stornieren</button>}
             </>}
             <a className="btn btn-secondary btn-sm" href={`/api/fahrer-belege/${encodeURIComponent(b.nummer)}/pdf`} target="_blank" rel="noreferrer">PDF</a>
             <button className="btn btn-secondary btn-sm" onClick={onZu}>Schließen</button>
@@ -240,7 +247,7 @@ function BelegInhalt({ nummer, onZu, onGeaendert }) {
           <div className="alert alert-error">Storniert am {zeit(b.storniertAm)}{b.stornoVon ? ` im Büro von ${b.stornoVon}` : b.stornoVerkaeufer ? ` von ${b.stornoVerkaeufer}` : ''}: {b.stornoGrund || '–'}</div>
         )}
         {b.korrigiert && !bearbeiten && (
-          <div className="alert alert-info" role="status">Im Büro korrigiert am {zeit(b.korrigiert.am)}{b.korrigiert.von ? ` von ${b.korrigiert.von}` : ''}: {b.korrigiert.grund || '–'}. Durchgestrichen: was der Kunde unterschrieben hat.</div>
+          <div className="alert alert-info" role="status">Im Büro korrigiert am {zeit(b.korrigiert.am)}{b.korrigiert.von ? ` von ${b.korrigiert.von}` : ''}: {b.korrigiert.grund || '–'}. Durchgestrichen: {vomPc ? 'wie zuerst erfasst' : 'was der Kunde unterschrieben hat'}.</div>
         )}
         {aktionFehler && <div className="alert alert-error" role="alert">{aktionFehler}</div>}
         <div style={{ overflowX: 'auto' }}>
@@ -253,8 +260,8 @@ function BelegInhalt({ nummer, onZu, onGeaendert }) {
                   <td>{p.bezeichnung}<div className="ui-table-sub">{p.artikelNr}</div></td>
                   {!bv && <td style={{ textAlign: 'right' }}>{zahl(p.soll)}</td>}
                   {bearbeiten ? <>
-                    <td style={{ textAlign: 'right' }}><input className="form-input" inputMode="decimal" aria-label={`Geliefert ${p.bezeichnung}`} style={{ width: 80, textAlign: 'right', padding: '3px 6px' }} value={bearbeiten.werte[p.id].geliefert} onChange={setWert(p.id, 'geliefert')} /><div className="ui-table-sub">unterschr. {zahl(p.geliefert)}</div></td>
-                    <td style={{ textAlign: 'right' }}><input className="form-input" inputMode="decimal" aria-label={`Leergut ${p.bezeichnung}`} style={{ width: 80, textAlign: 'right', padding: '3px 6px' }} value={bearbeiten.werte[p.id].leergut} onChange={setWert(p.id, 'leergut')} /><div className="ui-table-sub">unterschr. {zahl(p.leergut)}</div></td>
+                    <td style={{ textAlign: 'right' }}><input className="form-input" inputMode="decimal" aria-label={`Geliefert ${p.bezeichnung}`} style={{ width: 80, textAlign: 'right', padding: '3px 6px' }} value={bearbeiten.werte[p.id].geliefert} onChange={setWert(p.id, 'geliefert')} /><div className="ui-table-sub">{vomPc ? 'erfasst' : 'unterschr.'} {zahl(p.geliefert)}</div></td>
+                    <td style={{ textAlign: 'right' }}><input className="form-input" inputMode="decimal" aria-label={`Leergut ${p.bezeichnung}`} style={{ width: 80, textAlign: 'right', padding: '3px 6px' }} value={bearbeiten.werte[p.id].leergut} onChange={setWert(p.id, 'leergut')} /><div className="ui-table-sub">{vomPc ? 'erfasst' : 'unterschr.'} {zahl(p.leergut)}</div></td>
                   </> : <>
                     <td style={{ textAlign: 'right' }}><Menge wert={p.geliefert} korr={p.geliefertKorr} /></td><td style={{ textAlign: 'right' }}><Menge wert={p.leergut} korr={p.leergutKorr} /></td>
                   </>}
@@ -271,7 +278,7 @@ function BelegInhalt({ nummer, onZu, onGeaendert }) {
             </label>
             <button className="btn btn-primary" disabled={laeuft || bearbeiten.grund.trim().length < 3} onClick={korrekturSpeichern}>{laeuft ? 'Speichert …' : 'Korrektur speichern'}</button>
             <button className="btn btn-secondary" disabled={laeuft} onClick={() => { setBearbeiten(null); setAktionFehler(''); }}>Abbrechen</button>
-            <div className="ui-table-sub" style={{ flexBasis: '100%' }}>Der unterschriebene Beleg bleibt erhalten. Bestand, Abgleich und Lexware-Lieferschein nehmen die korrigierten Mengen.</div>
+            <div className="ui-table-sub" style={{ flexBasis: '100%' }}>{vomPc ? 'Die zuerst erfassten Mengen bleiben' : 'Der unterschriebene Beleg bleibt'} erhalten. Bestand, Abgleich und Lexware-Lieferschein nehmen die korrigierten Mengen.</div>
           </div>
         )}
         {bv && b.summen && (
@@ -284,7 +291,7 @@ function BelegInhalt({ nummer, onZu, onGeaendert }) {
         {(b.unterschriftPng || b.unterzeichner) && (
           <div style={{ display: 'flex', gap: 16, alignItems: 'flex-end' }}>
             {b.unterschriftPng && <img alt="Unterschrift" src={`data:image/png;base64,${b.unterschriftPng}`} style={{ maxWidth: 260, maxHeight: 90, background: '#fff', borderRadius: 6, padding: 4 }} />}
-            <span style={{ fontSize: 14, color: 'var(--text2)' }}>Unterschrift: {b.unterzeichner || '–'}</span>
+            <span style={{ fontSize: 14, color: 'var(--text2)' }}>{vomPc ? `Erhalten von: ${b.unterzeichner} (ohne Unterschrift)` : `Unterschrift: ${b.unterzeichner || '–'}`}</span>
           </div>
         )}
         {!bv && !b.storniertAm && !bearbeiten && <LexwareLieferschein nummer={b.nummer} stand={b.korrigiert?.am || ''} onGeaendert={() => { neu(); onGeaendert?.(); }} />}
@@ -375,7 +382,7 @@ export function BelegeZu({ kundenNr = [], bestellIds = [], tourIds = [], titel =
                 style={{ display: 'flex', justifyContent: 'space-between', gap: '.75rem', padding: '.45rem .75rem', borderBottom: '1px solid rgba(255,255,255,.04)', alignItems: 'center', cursor: 'pointer' }}>
                 <div style={{ minWidth: 0 }}>
                   <span style={{ fontFamily: 'DM Mono, monospace', fontSize: '.72rem', color: 'var(--text1)' }}>{b.nummer}</span>
-                  <span style={{ fontSize: '.78rem', color: 'var(--text2)', marginLeft: '.5rem' }}>{datum(b.erstelltAm)} · {b.belegart === 'BV' ? (b.geraetRolle !== 'lager' ? 'Quittung' : 'Barverkauf') : 'Lieferschein'}{b.tour ? ` · ${b.tour.name}` : ''}</span>
+                  <span style={{ fontSize: '.78rem', color: 'var(--text2)', marginLeft: '.5rem' }}>{datum(b.erstelltAm)} · {belegName(b)}{b.tour ? ` · ${b.tour.name}` : ''}</span>
                 </div>
                 <div style={{ display: 'flex', gap: '.4rem', alignItems: 'center', whiteSpace: 'nowrap', fontSize: '.78rem', color: 'var(--text2)' }}>
                   <span>{zahl(b.menge)} / {zahl(b.leergut)} leer</span>

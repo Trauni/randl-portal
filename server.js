@@ -285,6 +285,19 @@ const lieferschein = require('./src/services/fahrerLieferschein').erstelleLiefer
     bestellungFertig: (id) => shopJson(`/admin/webshop-orders/${encodeURIComponent(id)}/done`, { method: 'PATCH' }),
   },
 });
+// #724: Lieferschein und Barverkauf am PC (Shop nur lesen)
+app.use('/api/fahrer-pc-belege', requireArea('fahrer.geraete'), require('./src/routes/api/fahrer/pc-belege').erstellePcBelegeRouter({
+  store: require('./src/services/fahrerPcBelegStore'),
+  planung: require('./src/services/fahrerTourPlanung'),
+  einstellungen: require('./src/services/fahrerEinstellungen'),
+  holeLager: async () => {
+    const lager = require('./src/services/wawiLager');
+    return { orte: await lager.orte(), standardLagerId: (await lager.schalter()).werte.standard_lager_id };
+  },
+  holeKundenstamm,
+  holeBestellung: (id) => shopJson(`/admin/webshop-orders/${encodeURIComponent(id)}`),
+  holeKunde: (id) => shopJson(`/admin/customers/${encodeURIComponent(id)}`),
+}));
 app.use('/api/fahrer-belege', requireArea('fahrer.geraete'), require('./src/routes/api/fahrer/belege').erstelleBelegeRouter({ store: require('./src/services/fahrerBelege'), holeKundenstamm, holeBarzahler: holeKundenstamm.barzahlerKarte, lieferschein }));
 
 

@@ -16,13 +16,15 @@ const ROLLEN = [
   { id: 'notfall', name: 'Notfall-Handy', hilfe: 'Privates Handy eines Fahrers, nur er kann sich darauf anmelden.' },
   { id: 'lager', name: 'Lager-Tablet', hilfe: 'Bleibt am Lager für den Barverkauf. Nach dem Koppeln dauerhaft angemeldet, bis es gesperrt wird.' },
 ];
-const rollenName = (id) => ROLLEN.find((r) => r.id === id)?.name || id;
+// #724: „buero“ ist nur der Nummernkreis für Belege am PC, nicht anlegbar und nicht koppelbar
+const rollenName = (id) => (id === 'buero' ? 'Büro-PC' : ROLLEN.find((r) => r.id === id)?.name || id);
 
 const zeit = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '–');
 const codeLesbar = (c) => (c && c.length === 8 ? `${c.slice(0, 4)}-${c.slice(4)}` : c);
 
 function Status({ g }) {
   if (g.gesperrtAm) return <Tag tone="err">gesperrt</Tag>;
+  if (g.rolle === 'buero') return <Tag tone="ok">aktiv</Tag>;
   if (g.gekoppelt) return <Tag tone="ok">gekoppelt</Tag>;
   if (g.codeGueltigBis) return <Tag tone="warn">Code offen</Tag>;
   return <Tag>nicht gekoppelt</Tag>;
@@ -173,9 +175,9 @@ export default function GeraeteTab() {
                   <td><Status g={g} />{g.gesperrtAm && <div className="ui-table-sub">seit {zeit(g.gesperrtAm)}</div>}</td>
                   <td>{g.angemeldet || '–'}</td>
                   <td>{zeit(g.zuletztGesehen)}</td>
-                  <td style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>LS {g.lsStand}{(g.rolle === 'lager' || g.bvStand > 0) && <> · BV {g.bvStand}</>}</td>
+                  <td style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>LS {g.lsStand}{(g.rolle === 'lager' || g.rolle === 'buero' || g.bvStand > 0) && <> · BV {g.bvStand}</>}</td>
                   <td className="ui-knoepfe">
-                    {!g.gesperrtAm && <><button className="btn btn-secondary btn-sm" onClick={() => neuerCode(g)}>{g.gekoppelt ? 'Neu koppeln' : 'Code'}</button>{' '}</>}
+                    {!g.gesperrtAm && g.rolle !== 'buero' && <><button className="btn btn-secondary btn-sm" onClick={() => neuerCode(g)}>{g.gekoppelt ? 'Neu koppeln' : 'Code'}</button>{' '}</>}
                     <button className="btn btn-secondary btn-sm" onClick={() => setBearbeite({ id: g.id, rolle: g.rolle, bezeichnung: g.bezeichnung || '', employeeId: g.employeeId ?? '' })}>Ändern</button>{' '}
                     {g.gesperrtAm
                       ? <button className="btn btn-secondary btn-sm" onClick={() => entsperren(g)}>Entsperren</button>

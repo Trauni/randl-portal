@@ -243,6 +243,8 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
       if (b.status === 'cancelled') throw new FahrerFehler(409, 'bestellung_storniert', `Bestellung ${name} ist storniert`);
       const t = touren.get(id);
       if (t) throw new FahrerFehler(409, 'bestellung_belegt', `Bestellung ${name} steckt in der Tour „${t.bezeichnung}“ vom ${t.datum.split('-').reverse().join('.')}`);
+      const beleg = opts.vermerke?.get(id)?.beleg;
+      if (beleg) throw new FahrerFehler(409, 'bestellung_hat_beleg', `Zu Bestellung ${name} gibt es den Beleg ${beleg}. Zum Öffnen erst den Beleg stornieren`);
       // „offen“ nur festhalten, wenn die Bestellung ohne Vermerk nicht offen wäre
       return { id, vermerk: vermerk === 'offen' && plan.istOffen(b, touren, { ...opts, vermerke: null }) ? null : vermerk };
     });

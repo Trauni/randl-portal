@@ -15,6 +15,7 @@ const mitMenge = (quantity, emptyReturn = quantity) => ({ items: [{ product_id: 
 
 let shop; let stopp; let protokoll; let kunde; let fehlschlag;
 const store = {
+  async pcBelegZuBestellung() { return pcBeleg; },
   async stoppZuBestellung(id) { return stopp && stopp.sperre === id ? { ...stopp } : null; },
   async stopps() { return stopp ? [{ ...stopp }] : []; },
   async unbekannteArtikel(nr) { return nr.filter((n) => n === 'XXX'); },
@@ -36,7 +37,9 @@ async function speichere(aenderung) {
   return dienst.nachAenderung(ID, alt, { von: 'Büro' });
 }
 
+let pcBeleg = null;
 beforeEach(() => {
+  pcBeleg = null;
   shop = bestellung(); protokoll = []; fehlschlag = null; kunde = { billing_street: 'Salmering 1a', billing_zip: '83134', billing_city: 'Prutting' };
   const s = plan.stoppAusBestellung(shop);
   stopp = { id: 7, tour_id: 3, bestell_id: ID, sperre: ID, status: 'offen', kunde_name: s.kundeName, kunde_adresse: s.kundeAdresse, hinweise: s.hinweise, lieferzeit: s.lieferzeit,
@@ -112,6 +115,12 @@ test('Nichts zu tun: keine Tour, nichts Wichtiges geändert', async () => {
   stopp.sperre = null;
   assert.equal(await speichere(mitMenge(6)), null);
   assert.equal(await dienst.nachStorno(ID), null);
+});
+
+test('#724: Bestellung mit Beleg vom PC: Änderung und Storno sagen, dass der Beleg bleibt', async () => {
+  stopp.sperre = null; pcBeleg = 'LS-BUERO-0001';
+  assert.match((await speichere(mitMenge(6))).text, /LS-BUERO-0001.*bleibt unverändert/);
+  assert.equal((await dienst.nachStorno(ID)).achtung, true);
 });
 
 test('Artikel nicht im Stamm oder keine Mengen mehr: Tour bleibt, Grund kommt zurück', async () => {

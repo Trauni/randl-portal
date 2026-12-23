@@ -13,7 +13,7 @@ const lager = require('./wawiLager');
 const { ladebasisOrte } = require('../utils/wawiTourRegeln');
 const R = require('../utils/wawiReservierRegeln');
 const { WawiFehler } = require('../utils/wawiRegeln');
-const { abMs: istOffenAb } = require('./fahrerPlanung');
+const { abMs: istOffenAb, vermerkeAus } = require('./fahrerPlanung');
 
 const SHOP_ABSTAND_MS = 5 * 60 * 1000;
 
@@ -86,7 +86,8 @@ async function lauf({ pool = getPool(), jetzt = new Date(), holen = holeBestellu
       const abMs = istOffenAb(abRows[0]?.wert);
       // von Hand in der Disposition vermerkt: ausgeliefert oder offen (nur gelesen)
       const [vermerkRows] = await conn.query('SELECT bestell_id, vermerk FROM fahrer_bestell_vermerk');
-      const vermerke = new Map(vermerkRows.map((r) => [String(r.bestell_id), { vermerk: r.vermerk }]));
+      const [pcBelege] = await conn.query('SELECT bestell_id, ls_nummer FROM fahrer_beleg WHERE bestell_id IS NOT NULL AND storniert_am IS NULL');   // Belege vom PC (#724)
+      const vermerke = vermerkeAus(vermerkRows, pcBelege);
       const kontext = { orte: new Map(orte.map((o) => [o.id, o])), ladebasisOrte: ladebasisOrte(orte), standardLagerId: schalter.werte.standard_lager_id };
       const soll = R.sollReservierungen({ bestellungen: shop.liste, belegt, stopps, artikel: artikelKarte, kontext, abMs, vermerke });
       const offeneTour = alt.filter((r) => r.quelle === 'tour' && r.status === 'offen').map((r) => r.quelle_ref);

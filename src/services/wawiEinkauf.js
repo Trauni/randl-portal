@@ -52,6 +52,7 @@ async function zahlenFuerOrt(conn, id) {
     buchungen: await z('SELECT COUNT(*) AS n FROM lager_bewegung WHERE lager_ort_id = ?'),
     inventuren: await z('SELECT COUNT(*) AS n FROM lager_inventur WHERE lager_ort_id = ?'),
     reservierungen: await z('SELECT COUNT(*) AS n FROM lager_reservierung WHERE lager_ort_id = ?'),
+    belege: await z('SELECT COUNT(*) AS n FROM fahrer_beleg WHERE lager_ort_id = ?'), // vom PC (#724), auch noch nicht gebuchte
     schwellen: await z('SELECT COUNT(*) AS n FROM lager_schwelle WHERE lager_ort_id = ?') + await z('SELECT COUNT(*) AS n FROM lager_schwelle_gruppe WHERE lager_ort_id = ?'),
     standardLager: String(s.werte.standard_lager_id || '') === String(id),
   };

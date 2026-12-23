@@ -81,16 +81,28 @@ function istOffen(bestellung, belegteIds, { abMs = null, vermerke = null } = {})
 }
 
 /**
+ * Vermerke für istOffen und dispoStatus: von Hand gesetzte, dazu Bestellungen mit gültigem Beleg vom PC (#724). Der Beleg geht
+ * vor: Die Ware ist raus. Nach dem Storno fällt er hier weg und die Bestellung ist wieder offen.
+ * vermerkRows: [{ bestell_id, vermerk, von, am }]; belegRows: [{ bestell_id, ls_nummer, verkaeufer, erstellt_am }]
+ */
+function vermerkeAus(vermerkRows, belegRows = []) {
+  const m = new Map(vermerkRows.map((r) => [String(r.bestell_id), { vermerk: r.vermerk, von: r.von, am: r.am }]));
+  for (const b of belegRows) m.set(String(b.bestell_id), { vermerk: 'ausgeliefert', von: b.verkaeufer || null, am: b.erstellt_am, beleg: b.ls_nummer });
+  return m;
+}
+
+/**
  * Stand einer Bestellung in der Disposition, für die Seite Bestellungen.
  * touren: Map(Bestell-ID → { id, bezeichnung, datum }) der Touren, in denen Bestellungen stecken; opts wie istOffen.
- * @returns {{ status: 'offen'|'tour'|'ausgeliefert'|'nicht_offen', tour?, grund?, von?, am? } | null}  null = storniert
+ * @returns {{ status: 'offen'|'tour'|'ausgeliefert'|'nicht_offen', tour?, grund?, von?, am?, beleg? } | null}  null = storniert
  */
 function dispoStatus(bestellung, touren, opts = {}) {
   if (bestellung.status === 'cancelled') return null;
   const id = String(bestellung.id);
-  if (touren.has(id)) return { status: 'tour', tour: touren.get(id) };
   const v = opts.vermerke?.get(id);
-  if (v?.vermerk === 'ausgeliefert') return { status: 'ausgeliefert', von: v.von || null, am: v.am ? new Date(v.am).toISOString() : null };
+  // Beleg vom PC und Tour zugleich: Das Tablet hat eine Lieferung nachgereicht (#544), das Büro muss es sehen
+  if (touren.has(id)) return { status: 'tour', tour: touren.get(id), ...(v?.beleg ? { beleg: v.beleg } : {}) };
+  if (v?.vermerk === 'ausgeliefert') return { status: 'ausgeliefert', von: v.von || null, am: v.am ? new Date(v.am).toISOString() : null, ...(v.beleg ? { beleg: v.beleg } : {}) };
   if (istOffen(bestellung, touren, opts)) return { status: 'offen' };
   return { status: 'nicht_offen', grund: 'vor dem Stichtag' };
 }
@@ -347,4 +359,4 @@ function abMs(wert) {
 
 module.exports = {
   AB_FORMAT, abMs, stoppNachAenderung, stoppAbweichung,
-  stornoGrund, lieferadresse, kundeAnsicht, vorlageKundenAusStopps, stoppsAusVorlage, wechsel, pruefeFreigabe, pruefeFahrzeugNachtrag, pruefeBearbeitbar, pruefeLoeschbar, istOffen, dispoStatus, artikelNr, bestellAnsicht, stoppAusBestellung };
+  stornoGrund, lieferadresse, kundeAnsicht, vorlageKundenAusStopps, stoppsAusVorlage, wechsel, pruefeFreigabe, pruefeFahrzeugNachtrag, pruefeBearbeitbar, pruefeLoeschbar, istOffen, vermerkeAus, dispoStatus, artikelNr, bestellAnsicht, stoppAusBestellung };

@@ -52,6 +52,7 @@ test('Lagerort löschen: nur ohne Buchungen, Inventuren, Reservierungen; Schwell
   assert.match(E.loeschHindernis(widmann, { ...leer, schwellen: 56 }, orte[2]), /kein aktives Lager/);
   assert.match(E.loeschHindernis(widmann, { ...leer, buchungen: 3 }, null), /nur deaktivieren/);
   assert.match(E.loeschHindernis(widmann, { ...leer, inventuren: 1 }, null), /nur deaktivieren/);
+  assert.match(E.loeschHindernis(widmann, { ...leer, belege: 2 }, null), /2 Belegen vom PC.*nur deaktivieren/); // #724
   assert.match(E.loeschHindernis(widmann, { ...leer, standardLager: true }, null), /Standard-Lager/);
   assert.match(E.loeschHindernis({ id: 9, name: 'Beim Kunden', art: 'zaehler' }, leer, null), /Zähler/);
   assert.match(E.loeschHindernis(widmann, leer, widmann), /derselbe/);

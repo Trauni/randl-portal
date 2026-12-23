@@ -33,6 +33,24 @@ function sperrgrund(beleg, jetzt = Date.now()) {
   return null;
 }
 
+const tagInBerlin = (d) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date(d));
+
+/**
+ * Warum der Beleg nicht (mehr) storniert werden kann, oder null. Wie sperrgrund, dazu der Barverkauf vom PC (#724): am Tag des
+ * Verkaufs, wie am Lager-Tablet. Barverkäufe der Tablets und Quittungen bleiben dort (Sonder-PIN).
+ */
+function stornoSperrgrund(beleg, jetzt = Date.now()) {
+  if (beleg.belegart !== 'BV' || beleg.geraet_rolle !== 'buero') return sperrgrund(beleg, jetzt);
+  if (beleg.storniert_am) return 'Der Beleg ist storniert';
+  if (tagInBerlin(beleg.erstellt_am) !== tagInBerlin(jetzt)) return 'Ein Barverkauf lässt sich nur am Tag des Verkaufs stornieren';
+  return null;
+}
+
+function pruefeStornierbar(beleg, jetzt) {
+  const g = stornoSperrgrund(beleg, jetzt);
+  if (g) throw new FahrerFehler(409, 'nicht_aenderbar', g);
+}
+
 function pruefeBearbeitbar(beleg, jetzt) {
   const g = sperrgrund(beleg, jetzt);
   if (g) throw new FahrerFehler(409, 'nicht_aenderbar', g);
@@ -88,4 +106,4 @@ function aenderungText(a) {
   return `${a.bezeichnung}: ${t.join(', ')}`;
 }
 
-module.exports = { grund, sperrgrund, pruefeBearbeitbar, plane, aenderungText, MAX_MENGE };
+module.exports = { grund, sperrgrund, stornoSperrgrund, pruefeBearbeitbar, pruefeStornierbar, plane, aenderungText, MAX_MENGE };

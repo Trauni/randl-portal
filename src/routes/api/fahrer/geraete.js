@@ -1,6 +1,7 @@
 /**
  * Fahrer-App (#541), Büro: Geräte anlegen, koppeln, sperren. Session + requireArea('fahrer.geraete').
  * Rollen: tablet, notfall (an einen Fahrer gebunden), lager (#516, festes Tablet am Lager, ohne Fahrer).
+ * Dazu buero (#724): nur der Nummernkreis für Belege am PC, aus der Migration. Nicht anlegbar, nicht koppelbar; gesperrt = keine Belege am PC.
  *
  *   GET   /api/fahrer-geraete                    Liste
  *   POST  /api/fahrer-geraete                    { kennung, rolle, bezeichnung?, employeeId? } → Gerät + Kopplungscode
@@ -72,6 +73,7 @@ function erstelleGeraeteRouter({ store, uhr = Date.now }) {
 
   router.post('/:id/kopplungscode', sicher(async (req, res) => {
     const g = await geraetOder404(req.params.id);
+    if (g.rolle === 'buero') throw new FahrerFehler(409, 'nicht_koppelbar', 'Das ist der Nummernkreis für Belege am PC, kein Gerät zum Koppeln');
     if (g.gesperrt_am) throw new FahrerFehler(409, 'geraet_gesperrt', 'Gerät ist gesperrt, erst entsperren');
     res.json(await neuerKopplungscodeFuer(store, g.id, uhr()));
   }));

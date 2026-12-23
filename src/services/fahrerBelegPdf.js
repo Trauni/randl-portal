@@ -79,8 +79,8 @@ const zeitDe = (d, mitDatum = true) => new Date(d).toLocaleString('de-DE', {
 });
 /** Kurz für die Übersicht: „24.11., 09:05“ */
 const zeitKurz = (d) => new Date(d).toLocaleString('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-/** Quittung von der Tour (#558): BV von einem Fahrer-Gerät oder mit Tour. BV vom Lager-Tablet ist der Barverkauf. */
-const istQuittung = (b) => b.belegart === 'BV' && Boolean(b.tour_id || (b.geraet_rolle && b.geraet_rolle !== 'lager'));
+/** Quittung von der Tour (#558): BV von einem Fahrer-Gerät oder mit Tour. BV vom Lager-Tablet oder PC (#724) ist der Barverkauf. */
+const istQuittung = (b) => b.belegart === 'BV' && Boolean(b.tour_id || (b.geraet_rolle && !['lager', 'buero'].includes(b.geraet_rolle)));
 const artName = (b) => (b.belegart !== 'BV' ? 'Lieferschein' : istQuittung(b) ? 'Quittung' : 'Barverkauf');
 const kundeText = (b) => b.kunde_name || b.kundeName || (b.kunde_nr ? `Kunde ${b.kunde_nr}` : (b.belegart === 'BV' ? 'ohne Kunde' : '–'));
 
@@ -235,7 +235,7 @@ async function belegePdf({ titel, untertitel, belege, tagesliste = true, erstell
         } catch { /* Unterschrift nicht lesbar: nur der Name */ }
       }
       platz(14);
-      text(`Unterschrift: ${b.unterzeichner || '–'}`, RAND, { gr: 9, farbe: GRAU }); y -= 14;
+      text(b.geraet_rolle === 'buero' ? `Erhalten von: ${b.unterzeichner} (am PC erfasst, ohne Unterschrift)` : `Unterschrift: ${b.unterzeichner || '–'}`, RAND, { gr: 9, farbe: GRAU }); y -= 14;
     }
     y -= 10;
   }

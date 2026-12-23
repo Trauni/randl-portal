@@ -199,15 +199,17 @@ function baueZeilen({ positionen, artikel, lexArtikel }) {
 /** Einleitung und Bemerkung des Lieferscheins (Vorgaben Klaus). */
 function texte({ beleg, bestellung }) {
   const abholung = istAbholung(beleg);
+  const ausgegeben = beleg.fahrer_name || (istVomPc(beleg) ? beleg.verkaeufer : null);
   const einleitung = [
     abholung ? `Abholung am Lager, Beleg ${beleg.ls_nummer} vom ${datumDe(beleg.erstellt_am)}` : `Fahrer-Beleg ${beleg.ls_nummer}, geliefert am ${datumDe(beleg.erstellt_am)}`,
-    abholung ? (beleg.fahrer_name ? `Ausgegeben von: ${beleg.fahrer_name}` : null)
+    abholung ? (ausgegeben ? `Ausgegeben von: ${ausgegeben}` : null)
       : beleg.tour_name ? `Tour: ${beleg.tour_name}${beleg.fahrer_name ? `, Fahrer: ${beleg.fahrer_name}` : ''}` : (beleg.fahrer_name ? `Fahrer: ${beleg.fahrer_name}` : null),
     bestellung ? `Shop-Bestellung ${shopNummer(bestellung.id)}${bestellung.kunden_bestellnr ? `, Ihre Bestellnummer: ${bestellung.kunden_bestellnr}` : ''}` : (beleg.manuell ? 'Ohne Bestellung (vom Fahrer angelegt)' : null),
   ].filter(Boolean).join('\n');
   const bemerkung = beleg.art === 'abgestellt'
     ? `Abgestellt, Kunde nicht angetroffen${beleg.abstellort ? `. Ort: ${beleg.abstellort}` : ''}.`
-    : (beleg.unterzeichner ? `Empfang bestätigt von ${beleg.unterzeichner}.` : null);
+    // Am PC unterschreibt niemand: nur sagen, wer die Ware bekommen hat
+    : (beleg.unterzeichner ? `${istVomPc(beleg) ? 'Abgeholt von' : 'Empfang bestätigt von'} ${beleg.unterzeichner}.` : null);
   return { einleitung, bemerkung };
 }
 
@@ -234,9 +236,10 @@ function payload({ beleg, bestellung, kontaktId, lineItems }) {
  */
 /**
  * Abholung am Lager (#669, Entscheidung Klaus 09.12.2026): Lieferschein vom Lager-Tablet ohne Tour. Er ist mit der
- * Unterschrift fertig und braucht keinen Büro-Check; der Lexware-Knopf ist sofort frei.
+ * Unterschrift fertig und braucht keinen Büro-Check; der Lexware-Knopf ist sofort frei. Ebenso ein Lieferschein vom PC (#724).
  */
-const istAbholung = (beleg) => beleg.belegart === 'LS' && !beleg.tour_id && beleg.geraet_rolle === 'lager';
+const istVomPc = (beleg) => beleg.geraet_rolle === 'buero';
+const istAbholung = (beleg) => beleg.belegart === 'LS' && !beleg.tour_id && (beleg.geraet_rolle === 'lager' || istVomPc(beleg));
 
 function belegSperren(beleg, jetzt = Date.now()) {
   if (beleg.belegart !== 'LS') return null;            // Barverkauf am Lager und Quittung von der Tour (#558): kein Lexware-Lieferschein
@@ -292,10 +295,16 @@ function erstelleLieferscheinDienst({ store, lexware, ladeLexArtikel, shop, istB
     const grund = belegSperren(beleg, uhr());
     if (grund === null) return { beleg, moeglich: false, status };
 
-    const bestellt = beleg.stopp_id ? await store.bestelltePositionen(beleg.stopp_id) : [];
+    const bestellt = beleg.stopp_id ? await store.bestelltePositionen(beleg.stopp_id)
+      : beleg.bestell_id && istVomPc(beleg) ? await store.bestellteAusBeleg(nummer) : [];
     const nummern = [...beleg.positionen.map((p) => p.artikel_nr), ...bestellt.map((s) => s.artikel_nr)].filter(Boolean);
     const artikel = await store.artikelZu(nummern);
-    const ergebnis = { beleg, moeglich: true, status, abgleich: abgleich({ positionen: beleg.positionen, bestellt, artikel }), sperren: [...grund], zeilen: [] };
+    const ergebnis = { beleg, moeglich: true, status, abgleich: abgleich({ positionen: beleg.positionen, bestellt, artikel }), sperren: [...grund], zeilen: [], hinweise: [] };
+    if (beleg.bestell_id) {
+      for (const x of await store.belegeNebenPc(beleg.bestell_id, nummer)) {
+        ergebnis.hinweise.push(`Zu dieser Bestellung gibt es auch den Beleg ${x.ls_nummer}${x.lexware_id ? ' (schon in Lexware)' : ''}. Wurde wirklich zweimal geliefert? Sonst einen der beiden stornieren.`);
+      }
+    }
     if (status.lexwareId) return ergebnis;            // schon übergeben: kein zweites Erstellen
 
     let bestellung = null;

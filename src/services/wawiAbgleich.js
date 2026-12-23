@@ -95,7 +95,7 @@ async function kandidatenBelege(pool, ab, jetzt, limit) {
   const wieder = new Date(jetzt.getTime() - WIEDER_NACH_MIN * 60000);
   const [rows] = await pool.query(
     `SELECT b.ls_nummer, b.belegart, b.geraet_id, b.tour_id, b.kunde_nr, b.erstellt_am, b.storniert_am, b.korrigiert_am,
-            t.fahrzeug, ${FINGERABDRUCK_BELEG} AS fingerabdruck
+            b.lager_ort_id, t.fahrzeug, ${FINGERABDRUCK_BELEG} AS fingerabdruck
        FROM fahrer_beleg b
        LEFT JOIN fahrer_tour t ON t.id = b.tour_id
        LEFT JOIN lager_abgleich a ON a.quelle = 'beleg' AND a.quelle_ref = b.ls_nummer
