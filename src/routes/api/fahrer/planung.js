@@ -502,15 +502,14 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
 
   /**
    * Fahrzeug nach dem Start nachtragen (#727): Der Abgleich der Warenwirtschaft bucht Ladung und Lieferscheine dann von selbst.
-   * Gibt es etwas zu bedenken (Ladebasis nach dem Start gezählt), kommt erst die Warnung; eingetragen wird dann nur mit bestaetigt = true.
+   * Gibt es etwas zu bedenken (z. B. Ladebasis nach dem Start gezählt), kommt erst die Warnung; eingetragen wird dann nur mit bestaetigt = true.
    */
   router.post('/:id/fahrzeug', sicher(async (req, res) => {
     const t = await oder404(req.params.id);
     plan.pruefeFahrzeugNachtrag(t);
     const fahrzeug = await fahrzeugAus(req.body?.fahrzeug);
     if (!fahrzeug) throw new FahrerFehler(400, 'ungueltig', 'Fahrzeug fehlt');
-    const orte = await holeLagerorte();
-    const warnungen = nachtragWarnungen(t, fahrzeugOrt(orte, fahrzeug), orte);
+    const warnungen = nachtragWarnungen(t, fahrzeug, await holeLagerorte());
     if (warnungen.length && req.body?.bestaetigt !== true) throw new FahrerFehler(409, 'nachtrag_warnung', warnungen.join(' '));
     const grund = [fahrzeug, warnungen.length && `trotz Warnung: ${warnungen.join(' ')}`].filter(Boolean).join(', ').slice(0, 500);
     if (!(await store.trageFahrzeugNach({ tourId: t.id, fahrzeug, jetzt: new Date(uhr()), von: wer(req), grund }))) {

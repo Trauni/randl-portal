@@ -5,8 +5,8 @@
  * („Fahrzeug wie in der Tour“), damit der Abgleich der Warenwirtschaft das Fahrzeug findet.
  */
 const { hatBestand } = require('./wawiRegeln');
-const { fahrzeugSchluessel } = require('./wawiAbgleichRegeln');
-const { ladebasisOrte, nachStartGezaehlt } = require('./wawiTourRegeln');
+const { fahrzeugSchluessel, kontextAus } = require('./wawiAbgleichRegeln');
+const { ladebasisOrte, nachStartGezaehlt, orteVonTour } = require('./wawiTourRegeln');
 
 const fahrzeugeAus = (orte) => orte.filter((o) => o.art === 'fahrzeug' && o.aktiv);
 
@@ -23,20 +23,25 @@ const zeit = (v) => new Date(v).toLocaleString('de-DE', { timeZone: 'Europe/Berl
 
 /**
  * Was ist zu bedenken, wenn das Fahrzeug erst nach dem Start eingetragen wird? Der Abgleich bucht dann die Ladung nach.
- * tour: { gestartet_am, datum, ladebasis_id }, fahrzeug: Lagerort des Fahrzeugs, orte: alle Lagerorte
+ * Lagerorte und Hinderungsgründe kommen aus dem Abgleich selbst, damit die Warnung zu dem passt, was er wirklich bucht.
+ * tour: { gestartet_am, datum, ladebasis_id }, fahrzeug: Text, der eingetragen werden soll, orte: alle Lagerorte
  * @returns {string[]} leer = unbedenklich
  */
 function nachtragWarnungen(tour, fahrzeug, orte) {
+  const kontext = { ...kontextAus(orte), ladebasisOrte: ladebasisOrte(orte) };
+  const fz = kontext.fahrzeugOrte.get(fahrzeugSchluessel(fahrzeug));
   // Dann bucht abgleichTour() die ganze Tour nicht, auch nicht an der Ladebasis: Doppelt abziehen kann hier nichts.
-  if (nachStartGezaehlt(fahrzeug, tour)) {
-    return [`${fahrzeug.name} wurde am ${zeit(fahrzeug.gezaehlt_am)} gezählt, also nach dem Tourstart. Der Abgleich bucht die Ladung dieser Tour deshalb nicht nach.`];
+  if (nachStartGezaehlt(fz, tour)) {
+    return [`${fz.name} wurde am ${zeit(fz.gezaehlt_am)} gezählt, also nach dem Tourstart. Der Abgleich bucht die Ladung dieser Tour deshalb nicht nach.`];
   }
-  if (!tour.ladebasis_id) return ['Die Tour hat keine Ladebasis. Der Abgleich bucht nur die Lieferscheine vom Fahrzeug ab, die Ladung nicht.'];
-  const basis = ladebasisOrte(orte).get(Number(tour.ladebasis_id));
+  const warnungen = [];
+  const { grund } = orteVonTour({ ...tour, fahrzeug }, kontext);
+  if (grund) warnungen.push(`${grund}. Solange das so ist, bucht der Abgleich die Ladung dieser Tour nicht nach.`);
+  const basis = kontext.ladebasisOrte.get(Number(tour.ladebasis_id));
   if (basis && hatBestand(basis) && nachStartGezaehlt(basis, tour)) {
-    return [`${basis.name} wurde am ${zeit(basis.gezaehlt_am)} gezählt, also nach dem Tourstart. Die Ladung fehlte bei der Zählung schon und kann dort jetzt doppelt abgezogen werden.`];
+    warnungen.push(`${basis.name} wurde am ${zeit(basis.gezaehlt_am)} gezählt, also nach dem Tourstart. Die Ladung fehlte bei der Zählung schon und kann dort jetzt doppelt abgezogen werden.`);
   }
-  return [];
+  return warnungen;
 }
 
 module.exports = { fahrzeugAuswahl, fahrzeugOrt, nachtragWarnungen };

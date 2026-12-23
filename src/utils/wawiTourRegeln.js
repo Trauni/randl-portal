@@ -241,4 +241,4 @@ function ladebasisOrte(orte) {
   return m;
 }
 
-module.exports = { sollAusTour, differenzTour, abgleichTour, vergleicheMitFahrzeugansicht, ladebasisOrte, nachStartGezaehlt, istGeladen, istAbgeladen, TEILE };
+module.exports = { sollAusTour, differenzTour, abgleichTour, vergleicheMitFahrzeugansicht, ladebasisOrte, nachStartGezaehlt, orteVonTour, istGeladen, istAbgeladen, TEILE };

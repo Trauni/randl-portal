@@ -2,7 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { fahrzeugOrt, nachtragWarnungen } = require('../src/utils/tourFahrzeug');
+const { nachtragWarnungen } = require('../src/utils/tourFahrzeug');
 const { abgleichTour, ladebasisOrte } = require('../src/utils/wawiTourRegeln');
 const { kontextAus } = require('../src/utils/wawiAbgleichRegeln');
 
@@ -12,7 +12,7 @@ const ortListe = ({ basis = VOR, fahrzeug = VOR, art = 'lager' } = {}) => [
   { id: 20, name: 'Fahrzeug 1', art: 'fahrzeug', fahrzeug: 'RO-DR 101', aktiv: 1, gezaehlt_am: fahrzeug },
 ];
 const tour = (x = {}) => ({ id: 5, datum: '2026-12-11', status: 'unterwegs', fahrzeug: null, ladebasis_id: 3, gestartet_am: START, ...x });
-const warnungen = (orte, t = tour()) => nachtragWarnungen(t, fahrzeugOrt(orte, 'RO-DR 101'), orte);
+const warnungen = (orte, t = tour()) => nachtragWarnungen(t, 'RO-DR 101', orte);
 
 const artikel = { 7801100: { id: 1, artikel_nr: '7801100', typ: 'F', pfand_artikel_nr: '7801200' }, 7801200: { id: 2, artikel_nr: '7801200', typ: 'P' } };
 const stopps = [{ status: 'offen', positionen: [{ artikel_nr: '7801100', soll_menge: '4' }] }];
@@ -33,7 +33,18 @@ test('Warnung: Fahrzeug nach dem Start gezählt oder keine Ladebasis, dann bucht
   assert.match(w[0], /Fahrzeug 1 .*nicht nach/);
   assert.doesNotMatch(w[0], /doppelt/);
   assert.deepEqual(abgleich(orte, tour({ fahrzeug: 'RO-DR 101' })).zeilen, [], 'die Warnung stimmt mit dem Abgleich überein');
-  assert.match(warnungen(ortListe(), tour({ ladebasis_id: null }))[0], /keine Ladebasis/);
+  assert.match(warnungen(ortListe(), tour({ ladebasis_id: null }))[0], /Tour ohne Ladebasis/);
+});
+
+test('Warnung nennt, was den Abgleich hindert: nicht gezählt, deaktiviert, doppeltes Kennzeichen', () => {
+  const pruefe = (orte, muster) => {
+    assert.match(warnungen(orte)[0], muster);
+    assert.equal(abgleich(orte, tour({ fahrzeug: 'RO-DR 101' })).stand, 'uebersprungen', 'der Abgleich bucht wirklich nicht');
+  };
+  pruefe(ortListe({ fahrzeug: null }), /Fahrzeug 1 ist noch nicht gezählt/);
+  pruefe(ortListe({ basis: null }), /Hemhof ist noch nicht gezählt/);
+  pruefe([...ortListe(), { id: 21, name: 'Fahrzeug alt', art: 'fahrzeug', fahrzeug: 'RO DR 101', aktiv: 0, gezaehlt_am: VOR }], /Fahrzeug alt ist deaktiviert/);
+  assert.equal(warnungen(ortListe({ fahrzeug: null, basis: NACH })).length, 2, 'beide Hinweise, die Zählung der Ladebasis immer');
 });
 
 test('nach dem Nachtragen bucht der Abgleich die Ladung, vorher überspringt er die Tour', () => {
