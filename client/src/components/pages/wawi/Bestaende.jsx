@@ -37,6 +37,9 @@ export default function Bestaende() {
   const alleGewaehlt = zeilen.length > 0 && zeilen.every((z) => auswahl.has(z.artikel_id));
   const waehle = (ids, an) => setAuswahl((alt) => { const neu = new Set(alt); ids.forEach((id) => (an ? neu.add(id) : neu.delete(id))); return neu; });
 
+  const mitDefekt = (daten?.zeilen || []).some((z) => z.defekt); // Spalte nur, wo Defekte liegen (#734)
+  const spaltenzahl = mitDefekt ? 12 : 11;
+
   const pdf = async (liste, beschreibung) => {
     setPdfLaeuft(true); setFehler('');
     try {
@@ -46,8 +49,8 @@ export default function Bestaende() {
       await ladePdf(`Bestand ${daten.ort.name} ${jetzt.toLocaleDateString('sv-SE')}`, {
         titel: `Bestand ${daten.ort.name}`,
         info: [`Stand ${jetzt.toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })} Uhr`, `${beschreibung} · ${liste.length} Artikel`],
-        spalten: [{ titel: 'Nr.', breite: 62, fett: true }, { titel: 'Artikel' }, ...['Voll', 'Leergut', 'Stück', 'Reserviert', 'Verfügbar', 'Mindest'].map((titel) => ({ titel, breite: titel.length > 7 ? 56 : 46, rechts: true, fett: titel === 'Verfügbar' }))],
-        zeilen: liste.map((z) => [z.artikel_nr, z.bezeichnung, strich(z.voll), strich(z.leer), strich(z.stueck), strich(z.reserviert), zahl(z.verfuegbar), z.mindest == null ? '–' : zahl(z.mindest)]),
+        spalten: [{ titel: 'Nr.', breite: 62, fett: true }, { titel: 'Artikel' }, ...['Voll', 'Leergut', 'Stück', ...(mitDefekt ? ['Defekt'] : []), 'Reserviert', 'Verfügbar', 'Mindest'].map((titel) => ({ titel, breite: titel.length > 7 ? 56 : 46, rechts: true, fett: titel === 'Verfügbar' }))],
+        zeilen: liste.map((z) => [z.artikel_nr, z.bezeichnung, strich(z.voll), strich(z.leer), strich(z.stueck), ...(mitDefekt ? [strich(z.defekt)] : []), strich(z.reserviert), zahl(z.verfuegbar), z.mindest == null ? '–' : zahl(z.mindest)]),
       });
     } catch (e) { setFehler(`PDF ging nicht: ${e.message}`); } finally { setPdfLaeuft(false); }
   };
@@ -110,11 +113,11 @@ export default function Bestaende() {
           </SelectionBar>
           <div style={{ overflowX: 'auto' }}>
             <table className="ui-table">
-              <thead><tr><th style={{ width: 40 }}><input type="checkbox" style={{ width: 18, height: 18, accentColor: 'var(--r)', cursor: 'pointer', display: 'block' }} aria-label="Alle angezeigten Artikel auswählen" checked={alleGewaehlt} onChange={(e) => waehle(zeilen.map((z) => z.artikel_id), e.target.checked)} /></th><th>Artikel</th><th style={{ textAlign: 'right' }}>Voll</th><th style={{ textAlign: 'right' }}>Leergut</th><th style={{ textAlign: 'right' }}>Stück</th><th style={{ textAlign: 'right' }}>Reserviert</th><th style={{ textAlign: 'right' }} title="Voll (Pfandartikel: Leergut, sonst Stück) minus reserviert">Verfügbar</th><th style={{ textAlign: 'right' }} title="Darunter nachbestellen">Mindest</th><th style={{ textAlign: 'right' }}>Vorwarnung</th><th>Stand</th><th>Letzte Buchung</th></tr></thead>
+              <thead><tr><th style={{ width: 40 }}><input type="checkbox" style={{ width: 18, height: 18, accentColor: 'var(--r)', cursor: 'pointer', display: 'block' }} aria-label="Alle angezeigten Artikel auswählen" checked={alleGewaehlt} onChange={(e) => waehle(zeilen.map((z) => z.artikel_id), e.target.checked)} /></th><th>Artikel</th><th style={{ textAlign: 'right' }}>Voll</th><th style={{ textAlign: 'right' }}>Leergut</th><th style={{ textAlign: 'right' }}>Stück</th>{mitDefekt && <th style={{ textAlign: 'right' }} title="Kaputte Flaschen, nicht verkaufbar">Defekt</th>}<th style={{ textAlign: 'right' }}>Reserviert</th><th style={{ textAlign: 'right' }} title="Voll (Pfandartikel: Leergut, sonst Stück) minus reserviert">Verfügbar</th><th style={{ textAlign: 'right' }} title="Darunter nachbestellen">Mindest</th><th style={{ textAlign: 'right' }}>Vorwarnung</th><th>Stand</th><th>Letzte Buchung</th></tr></thead>
               <tbody>
-                {!daten && <tr><td colSpan={11} style={{ color: 'var(--text3)', padding: 20 }}>Lade …</td></tr>}
+                {!daten && <tr><td colSpan={spaltenzahl} style={{ color: 'var(--text3)', padding: 20 }}>Lade …</td></tr>}
                 {zeilen.map((z) => {
-                  const negativ = z.voll < 0 || z.leer < 0 || z.stueck < 0;
+                  const negativ = z.voll < 0 || z.leer < 0 || z.stueck < 0 || z.defekt < 0;
                   return (
                     <tr key={z.artikel_id} className={auswahl.has(z.artikel_id) ? 'is-selected' : undefined}>
                       <td><input type="checkbox" style={{ width: 18, height: 18, accentColor: 'var(--r)', cursor: 'pointer', display: 'block' }} aria-label={`${z.artikel_nr} auswählen`} checked={auswahl.has(z.artikel_id)} onChange={(e) => waehle([z.artikel_id], e.target.checked)} /></td>
@@ -127,6 +130,7 @@ export default function Bestaende() {
                       <td style={{ textAlign: 'right' }}><Menge n={z.voll} /></td>
                       <td style={{ textAlign: 'right' }}><Menge n={z.leer} /></td>
                       <td style={{ textAlign: 'right' }}><Menge n={z.stueck} /></td>
+                      {mitDefekt && <td style={{ textAlign: 'right' }}><Menge n={z.defekt} /></td>}
                       <td style={{ textAlign: 'right' }}>{z.reserviert ? <Link to={`/wawi/reservierungen?ort=${ortId}`}>{zahl(z.reserviert)}</Link> : <span style={{ color: 'var(--text3)' }}>–</span>}</td>
                       <td style={{ textAlign: 'right', fontWeight: 600, color: z.verfuegbar < 0 ? 'var(--err-fg)' : undefined }}>{zahl(z.verfuegbar)}</td>
                       <td style={{ textAlign: 'right' }} className="ui-table-sub">{z.mindest ?? '–'}</td>
@@ -139,7 +143,7 @@ export default function Bestaende() {
                     </tr>
                   );
                 })}
-                {daten && !zeilen.length && <tr><td colSpan={11} style={{ textAlign: 'center', color: 'var(--text3)', padding: 24 }}>{daten.zeilen.length ? 'Kein Artikel passt zu Suche und Filter.' : 'Hier liegt nichts.'}</td></tr>}
+                {daten && !zeilen.length && <tr><td colSpan={spaltenzahl} style={{ textAlign: 'center', color: 'var(--text3)', padding: 24 }}>{daten.zeilen.length ? 'Kein Artikel passt zu Suche und Filter.' : 'Hier liegt nichts.'}</td></tr>}
               </tbody>
             </table>
           </div>

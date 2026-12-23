@@ -54,6 +54,7 @@ async function bestand(nr) {
             SUM(CASE WHEN zustand = 'voll' THEN menge ELSE 0 END) AS voll,
             SUM(CASE WHEN zustand = 'leer' THEN menge ELSE 0 END) AS leer,
             SUM(CASE WHEN zustand = 'stueck' THEN menge ELSE 0 END) AS stueck,
+            SUM(CASE WHEN zustand = 'defekt' THEN menge ELSE 0 END) AS defekt,
             MAX(wirksam_am) AS letzte
        FROM lager_bewegung WHERE artikel_id = ? GROUP BY lager_ort_id`, [a.id]);
   const [res] = await pool.query(
@@ -68,7 +69,7 @@ async function bestand(nr) {
     .filter((o) => proOrt.has(Number(o.id)) || reserviert.has(Number(o.id)) || schwellen.has(Number(o.id)))
     .map((o) => {
       const s = proOrt.get(Number(o.id)) || {};
-      const z = { voll: Number(s.voll) || 0, leer: Number(s.leer) || 0, stueck: Number(s.stueck) || 0 };
+      const z = { voll: Number(s.voll) || 0, leer: Number(s.leer) || 0, stueck: Number(s.stueck) || 0, defekt: Number(s.defekt) || 0 };
       const r = reserviert.get(Number(o.id)) || 0;
       const sw = schwellen.get(Number(o.id));
       return {

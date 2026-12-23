@@ -116,7 +116,7 @@ function erstelleWawiRouter({ store, abgleich, reservierung, warnung, artikel, b
     // alle=1: Artikel, die hier nie gebucht wurden (auch mit 0 gezählte), mit Bestand 0 dazu, z. B. für „Mit Mindestbestand“
     const da = new Set(gebucht.map((z) => Number(z.artikel_id)));
     const zeilen = [...gebucht, ...stamm.filter((a) => a.aktiv && !da.has(Number(a.id)))
-      .map((a) => ({ artikel_id: a.id, artikel_nr: a.artikel_nr, bezeichnung: a.bezeichnung, typ: a.typ, gasart: a.gasart, voll: 0, leer: 0, stueck: 0, letzte: null }))];
+      .map((a) => ({ artikel_id: a.id, artikel_nr: a.artikel_nr, bezeichnung: a.bezeichnung, typ: a.typ, gasart: a.gasart, voll: 0, leer: 0, stueck: 0, defekt: 0, letzte: null }))];
     if (stamm.length) zeilen.sort((a, b) => String(a.artikel_nr).localeCompare(String(b.artikel_nr)));
     res.json({
       ort: { ...ort, aktiv: !!ort.aktiv },
@@ -180,8 +180,10 @@ function erstelleWawiRouter({ store, abgleich, reservierung, warnung, artikel, b
       if (!a) return null; // nicht mehr im Stamm oder ohne Bestandsführung: nicht zählbar
       const b = soll.get(aid);
       return {
-        artikel_id: aid, artikel_nr: a.artikel_nr, bezeichnung: a.bezeichnung, typ: a.typ, gasart: a.gasart, zustaende: a.zustaende,
-        soll: { voll: b?.voll || 0, leer: b?.leer || 0, stueck: b?.stueck || 0 },
+        artikel_id: aid, artikel_nr: a.artikel_nr, bezeichnung: a.bezeichnung, typ: a.typ, gasart: a.gasart,
+        // Defekte nur, wo welche liegen; sonst holt die Seite das Feld auf Wunsch dazu (#734)
+        zustaende: b?.defekt ? [...a.zustaende, 'defekt'] : a.zustaende, defektMoeglich: !!a.defektMoeglich,
+        soll: { voll: b?.voll || 0, leer: b?.leer || 0, stueck: b?.stueck || 0, defekt: b?.defekt || 0 },
         mindest: schwellen.get(aid)?.mindest ?? null, reserviert: reserviert.get(aid) ?? null,
       };
     }).filter(Boolean).sort((x, y) => (y.mindest != null) - (x.mindest != null) || x.artikel_nr.localeCompare(y.artikel_nr));

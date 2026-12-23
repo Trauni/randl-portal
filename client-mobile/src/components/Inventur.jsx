@@ -5,7 +5,7 @@ import { Plus } from 'lucide-react'
 // je Artikel gezählt, bei Außenlagern „davon reserviert“, „nachliefern“ live. Gebucht wird nur die Differenz.
 // Suchfeld: filtert die Liste und fügt jeden Artikel mit Bestand hinzu, der an diesem Ort noch nicht steht (Soll 0).
 
-const ZUSTAND = { voll: 'Voll', leer: 'Leergut', stueck: 'Stück' }
+const ZUSTAND = { voll: 'Voll', leer: 'Leergut', stueck: 'Stück', defekt: 'Defekt' }
 const MIT_BESTAND = ['lager', 'aussenlager', 'fahrzeug']
 const basis = (typ) => (typ === 'F' ? 'voll' : typ === 'P' ? 'leer' : 'stueck')
 const zahl = (v) => (v === '' || v == null ? null : Number(String(v).replace(',', '.')))
@@ -64,9 +64,12 @@ export default function Inventur({ startOrtId = null, titel = 'Inventur' }) {
   const imZaehlen = new Set((zeilen || []).map((z) => z.artikel_nr))
   const zumHinzufuegen = q ? stamm.filter((a) => !imZaehlen.has(a.artikel_nr) && passt(a)).slice(0, 15) : []
   const hinzufuegen = (a) => {
-    setZeilen((zs) => [{ artikel_id: a.id, artikel_nr: a.artikel_nr, bezeichnung: a.bezeichnung, typ: a.typ, gasart: a.gasart, zustaende: a.zustaende, soll: { voll: 0, leer: 0, stueck: 0 }, mindest: null, reserviert: null }, ...zs])
+    setZeilen((zs) => [{ artikel_id: a.id, artikel_nr: a.artikel_nr, bezeichnung: a.bezeichnung, typ: a.typ, gasart: a.gasart, zustaende: a.zustaende, defektMoeglich: a.defektMoeglich, soll: { voll: 0, leer: 0, stueck: 0, defekt: 0 }, mindest: null, reserviert: null }, ...zs])
     setSuche('')
   }
+
+  // Feld „Defekt“ nur auf Wunsch, die Karte bleibt sonst kurz (#734)
+  const defektDazu = (nr) => setZeilen((zs) => zs.map((z) => (z.artikel_nr === nr ? { ...z, zustaende: [...z.zustaende, 'defekt'] } : z)))
 
   const buchen = async () => {
     setBusy(true); setFehler('')
@@ -149,6 +152,9 @@ export default function Inventur({ startOrtId = null, titel = 'Inventur' }) {
                       </label>
                     )}
                   </div>
+                  {z.defektMoeglich && !z.zustaende.includes('defekt') && (
+                    <button type="button" className="link-btn" onClick={() => defektDazu(z.artikel_nr)}><Plus size={16} /><span>Defekte zählen</span></button>
+                  )}
                   {n != null && <span className={`card-sub${n > 0 ? ' wert-warn' : ''}`}>Nachliefern: {n}</span>}
                 </li>
               )

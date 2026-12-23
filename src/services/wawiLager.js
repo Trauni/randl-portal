@@ -120,7 +120,7 @@ async function artikelMitBestand() {
   const karte = await artikelKarte();
   return Object.values(karte).filter(R.fuehrtBestand)
     .map((a) => ({ id: a.id, artikel_nr: a.artikel_nr, bezeichnung: a.bezeichnung, typ: a.typ, gasart: a.gasart, aktiv: !!a.aktiv,
-      pfand_artikel_nr: a.pfand_artikel_nr || null, leergut_artikel_nr: a.typ === 'F' ? R.leergutArtikelNr(a) : null, zustaende: R.zustaendeVon(a) }))
+      pfand_artikel_nr: a.pfand_artikel_nr || null, leergut_artikel_nr: a.typ === 'F' ? R.leergutArtikelNr(a) : null, zustaende: R.zustaendeVon(a), defektMoeglich: R.kannDefekt(a) }))
     .sort((x, y) => x.artikel_nr.localeCompare(y.artikel_nr));
 }
 
@@ -132,13 +132,14 @@ async function summen(conn, ortIds) {
   return rows;
 }
 
-/** Bestand je Artikel an einem Ort: [{ artikel_nr, bezeichnung, typ, gasart, voll, leer, stueck, letzte }] */
+/** Bestand je Artikel an einem Ort: [{ artikel_nr, bezeichnung, typ, gasart, voll, leer, stueck, defekt, letzte }] */
 async function bestand(ortId) {
   const [rows] = await getPool().query(
     `SELECT b.artikel_id, MAX(b.artikel_nr) AS artikel_nr_abbild, a.artikel_nr, a.bezeichnung, a.typ, a.gasart,
             SUM(CASE WHEN b.zustand = 'voll' THEN b.menge ELSE 0 END) AS voll,
             SUM(CASE WHEN b.zustand = 'leer' THEN b.menge ELSE 0 END) AS leer,
             SUM(CASE WHEN b.zustand = 'stueck' THEN b.menge ELSE 0 END) AS stueck,
+            SUM(CASE WHEN b.zustand = 'defekt' THEN b.menge ELSE 0 END) AS defekt,
             MAX(b.gebucht_am) AS letzte
        FROM lager_bewegung b LEFT JOIN gas_artikel a ON a.id = b.artikel_id
       WHERE b.lager_ort_id = ?
@@ -146,7 +147,7 @@ async function bestand(ortId) {
       ORDER BY COALESCE(a.artikel_nr, MAX(b.artikel_nr))`, [Number(ortId)]);
   return rows.map((r) => ({
     artikel_id: r.artikel_id, artikel_nr: r.artikel_nr || r.artikel_nr_abbild, bezeichnung: r.bezeichnung || '(nicht mehr im Stamm)',
-    typ: r.typ, gasart: r.gasart, voll: Number(r.voll), leer: Number(r.leer), stueck: Number(r.stueck), letzte: r.letzte,
+    typ: r.typ, gasart: r.gasart, voll: Number(r.voll), leer: Number(r.leer), stueck: Number(r.stueck), defekt: Number(r.defekt) || 0, letzte: r.letzte,
   }));
 }
 
@@ -197,6 +198,11 @@ function kopfSpalten(e) {
     if (!grund) throw new R.WawiFehler('Grund fehlt (zum Beispiel „Ventil defekt“ oder „nach Fest nicht zurück“)');
     return { quelle: 'hand', quelle_ref: text(e.projekt, 60), kunde_nr: null, grund };
   }
+  if (e.art === 'tausch') return { quelle: 'hand', quelle_ref: text(e.beleg, 60), kunde_nr: text(e.kunde, 20), grund: 'Tausch defekt' };
+  if (e.art === 'anlieferant') {
+    const lieferant = text(e.lieferant, 120);
+    return { quelle: 'hand', quelle_ref: text(e.lieferschein, 60), kunde_nr: null, grund: `Defekt an Lieferant${lieferant ? `: ${lieferant}` : ''}` };
+  }
   const von = text(e.gezaehltVon, 120);
   return { quelle: 'inventur', quelle_ref: null, kunde_nr: null, grund: von ? `gezählt von ${von}` : null };
 }
@@ -205,7 +211,7 @@ function kopfSpalten(e) {
  * Inventur als Datensatz (PR 7) und „davon reserviert“ als Reservierung von Hand je Artikel und Ort
  * (Kennung zaehlung-<Ort>, fällig in 7 Tagen, damit sie bis zur nächsten Wochenzählung trägt). 0 hebt sie auf.
  */
-async function schreibeInventur(conn, { vorgangId, ortId, wirksam, e, inventur, user, vonName }) {
+async function schreibeInventur(conn, { vorgangId, ortId, wirksam, e, inventur, artikel, user, vonName }) {
   const [ins] = await conn.query(
     `INSERT INTO lager_inventur (vorgang_id, lager_ort_id, wirksam_am, gezaehlt_von, notiz, positionen, differenzen, von_id, von_name)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -218,7 +224,7 @@ async function schreibeInventur(conn, { vorgangId, ortId, wirksam, e, inventur, 
   }
   const ref = `zaehlung-${ortId}`;
   const faellig = RR.plusTage(RR.tag(wirksam), 7);
-  for (const z of inventur.filter((x) => x.reserviert != null)) {
+  for (const z of I.reservierungenAus(e.gezaehlt, artikel)) {
     if (z.reserviert > 0) {
       await conn.query(
         `INSERT INTO lager_reservierung (artikel_id, artikel_nr, lager_ort_id, menge, faellig_am, quelle, quelle_ref, notiz, status, von_name)
@@ -360,11 +366,11 @@ async function buche(eingabe, user = {}, { vorschau = false, jetzt = new Date(),
       await conn.query(
         `INSERT INTO lager_bewegung (vorgang_id, wirksam_am, art, artikel_id, artikel_nr, lager_ort_id, zustand, menge,
            kunde_nr, quelle, quelle_ref, bereich, zweck, grund, einstand_cent, von_id, von_name) VALUES ?`,
-        [zeilen.map((z) => [vorgangId, wirksam, e.art, z.artikelId, z.artikelNr, z.lagerOrtId, z.zustand, z.menge,
+        [zeilen.map((z) => [vorgangId, wirksam, R.ARTEN_HAND[e.art].journalArt || e.art, z.artikelId, z.artikelNr, z.lagerOrtId, z.zustand, z.menge,
           kopf.kunde_nr, kopf.quelle, kopf.quelle_ref, kopf.bereich || null, kopf.zweck || null, grund(z), einstand(z), user.id || null, vonName])]);
     }
     if (e.art === 'inventur') {
-      await schreibeInventur(conn, { vorgangId, ortId: Number(e.lagerOrtId), wirksam, e, inventur, user, vonName });
+      await schreibeInventur(conn, { vorgangId, ortId: Number(e.lagerOrtId), wirksam, e, inventur, artikel, user, vonName });
       await conn.query('UPDATE lager_ort SET gezaehlt_am = ?, gezaehlt_von = ? WHERE id = ?', [wirksam, vonName, Number(e.lagerOrtId)]);
     }
     await conn.commit();

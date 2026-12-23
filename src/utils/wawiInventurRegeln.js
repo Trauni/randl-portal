@@ -73,6 +73,17 @@ function inventurZeilenKopf(gezaehlt, eingabe, artikel, mindest = new Map()) {
   });
 }
 
+/**
+ * „davon reserviert“ je gezählter Position, unabhängig davon, welcher Zustand gezählt wurde (#734: auch nur Defekte).
+ * @returns [{ artikelId, artikelNr, reserviert }]
+ */
+function reservierungenAus(eingabe, artikel) {
+  return (eingabe || []).map((p, i) => {
+    const a = artikel[String(p.artikelNr || '').trim()];
+    return { artikelId: a?.id, artikelNr: a?.artikel_nr, reserviert: pruefeReserviert(p.reserviert, `Position ${i + 1}`) };
+  }).filter((r) => r.artikelId && r.reserviert != null);
+}
+
 const normal = (s) => String(s || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]/g, '');
 
 /**
@@ -98,4 +109,4 @@ function inventurMarkdown(kopf, zeilen) {
   return md;
 }
 
-module.exports = { nachliefern, basisZustand, ueberfaellig, pruefeReserviert, inventurZeilenKopf, inventurMarkdown, normal };
+module.exports = { nachliefern, basisZustand, ueberfaellig, pruefeReserviert, inventurZeilenKopf, reservierungenAus, inventurMarkdown, normal };
