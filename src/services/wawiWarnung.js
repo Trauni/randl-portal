@@ -296,13 +296,14 @@ async function uebersicht({ jetzt = new Date(), reservierung, darfEinstellungen 
     { key: 'bild', anzahl: ohneBild, text: 'Artikel mit Bestandsführung ohne Bild', link: '/wawi/pflege?liste=bild', ton: 'mute' },
   ].filter((z) => z.anzahl > 0);
 
-  // Fahrzeuge: voll und Leergut
+  // Fahrzeuge: voll, Leergut und Defekte
   const fahrzeuge = orte.filter((o) => o.aktiv && o.art === 'fahrzeug');
   const [fz] = fahrzeuge.length ? await pool.query(
-    `SELECT lager_ort_id, SUM(CASE WHEN zustand = 'voll' THEN menge ELSE 0 END) AS voll, SUM(CASE WHEN zustand = 'leer' THEN menge ELSE 0 END) AS leer
+    `SELECT lager_ort_id, SUM(CASE WHEN zustand = 'voll' THEN menge ELSE 0 END) AS voll, SUM(CASE WHEN zustand = 'leer' THEN menge ELSE 0 END) AS leer,
+            SUM(CASE WHEN zustand = 'defekt' THEN menge ELSE 0 END) AS defekt
        FROM lager_bewegung WHERE lager_ort_id IN (?) GROUP BY lager_ort_id`, [fahrzeuge.map((o) => o.id)]) : [[]];
   const fzMap = new Map(fz.map((r) => [r.lager_ort_id, r]));
-  const unterwegs = fahrzeuge.map((o) => ({ id: o.id, name: o.name, fahrzeug: o.fahrzeug, gezaehlt: !!o.gezaehlt_am, voll: n(fzMap.get(o.id)?.voll), leer: n(fzMap.get(o.id)?.leer) }));
+  const unterwegs = fahrzeuge.map((o) => ({ id: o.id, name: o.name, fahrzeug: o.fahrzeug, gezaehlt: !!o.gezaehlt_am, voll: n(fzMap.get(o.id)?.voll), leer: n(fzMap.get(o.id)?.leer), defekt: n(fzMap.get(o.id)?.defekt) }));
 
   return {
     kennzahlen: {

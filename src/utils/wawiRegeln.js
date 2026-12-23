@@ -8,6 +8,7 @@
  *   voll    an der Füllung (Typ F)
  *   leer    am Pfandartikel der Füllung, ohne Pfandartikel an der Füllung selbst (Regel #645 wie in der Ladeliste);
  *           ein Pfandartikel (Typ P) selbst hat nur „leer“
+ *   defekt  kaputte Flasche, an der Füllung (#734): nie verkaufbar, nie Leergut
  *   stueck  alles ohne Flaschenkreislauf (Nutzung S, Zubehör Z, später Material und Mietartikel)
  */
 
@@ -47,6 +48,12 @@ function zustaendeVon(a) {
   return ['stueck'];
 }
 
+/** Defekte Flaschen (#734) gibt es nur an Füllungen; auch dann, wenn Pfand keinen Bestand führt. */
+const kannDefekt = (a) => a?.typ === 'F';
+
+/** Tausch defekt (#734) an einem Ort: volle gehen ab, defekte kommen dazu. Die Mengen sind unabhängig. */
+const tauschMengen = (voll, defekt) => [['voll', -voll], ['defekt', defekt]].filter(([, m]) => m);
+
 // Lagerorte: wer hat einen eigenen, gezählten Bestand
 const ORT_ARTEN = ['lager', 'aussenlager', 'fahrzeug', 'lieferant', 'zaehler'];
 const ORT_MIT_BESTAND = new Set(['lager', 'aussenlager', 'fahrzeug']);
@@ -62,6 +69,8 @@ const ARTEN_HAND = {
   inventur: { name: 'Inventur', recht: 'lager.inventur' },
   eigenverbrauch: { name: 'Eigenverbrauch', recht: 'lager.entnahme' }, // PR 6
   schwund: { name: 'Schwund und Defekt', recht: 'lager.buchen' }, // PR 6
+  tausch: { name: 'Tausch defekt', recht: 'lager.buchen' }, // #734
+  anlieferant: { name: 'Defekte an Lieferant', recht: 'lager.buchen', journalArt: 'abgang' }, // #734
 };
 
 /** Bereiche, denen ein Eigenverbrauch zugerechnet wird (HANDOFF 7, Eigenverbrauch am Handy). */
@@ -86,6 +95,7 @@ const runde = (n) => Math.round(n * 100) / 100;
  * Zeilen einer Buchung von Hand (ohne Inventur).
  * eingabe: { art, lagerOrtId, vonOrtId, nachOrtId, positionen: [{ artikelNr, menge1, menge2 }] }
  *   menge1 = voll (bzw. Stück), menge2 = Leergut
+ *   Defekte (#734): beim Tausch menge2, an den Lieferanten menge1, bei der Umlagerung menge3 (von → nach)
  * artikel: { [artikel_nr]: Zeile aus gas_artikel mit id, typ, pfand_artikel_nr, bestand_fuehren }
  * orte:    { [id]: Zeile aus lager_ort } ; fuellenOrtId: Zähler „Beim Füllen“ (für den Wareneingang)
  * @returns [{ artikelNr, artikelId, lagerOrtId, zustand, menge }] mit Vorzeichen, ohne Nullzeilen
@@ -136,12 +146,15 @@ function zeilenAusBuchung(eingabe, artikel, orte, { fuellenOrtId = null } = {}) 
     const m1 = menge(p.menge1, `${wo}, ${a.typ === 'F' ? 'voll' : 'Menge'}`);
     // Schwund: menge2 = „davon defekt“, bei jedem Typ; sonst Leergut, nur bei Füllungen
     const m2 = art === 'schwund' ? menge(p.menge2, `${wo}, davon defekt`) : a.typ === 'F' ? menge(p.menge2, `${wo}, Leergut`) : 0;
-    if (!m1 && !m2) throw new WawiFehler(`${wo}: keine Menge`);
+    const m3 = art === 'umlagerung' ? menge(p.menge3, `${wo}, defekt`) : 0;
+    if ((art === 'tausch' || art === 'anlieferant' || m3) && !kannDefekt(a)) throw new WawiFehler(`${wo}: ${a.artikel_nr} ist keine Füllung, Defekte gibt es nur an Füllungen`);
+    if (m3 && von.art === 'lieferant') throw new WawiFehler(`${wo}: Von ${von.name} kommen keine Defekten`);
+    if (!m1 && !m2 && !m3) throw new WawiFehler(`${wo}: keine Menge`);
     if (art === 'schwund' && !m1) throw new WawiFehler(`${wo}: Menge fehlt`);
     if (art === 'schwund' && m2 > m1) throw new WawiFehler(`${wo}: „davon defekt“ ist größer als die Menge`);
     // Füllung: voll an ihr selbst, Leergut am Pfandartikel. Pfandartikel: nur leer. Sonst Stück.
     const z1 = a.typ === 'F' ? 'voll' : a.typ === 'P' ? 'leer' : 'stueck';
-    const l = a.typ === 'F' && m2 && art !== 'schwund' ? leerArtikel(a) : null;
+    const l = a.typ === 'F' && m2 && art !== 'schwund' && art !== 'tausch' ? leerArtikel(a) : null;
 
     if (art === 'eingang') {
       // voll plus am Lager; mitgegebenes Leergut minus am Lager und plus „beim Füllen“
@@ -159,6 +172,11 @@ function zeilenAusBuchung(eingabe, artikel, orte, { fuellenOrtId = null } = {}) 
       // Ware geht von → nach, Leergut kommt nach → von zurück
       plus(a, von.id, z1, -m1); plus(a, nach.id, z1, m1);
       if (l) { plus(l, nach.id, 'leer', -m2); plus(l, von.id, 'leer', m2); }
+      plus(a, von.id, 'defekt', -m3); plus(a, nach.id, 'defekt', m3);
+    } else if (art === 'tausch') {
+      for (const [zustand, m] of tauschMengen(m1, m2)) plus(a, lager.id, zustand, m);
+    } else if (art === 'anlieferant') {
+      plus(a, lager.id, 'defekt', -m1);
     }
   }
   if (!zeilen.length) throw new WawiFehler('Die Buchung ergibt keine Bewegung');
@@ -169,7 +187,8 @@ const schluessel = (artikelId, lagerOrtId, zustand) => `${artikelId}|${lagerOrtI
 
 /**
  * Inventur an einem Lagerort: gebucht wird nur die Differenz zum Soll (Summe der Buchungen).
- * gezaehlt: [{ artikelNr, voll?, leer?, stueck? }] – nur die gezählten Artikel; was nicht in der Liste steht, bleibt.
+ * gezaehlt: [{ artikelNr, voll?, leer?, stueck?, defekt? }] – nur die gezählten Artikel; was nicht in der Liste steht, bleibt.
+ * Ein leeres Feld neben einem ausgefüllten ist nicht gezählt und bleibt ebenfalls (#734).
  * soll: { 'artikelId|ortId|zustand': Menge }
  * @returns { zeilen: [... wie oben, nur Differenzen ≠ 0], gezaehlt: [{ artikelNr, zustand, soll, ist, differenz }] }
  */
@@ -187,7 +206,10 @@ function inventurZeilen({ ort, gezaehlt }, artikel, soll) {
     const wo = `Position ${i + 1}`;
     if (!a) throw new WawiFehler(`${wo}: Artikel ${p.artikelNr || '(leer)'} gibt es nicht im Stamm`);
     if (!fuehrtBestand(a)) throw new WawiFehler(`${wo}: ${a.artikel_nr} führt keinen Bestand`);
-    for (const zustand of zustaendeVon(a)) {
+    const angegeben = (z) => p[z] !== undefined && p[z] !== null && p[z] !== '';
+    const defekt = kannDefekt(a) && angegeben('defekt') ? ['defekt'] : [];
+    const teilweise = defekt.length || zustaendeVon(a).some(angegeben);
+    for (const zustand of [...zustaendeVon(a).filter((z) => !teilweise || angegeben(z)), ...defekt]) {
       const k = schluessel(a.id, ort.id, zustand);
       if (gesehen.has(k)) throw new WawiFehler(`${a.artikel_nr} steht doppelt in der Inventur`);
       gesehen.add(k);
@@ -398,7 +420,7 @@ function journalAlsCsv(zeilen, { einstand = false } = {}) {
 }
 
 module.exports = {
-  fuehrtBestand, leergutArtikelNr, zustaendeVon, hatBestand, brauchtZaehlung,
+  fuehrtBestand, leergutArtikelNr, zustaendeVon, kannDefekt, tauschMengen, hatBestand, brauchtZaehlung,
   zeilenAusBuchung, inventurZeilen, sollKarte, bestandDanach, menge,
   SCHALTER, SCHALTER_AENDERBAR, pruefeSchalter, personenListe, sichtbarFuer, pruefeBuchenAb, wirksameSchalter, pruefeOrt, ortSchluessel,
   journalAlsCsv, ARTEN_HAND, BEREICHE, einstandCent, ORT_ARTEN, WawiFehler, TYPEN_MIT_BESTAND, BESTAND_TYPEN, setzeTypenMitBestand,

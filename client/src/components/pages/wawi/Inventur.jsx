@@ -16,6 +16,7 @@ function Zaehlen({ ort, onGebucht }) {
   const [vorlage, setVorlage] = useState(null);
   const [werte, setWerte] = useState({});
   const [extra, setExtra] = useState([]);
+  const [mitDefekt, setMitDefekt] = useState(new Set()); // Artikel, bei denen „defekt“ dazugeholt wurde (#734)
   const [neuNr, setNeuNr] = useState('');
   const [artikel, setArtikel] = useState([]);
   const [kopf, setKopf] = useState({ gezaehltVon: '', datum: heute(), notiz: '' });
@@ -25,7 +26,7 @@ function Zaehlen({ ort, onGebucht }) {
   const mitReserviert = ort.art === 'aussenlager';
 
   const laden = useCallback(() => {
-    setVorlage(null); setWerte({}); setExtra([]);
+    setVorlage(null); setWerte({}); setExtra([]); setMitDefekt(new Set());
     wawi(`/inventur/vorlage?ort=${ort.id}`).then((d) => {
       setVorlage(d.zeilen);
       // „davon reserviert“ der letzten Zählung vorbelegen
@@ -35,7 +36,7 @@ function Zaehlen({ ort, onGebucht }) {
   useEffect(() => { laden(); }, [laden]);
   useEffect(() => { wawi('/artikel').then((d) => setArtikel(d.artikel)).catch(() => {}); }, []);
 
-  const zeilen = useMemo(() => [...(vorlage || []), ...extra], [vorlage, extra]);
+  const zeilen = useMemo(() => [...(vorlage || []), ...extra].map((z) => (mitDefekt.has(z.artikel_nr) && !z.zustaende.includes('defekt') ? { ...z, zustaende: [...z.zustaende, 'defekt'] } : z)), [vorlage, extra, mitDefekt]);
   const setW = (nr, f, v) => setWerte((w) => ({ ...w, [nr]: { ...w[nr], [f]: v } }));
   const gezaehlt = zeilen.filter((z) => z.zustaende.some((s) => (werte[z.artikel_nr]?.[s] ?? '') !== ''));
   const summeNach = gezaehlt.reduce((s, z) => s + (nachliefern(z.mindest, zahlOderNull(werte[z.artikel_nr]?.[basis(z.typ)]), zahlOderNull(werte[z.artikel_nr]?.reserviert)) || 0), 0);
@@ -44,7 +45,7 @@ function Zaehlen({ ort, onGebucht }) {
     const a = artikel.find((x) => x.artikel_nr === neuNr.trim());
     if (!a) { setFehler(`Artikel ${neuNr} nicht gefunden oder ohne Bestand`); return; }
     if (zeilen.some((z) => z.artikel_nr === a.artikel_nr)) { setNeuNr(''); return; }
-    setExtra((x) => [...x, { artikel_id: a.id, artikel_nr: a.artikel_nr, bezeichnung: a.bezeichnung, typ: a.typ, gasart: a.gasart, zustaende: a.zustaende, soll: { voll: 0, leer: 0, stueck: 0 }, mindest: null, reserviert: null }]);
+    setExtra((x) => [...x, { artikel_id: a.id, artikel_nr: a.artikel_nr, bezeichnung: a.bezeichnung, typ: a.typ, gasart: a.gasart, zustaende: a.zustaende, defektMoeglich: a.defektMoeglich, soll: { voll: 0, leer: 0, stueck: 0, defekt: 0 }, mindest: null, reserviert: null }]);
     setNeuNr(''); setFehler('');
   };
 
@@ -102,7 +103,8 @@ function Zaehlen({ ort, onGebucht }) {
                     <td rowSpan={z.zustaende.length}>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
                         <GasCylinder gasart={z.gasart} typ={z.typ} />
-                        <span><b>{z.artikel_nr}</b><div className="ui-table-sub">{z.bezeichnung}</div></span>
+                        <span><b>{z.artikel_nr}</b><div className="ui-table-sub">{z.bezeichnung}</div>
+                          {z.defektMoeglich && !z.zustaende.includes('defekt') && <button type="button" className="btn btn-secondary btn-sm" style={{ marginTop: 4 }} onClick={() => setMitDefekt((m) => new Set(m).add(z.artikel_nr))}>+ Defekte zählen</button>}</span>
                       </span>
                     </td>
                   )}

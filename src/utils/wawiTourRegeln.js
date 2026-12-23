@@ -15,7 +15,7 @@
  *
  * Zustände wie überall (wawiRegeln.js): Füllung voll, Leergut am Pfandartikel, Pfandartikel leer, sonst Stück.
  */
-const { fuehrtBestand, leergutArtikelNr, hatBestand } = require('./wawiRegeln');
+const { fuehrtBestand, leergutArtikelNr, hatBestand, kannDefekt, tauschMengen } = require('./wawiRegeln');
 const { alterOrtDerQuittung, sollAusBeleg, fahrzeugSchluessel } = require('./wawiAbgleichRegeln');
 const { zuladungenAnsicht } = require('../services/fahrerZuladungen');
 const { rechneBestand } = require('../services/fahrerBestand');
@@ -59,10 +59,11 @@ const amFahrzeugGebucht = (belege, kontext) => (belege || []).filter((b) => !alt
  * stopps:     [{ status, positionen: [{ artikel_nr, soll_menge }] }]
  * zuladungen: Zeilen aus fahrer_ereignis (tour.zugeladen, status ok): [{ uuid, geraet_zeit, payload }]
  * belege:     Belege der Tour mit Positionen: [{ ...beleg, positionen: [...], ist, grund: Journalzeilen und Vermerk des Beleg-Abgleichs (nur Quittungen) }]
+ * tausche:    getauschte Defekte der Tour (#734): [{ storniert_am, positionen: [{ artikel_nr, voll, defekt }] }]; liefert der Tablet-Empfang
  * artikel, kontext wie in wawiAbgleichRegeln (kontext zusätzlich ladebasisOrte: Map(ladebasis_id → Ort))
  * @returns { zeilen: [{ teil, artikelId, artikelNr, lagerOrtId, zustand, menge }], grund, offen, orte }
  */
-function sollAusTour({ tour, stopps, zuladungen, belege }, artikel, kontext) {
+function sollAusTour({ tour, stopps, zuladungen, belege, tausche }, artikel, kontext) {
   if (!istGeladen(tour)) return { zeilen: [], grund: null, offen: [], orte: null };
   const { fahrzeug, basis, grund } = orteVonTour(tour, kontext);
   if (grund) return { zeilen: [], grund, offen: [], orte: null };
@@ -132,6 +133,14 @@ function sollAusTour({ tour, stopps, zuladungen, belege }, artikel, kontext) {
       s.offen.forEach((o) => offen.add(o));
       for (const z of s.zeilen) if (z.lagerOrtId === fahrzeug.id) dazu(z.artikelId, z.artikelNr, z.zustand, z.menge);
     }
+    // Tausch: unbenutzte volle bleiben im Rest und kommen als voll zurück, Defekte als defekt
+    for (const t of tausche || []) {
+      if (t.storniert_am) continue;
+      for (const p of t.positionen || []) {
+        const a = artikelVon(p.artikel_nr);
+        if (a && kannDefekt(a)) for (const [zustand, m] of tauschMengen(zahl(p.voll), zahl(p.defekt))) dazu(a.id, a.artikel_nr, zustand, m);
+      }
+    }
     for (const r of rest.values()) {
       if (!r.menge) continue;
       plus('rueckladung', { id: r.artikelId, artikel_nr: r.artikelNr }, fahrzeug.id, r.zustand, -r.menge);
@@ -160,7 +169,7 @@ function differenzTour(soll, ist) {
  * Vergleich der Rückladung mit der Fahrzeugansicht des Büros (rechneBestand, #639): voll je Füllung und Leergut je
  * Leergut-Artikel. Zubehör zählt dort nicht und wird hier nicht verglichen. Liefert Hinweise, leer = gleich.
  */
-function vergleicheMitFahrzeugansicht({ stopps, zuladungen, belege }, artikel, rueckladung, fahrzeugId) {
+function vergleicheMitFahrzeugansicht({ stopps, zuladungen, belege, tausche }, artikel, rueckladung, fahrzeugId) {
   const geliefert = new Map();
   for (const b of belege || []) {
     if (b.storniert_am) continue;
@@ -169,6 +178,14 @@ function vergleicheMitFahrzeugansicht({ stopps, zuladungen, belege }, artikel, r
       const g = geliefert.get(p.artikel_nr) || { artikelNr: p.artikel_nr, geliefert: 0, leergut: 0 };
       g.geliefert += zahl(p.geliefert_korr ?? p.geliefert);
       g.leergut += zahl(p.leergut_korr ?? p.leergut);
+      geliefert.set(p.artikel_nr, g);
+    }
+  }
+  for (const t of tausche || []) {
+    if (t.storniert_am) continue;
+    for (const p of t.positionen || []) {
+      const g = geliefert.get(p.artikel_nr) || { artikelNr: p.artikel_nr, geliefert: 0, leergut: 0 };
+      g.geliefert += zahl(p.voll);
       geliefert.set(p.artikel_nr, g);
     }
   }
@@ -190,7 +207,7 @@ function vergleicheMitFahrzeugansicht({ stopps, zuladungen, belege }, artikel, r
   for (const z of rueckladung) {
     if (z.lagerOrtId !== fahrzeugId) continue;
     const a = artikel[z.artikelNr];
-    if (!a || (z.zustand === 'stueck')) continue;
+    if (!a || z.zustand === 'stueck' || z.zustand === 'defekt') continue;
     ist.set(`${z.artikelNr}|${z.zustand}`, (ist.get(`${z.artikelNr}|${z.zustand}`) || 0) - z.menge);
   }
   const hinweise = [];

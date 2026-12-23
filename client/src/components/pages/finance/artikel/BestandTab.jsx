@@ -11,8 +11,8 @@ export default function BestandTab({ nr }) {
   if (fehler) return <div className="alert alert-error" style={{ marginTop: 12 }}>✗ {fehler}</div>;
   if (!d) return <p style={{ color: 'var(--text3)' }}>Lade …</p>;
   const typ = d.artikel.typ;
-  const spalten = typ === 'F' ? ['voll', 'leer'] : typ === 'P' ? ['leer'] : ['stueck'];
-  const NAME = { voll: 'voll', leer: 'Leergut', stueck: 'Stück' };
+  const spalten = typ === 'F' ? ['voll', 'leer', ...(d.zeilen.some((z) => z.defekt) ? ['defekt'] : [])] : typ === 'P' ? ['leer'] : ['stueck'];
+  const NAME = { voll: 'voll', leer: 'Leergut', stueck: 'Stück', defekt: 'defekt' };
   return (
     <div>
       <p className="ui-table-sub" style={{ margin: '12px 0' }}>

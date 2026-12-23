@@ -187,6 +187,7 @@ Geschäftsführung hat über `ALL_AREAS` automatisch alles.
 
 - **Voll:** Summe der Buchungen mit Zustand `voll` an einem Lagerort. Geführt am Füllungs-Artikel.
 - **Leergut:** Zustand `leer`. Geführt am Pfandartikel der Füllung; hat die Füllung keinen, an der Füllung selbst. Das ist dieselbe Regel wie in der Ladeliste (#645). Dafür die vorhandene Logik verwenden, nicht neu schreiben.
+- **Defekt (#734):** Zustand `defekt`, geführt an der Füllung (auch wenn Pfand keinen Bestand führt). Zählt nie als verfügbar und nie als Leergut. Zugang durch „Tausch defekt“ oder Inventur, Abgang durch „Defekte an Lieferant“.
 - **Stück:** Zustand `stueck` für alles ohne Flaschenkreislauf (Zubehör, Material, Mietartikel).
 - **Reserviert:** Summe offener Reservierungen. Mindert nie den Bestand.
 - **Verfügbar** = Voll (oder Stück) minus reserviert. Darf negativ sein und wird dann rot gezeigt.
@@ -233,10 +234,10 @@ lager_bewegung (
   id BIGINT, vorgang_id CHAR(36),   -- fasst die Zeilen einer Buchung zusammen
   gebucht_am DATETIME,              -- Serverzeit
   wirksam_am DATETIME,              -- fachliche Zeit, bei Belegen die Gerätezeit
-  art ENUM('eingang','abgang','umlagerung','eigenverbrauch','inventur','schwund','ruecknahme','korrektur'),
+  art ENUM('eingang','abgang','umlagerung','eigenverbrauch','inventur','schwund','ruecknahme','korrektur','tausch'),
   artikel_id INT, artikel_nr VARCHAR(16),   -- beide als Wert, artikel_nr als Abbild zum Lesen
   lager_ort_id INT,
-  zustand ENUM('voll','leer','stueck'),
+  zustand ENUM('voll','leer','stueck','defekt'),
   menge DECIMAL(10,2),              -- mit Vorzeichen
   kunde_nr VARCHAR(20) NULL,        -- nur für den Zähler „beim Kunden“
   quelle ENUM('hand','beleg','tour','inventur'),   -- aus Rentman entsteht keine Buchung
@@ -284,6 +285,8 @@ Soll je Tour (`quelle = 'tour'`, `quelle_ref = Tour-ID`), gleiche Differenz-Logi
 Seit #727 geht eine Tour nur mit Fahrzeug und Ladebasis in die Freigabe. Das Fahrzeug kommt aus den aktiven Lagerorten der Art `fahrzeug` (gespeichert wird weiter deren Text). Fehlt es an einer Tour, die schon unterwegs oder beendet ist, trägt das Büro es nach; der Fingerabdruck ändert sich, und der Abgleich bucht nach. Wurde die Ladebasis nach dem Tourstart gezählt, warnt die Disposition vorher (`src/utils/tourFahrzeug.js`).
 
 Dazu reine Funktionen `sollAusBeleg(beleg, positionen, artikel, orte)`, `sollAusTour(…)`, `differenz(soll, ist)` mit Tests. Artikel der Typen `D` und `V` und Positionen ohne `artikel_nr` erzeugen keine Bewegung. Fehlt eine Zuordnung (Fahrzeug, Lagerort), wird der Beleg übersprungen, gezählt und unter „Zu erledigen“ genannt; der Lauf läuft weiter.
+
+Getauschte Defekte einer Tour (#734): `sollAusTour` nimmt sie als `tausche` und rechnet sie in die Rückladung, unbenutzte volle als `voll`, kaputte als `defekt`. Die Daten liefert erst der Empfang vom Tablet (#734, PR 3); bis dahin ist die Liste leer.
 
 Bevor an einem Lagerort automatisch gebucht wird, braucht er eine **Anfangsinventur**. Bis dahin zeigt die Bestandsseite „noch nicht gezählt“ statt einer Zahl.
 
@@ -352,10 +355,12 @@ Sollbild ist das Mockup „Randl OS – Warenwirtschaft“ (Artboards 1 bis 10 u
 |---|---|---|---|
 | Wareneingang | Lieferant, Lieferschein, Lagerort, zu Bestellung | voll erhalten, Leergut mitgegeben | voll plus am Lager, Leergut minus am Lager und plus „beim Füllen“ |
 | Abgang | Kunde, Beleg, Lagerort, Datum | voll abgegeben, Leergut zurück | voll minus, Leergut plus |
-| Umlagerung | von, nach, Anlass, Datum | voll, Leergut zurück | zwei Zeilen je Zustand |
+| Umlagerung | von, nach, Anlass, Datum | voll, Leergut zurück, Defekt mitgenommen | zwei Zeilen je Zustand; Defekte gehen in Richtung der Ware |
 | Eigenverbrauch | für Bereich, Zweck, Lagerort, entnommen von | voll entnommen, Leergut zurück | voll minus, Leergut plus, Einstand wird dem Bereich zugerechnet |
-| Inventur | Lagerort, gezählt von, Datum | gezählt voll, gezählt leer | nur die Differenz zum Soll |
-| Schwund und Defekt | Grund, Projekt, Lagerort | Menge, davon defekt | minus |
+| Inventur | Lagerort, gezählt von, Datum | gezählt voll, gezählt leer, gezählt defekt | nur die Differenz zum Soll; ein leeres Feld bleibt ungezählt |
+| Schwund und Defekt | Grund, Projekt, Lagerort | Menge, davon defekt | minus, auch „davon defekt“ ist ganz ausgebucht |
+| Tausch defekt (#734) | Kunde, Beleg, Lagerort | voll hingestellt, defekt zurück | voll minus, defekt plus; ohne Preis, nicht an Lexware |
+| Defekte an Lieferant (#734) | Lieferant, Beleg, Lagerort | Defekte abgegeben | defekt minus; im Journal Art „Abgang“ |
 
 Darunter das Journal: Wann, Art, Artikel, Menge, Lagerort, Auslöser, Wer. Filter Zeitraum, Artikel, Lagerort, Bereich, Quelle (alle, automatisch, von Hand). Export als CSV.
 

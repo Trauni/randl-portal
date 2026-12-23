@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { Panel, Tag } from '../../ui';
 import { wawi, zahl, mitVorzeichen, ZUSTAND, ORT_MIT_BESTAND, BEREICHE } from './wawiApi';
 
-// #682 Neue Buchung: Wareneingang, Abgang, Umlagerung, Eigenverbrauch, Inventur, Schwund und Defekt. Rechts „Was diese
+// #682 Neue Buchung: Wareneingang, Abgang, Umlagerung, Eigenverbrauch, Inventur, Schwund und Defekt,
+// Tausch defekt und Defekte an Lieferant (#734). Rechts „Was diese
 // Buchung bewirkt“ aus der Vorschau des Servers (dieselbe Rechnung wie beim Buchen).
 
 const ARTEN = [
@@ -13,8 +14,20 @@ const ARTEN = [
   { id: 'eigenverbrauch', label: 'Eigenverbrauch', recht: 'entnahme' },
   { id: 'inventur', label: 'Inventur', recht: 'inventur' },
   { id: 'schwund', label: 'Schwund und Defekt', recht: 'buchen' },
+  { id: 'tausch', label: 'Tausch defekt', recht: 'buchen' },
+  { id: 'anlieferant', label: 'Defekte an Lieferant', recht: 'buchen' },
 ];
-const leereZeile = () => ({ schluessel: Math.random().toString(36).slice(2), artikelNr: '', menge1: '', menge2: '', voll: '', leer: '', stueck: '', soll: null });
+// Spalten der Mengen je Art: [Überschrift menge1, menge2, menge3]
+const SPALTEN = {
+  eingang: ['Voll erhalten', 'Leergut mitgegeben'],
+  abgang: ['Voll abgegeben', 'Leergut zurück'],
+  eigenverbrauch: ['Voll / Stück entnommen', 'Leergut zurück'],
+  umlagerung: ['Voll / Stück', 'Leergut zurück', 'Defekt mitgenommen'],
+  schwund: ['Menge', 'davon defekt'],
+  tausch: ['Voll hingestellt', 'Defekt zurück'],
+  anlieferant: ['Defekte abgegeben'],
+};
+const leereZeile = () => ({ schluessel: Math.random().toString(36).slice(2), artikelNr: '', menge1: '', menge2: '', menge3: '', voll: '', leer: '', stueck: '', defekt: '', soll: null });
 const lab = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 14, color: 'var(--text2)' };
 const heute = () => new Date().toLocaleDateString('sv-SE');
 
@@ -40,8 +53,8 @@ export default function BuchungFormular({ rechte, orte, artikel, startArt, start
     setFehler('');
     try {
       const d = await wawi(`/bestand?ort=${kopf.lagerOrtId}`);
-      const neu = d.zeilen.filter((z) => z.voll || z.leer || z.stueck)
-        .map((z) => ({ ...leereZeile(), artikelNr: z.artikel_nr, soll: { voll: z.voll, leer: z.leer, stueck: z.stueck } }));
+      const neu = d.zeilen.filter((z) => z.voll || z.leer || z.stueck || z.defekt)
+        .map((z) => ({ ...leereZeile(), artikelNr: z.artikel_nr, soll: { voll: z.voll, leer: z.leer, stueck: z.stueck, defekt: z.defekt } }));
       setZeilen(neu.length ? [...neu, leereZeile()] : [leereZeile()]);
       if (!neu.length) setMeldung('An diesem Ort ist noch nichts gebucht. Gezählte Artikel unten eintragen.');
     } catch (e) { setFehler(e.message); }
@@ -49,13 +62,13 @@ export default function BuchungFormular({ rechte, orte, artikel, startArt, start
 
   const wechsleArt = (id) => { setArt(id); setVorschau(null); setMeldung(''); setFehler(''); setZeilen([leereZeile()]); };
 
-  const gefuellt = (z) => (art === 'inventur' ? [z.voll, z.leer, z.stueck].some((v) => v !== '') : [z.menge1, z.menge2].some((v) => v !== ''));
+  const gefuellt = (z) => (art === 'inventur' ? [z.voll, z.leer, z.stueck, z.defekt].some((v) => v !== '') : [z.menge1, z.menge2, z.menge3].some((v) => v !== ''));
   const eingabe = useMemo(() => {
     const pos = zeilen.filter((z) => z.artikelNr.trim() && gefuellt(z));
     const basis = { art, datum: kopf.datum, lieferant: kopf.lieferant, lieferschein: kopf.lieferschein, kunde: kopf.kunde, beleg: kopf.beleg, anlass: kopf.anlass, gezaehltVon: kopf.gezaehltVon,
       bereich: kopf.bereich, zweck: kopf.zweck, entnommenVon: kopf.entnommenVon, grund: kopf.grund, projekt: kopf.projekt };
-    if (art === 'inventur') return { ...basis, lagerOrtId: Number(kopf.lagerOrtId) || null, gezaehlt: pos.map((z) => ({ artikelNr: z.artikelNr.trim(), voll: z.voll, leer: z.leer, stueck: z.stueck })) };
-    const p = pos.map((z) => ({ artikelNr: z.artikelNr.trim(), menge1: z.menge1, menge2: z.menge2 }));
+    if (art === 'inventur') return { ...basis, lagerOrtId: Number(kopf.lagerOrtId) || null, gezaehlt: pos.map((z) => ({ artikelNr: z.artikelNr.trim(), voll: z.voll, leer: z.leer, stueck: z.stueck, defekt: z.defekt })) };
+    const p = pos.map((z) => ({ artikelNr: z.artikelNr.trim(), menge1: z.menge1, menge2: z.menge2, menge3: z.menge3 }));
     if (art === 'umlagerung') return { ...basis, vonOrtId: Number(kopf.vonOrtId) || null, nachOrtId: Number(kopf.nachOrtId) || null, positionen: p };
     return { ...basis, lagerOrtId: Number(kopf.lagerOrtId) || null, positionen: p };
   }, [art, kopf, zeilen]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -109,6 +122,8 @@ export default function BuchungFormular({ rechte, orte, artikel, startArt, start
     </label>
   );
 
+  const nurDefekt = art === 'tausch' || art === 'anlieferant'; // nur Füllungen
+
   if (!erlaubt.length) return null;
 
   return (
@@ -151,6 +166,16 @@ export default function BuchungFormular({ rechte, orte, artikel, startArt, start
               <label style={lab}>Projekt<input className="form-input" value={kopf.projekt} onChange={setK('projekt')} placeholder="optional" /></label>
               {ortWahl('lagerOrtId', lagerOrte.filter((o) => o.art !== 'lieferant'), 'Lagerort')}
             </>}
+            {art === 'tausch' && <>
+              <label style={lab}>Kunde (Nummer)<input className="form-input" value={kopf.kunde} onChange={setK('kunde')} /></label>
+              <label style={lab}>Beleg<input className="form-input" value={kopf.beleg} onChange={setK('beleg')} placeholder="optional" /></label>
+              {ortWahl('lagerOrtId', zaehlOrte, 'Lagerort')}
+            </>}
+            {art === 'anlieferant' && <>
+              <label style={lab}>Lieferant<input className="form-input" value={kopf.lieferant} onChange={setK('lieferant')} placeholder="z. B. Tyczka" /></label>
+              <label style={lab}>Beleg<input className="form-input" value={kopf.lieferschein} onChange={setK('lieferschein')} placeholder="optional" /></label>
+              {ortWahl('lagerOrtId', zaehlOrte, 'Lagerort')}
+            </>}
             {art === 'inventur' && <>
               {ortWahl('lagerOrtId', zaehlOrte, 'Lagerort')}
               <label style={lab}>Gezählt von<input className="form-input" value={kopf.gezaehltVon} onChange={setK('gezaehltVon')} /></label>
@@ -166,6 +191,9 @@ export default function BuchungFormular({ rechte, orte, artikel, startArt, start
             </div>
           )}
 
+          {art === 'tausch' && <span className="ui-table-sub">Kostenloser Tausch: volle Flaschen gehen ab, kaputte kommen als „defekt“ ins Lager. Die Mengen dürfen verschieden sein. Kein Preis, nichts geht an Lexware.</span>}
+          {art === 'schwund' && <span className="ui-table-sub">Bucht die Ware ganz aus, auch „davon defekt“. Kaputte Flaschen, die noch im Lager stehen, in der Inventur als „defekt“ zählen.</span>}
+
           <datalist id="wawi-artikel">
             {artikel.map((a) => <option key={a.artikel_nr} value={a.artikel_nr}>{a.bezeichnung}</option>)}
           </datalist>
@@ -175,9 +203,8 @@ export default function BuchungFormular({ rechte, orte, artikel, startArt, start
                 <tr>
                   <th>Artikel</th>
                   {art === 'inventur'
-                    ? <><th>Gezählt voll</th><th>Gezählt leer</th><th>Gezählt Stück</th></>
-                    : art === 'schwund' ? <><th>Menge</th><th>davon defekt</th></>
-                      : <><th>{art === 'eingang' ? 'Voll erhalten' : art === 'abgang' ? 'Voll abgegeben' : art === 'eigenverbrauch' ? 'Voll / Stück entnommen' : 'Voll / Stück'}</th><th>{art === 'eingang' ? 'Leergut mitgegeben' : 'Leergut zurück'}</th></>}
+                    ? <><th>Gezählt voll</th><th>Gezählt leer</th><th>Gezählt Stück</th><th>Gezählt defekt</th></>
+                    : SPALTEN[art].map((t) => <th key={t}>{t}</th>)}
                   <th />
                 </tr>
               </thead>
@@ -199,8 +226,8 @@ export default function BuchungFormular({ rechte, orte, artikel, startArt, start
                         </div>
                       </td>
                       {art === 'inventur'
-                        ? <>{zahlFeld('voll', hat('voll'), 'gezählt voll')}{zahlFeld('leer', hat('leer'), 'gezählt leer')}{zahlFeld('stueck', hat('stueck'), 'gezählt Stück')}</>
-                        : <>{zahlFeld('menge1', !!a, 'Menge')}{zahlFeld('menge2', !!a && (a.typ === 'F' || art === 'schwund'), art === 'schwund' ? 'davon defekt' : 'Leergut')}</>}
+                        ? <>{zahlFeld('voll', hat('voll'), 'gezählt voll')}{zahlFeld('leer', hat('leer'), 'gezählt leer')}{zahlFeld('stueck', hat('stueck'), 'gezählt Stück')}{zahlFeld('defekt', !!a?.defektMoeglich, 'gezählt defekt')}</>
+                        : <>{zahlFeld('menge1', !!a && (!nurDefekt || a.defektMoeglich), SPALTEN[art][0])}{SPALTEN[art][1] && zahlFeld('menge2', !!a && (a.typ === 'F' || art === 'schwund'), SPALTEN[art][1])}{SPALTEN[art][2] && zahlFeld('menge3', !!a?.defektMoeglich, SPALTEN[art][2])}</>}
                       <td>{(z.artikelNr || i < zeilen.length - 1) && <button type="button" className="btn btn-secondary btn-sm" aria-label="Zeile entfernen" onClick={() => entferne(i)}>✕</button>}</td>
                     </tr>
                   );

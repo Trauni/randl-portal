@@ -27,6 +27,7 @@ export default function Uebersicht() {
 
   if (status && !status.aktiv) return <div className="alert alert-info">Die Warenwirtschaft ist ausgeschaltet.</div>;
   const k = d?.kennzahlen;
+  const mitDefekt = (d?.unterwegs || []).some((f) => f.defekt); // #734
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div>
@@ -65,13 +66,13 @@ export default function Uebersicht() {
           <Panel title="Unterwegs">
             {d.unterwegs.length ? (
               <table className="ui-table">
-                <thead><tr><th>Fahrzeug</th><th style={{ textAlign: 'right' }}>Voll</th><th style={{ textAlign: 'right' }}>Leergut</th></tr></thead>
+                <thead><tr><th>Fahrzeug</th><th style={{ textAlign: 'right' }}>Voll</th><th style={{ textAlign: 'right' }}>Leergut</th>{mitDefekt && <th style={{ textAlign: 'right' }}>Defekt</th>}</tr></thead>
                 <tbody>
                   {d.unterwegs.map((f) => (
                     <tr key={f.id}>
                       <td><Link to={`/wawi/bestand?ort=${f.id}`}>{f.name}</Link>{f.fahrzeug && <div className="ui-table-sub">{f.fahrzeug}</div>}</td>
-                      {f.gezaehlt ? <><td style={{ textAlign: 'right' }}>{zahl(f.voll)}</td><td style={{ textAlign: 'right' }}>{zahl(f.leer)}</td></>
-                        : <td colSpan={2} style={{ textAlign: 'right' }}><Tag tone="warn">nicht gezählt</Tag></td>}
+                      {f.gezaehlt ? <><td style={{ textAlign: 'right' }}>{zahl(f.voll)}</td><td style={{ textAlign: 'right' }}>{zahl(f.leer)}</td>{mitDefekt && <td style={{ textAlign: 'right' }}>{zahl(f.defekt)}</td>}</>
+                        : <td colSpan={mitDefekt ? 3 : 2} style={{ textAlign: 'right' }}><Tag tone="warn">nicht gezählt</Tag></td>}
                     </tr>
                   ))}
                 </tbody>

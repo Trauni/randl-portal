@@ -4,7 +4,7 @@
 export const unterMindest = (z) => z.stufe === 'mindest' || (z.mindest != null && z.verfuegbar < z.mindest);
 
 export const BESTAND_FILTER = [
-  { id: 'bestand', label: 'Mit Bestand', passt: (z) => !!(z.voll || z.leer || z.stueck || z.reserviert) },
+  { id: 'bestand', label: 'Mit Bestand', passt: (z) => !!(z.voll || z.leer || z.stueck || z.defekt || z.reserviert) },
   { id: 'mindest', label: 'Mit Mindestbestand (auch 0)', passt: (z) => z.mindest != null },
   { id: 'nachbestellen', label: 'Unter Mindestbestand', passt: unterMindest },
   { id: 'alle', label: 'Alle Artikel (auch 0)', passt: () => true },

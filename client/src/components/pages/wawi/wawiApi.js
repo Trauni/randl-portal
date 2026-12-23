@@ -41,9 +41,9 @@ export function useWawiStatus(erlaubt = true) {
   return status;
 }
 
-export const ZUSTAND = { voll: 'voll', leer: 'Leergut', stueck: 'Stück' };
+export const ZUSTAND = { voll: 'voll', leer: 'Leergut', stueck: 'Stück', defekt: 'defekt' };
 export const ORT_ART = { lager: 'Lager', aussenlager: 'Außenlager', fahrzeug: 'Fahrzeug', lieferant: 'Lieferant', zaehler: 'Zähler' };
-export const ART = { eingang: 'Wareneingang', abgang: 'Abgang', umlagerung: 'Umlagerung', eigenverbrauch: 'Eigenverbrauch', inventur: 'Inventur', schwund: 'Schwund', ruecknahme: 'Rücknahme', korrektur: 'Korrektur' };
+export const ART = { eingang: 'Wareneingang', abgang: 'Abgang', umlagerung: 'Umlagerung', eigenverbrauch: 'Eigenverbrauch', inventur: 'Inventur', schwund: 'Schwund', ruecknahme: 'Rücknahme', korrektur: 'Korrektur', tausch: 'Tausch defekt' };
 export const QUELLE = { hand: 'von Hand', inventur: 'Inventur', beleg: 'Beleg', tour: 'Tour' };
 export const ORT_MIT_BESTAND = ['lager', 'aussenlager', 'fahrzeug'];
 export const BEREICHE = { zeltverleih: 'Zeltverleih', maschinenbau: 'Maschinenbau', gashandel: 'Gashandel', verwaltung: 'Verwaltung' };
