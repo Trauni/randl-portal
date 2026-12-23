@@ -40,6 +40,7 @@ function welt({ basis, soll = 5, belege, journal = [] }) {
     lauf: () => {
       let n = 0;
       for (const b of w.belege) {
+        if (b.abgehakt) continue;   // Fingerabdruck gleich, Stand „gebucht“: Der Lauf sieht ihn nicht mehr an
         const r = abgleichBeleg({ beleg: { ...b, fahrzeug: b.tour_id ? w.tour.fahrzeug : null }, positionen: b.positionen, artikel, kontext, ist: w.ist((z) => z.ref === b.ls_nummer) });
         b.grund = r.grund; n += r.zeilen.length;
         w.journal.push(...r.zeilen.map((z) => ({ ...z, ref: b.ls_nummer })));
@@ -114,6 +115,39 @@ for (const [name, basis, anderes] of [['Ladebasis = Standard-Lager', HEMHOF, SEE
     assert.deepEqual([w.bestand(FZ), [0, 1].map((i) => w.bestand(HEMHOF)[i] + w.bestand(SEEON)[i])], [[0, 0], [-2, 2]]);
   });
 }
+
+for (const wann of ['vor', 'nach']) {
+  test(`vor der Umstellung ohne Buchung abgehakt (Lager inzwischen gezählt), Büro-Check ${wann} dem Einspielen: Rückladung lässt sie aus`, () => {
+    const b = beleg('BV-T1-0001', 1, 1, { abgehakt: true, grund: 'vor der Zählung von Hemhof, dort schon enthalten' });
+    const w = welt({ basis: HEMHOF, belege: [b] });
+    if (wann === 'vor') {   // so hat der alte Code die ganze Tour gebucht: 5 hin, 5 zurück
+      for (const [grund, m] of [['Ladung', 1], ['Rückladung', -1]]) for (const [ort, v] of [[HEMHOF, -5], [FZ, 5]]) {
+        w.journal.push({ artikelId: 1, artikelNr: 'F11', lagerOrtId: ort, zustand: 'voll', menge: v * m, grund, ref: 'tour' });
+      }
+      w.check();
+      assert.equal(w.lauf(), 0, 'eine fertige Tour wird nicht umgebucht');
+    } else { w.lauf(); w.check(); w.lauf(); }
+    assert.deepEqual([w.bestand(FZ), w.bestand(HEMHOF)], [[0, 0], [0, 0]]);
+    assert.equal(w.hinweis, null);
+  });
+}
+
+test('ohne Buchung abgehakt, danach Fahrzeug der Tour gewechselt: Der Beleg wird neu geprüft und bleibt trotzdem alt', () => {
+  const b = beleg('BV-T1-0001', 1, 1, { grund: 'vor der Zählung von Hemhof, dort schon enthalten' });
+  const gez = new Map(kontext.orteNachId).set(HEMHOF, { ...ORTE[0], gezaehlt_am: '2026-12-29 12:00:00' });
+  const r = abgleichBeleg({ beleg: { ...b, fahrzeug: 'RO-DR 101' }, positionen: b.positionen, artikel, kontext: { ...kontext, orteNachId: gez }, ist: [] });
+  assert.deepEqual([r.zeilen, r.stand, r.grund], [[], 'gebucht', b.grund]);
+});
+
+test('Fahrzeug nach der Quittung gezählt: der gleiche Vermerk am Fahrzeug nimmt sie nicht aus der Rückladung', () => {
+  const b = beleg('BV-T1-0001', 1, 1, { abgehakt: true, grund: 'vor der Zählung von Sprinter, dort schon enthalten' });
+  const w = welt({ basis: HEMHOF, belege: [b] });
+  w.lauf();
+  // gezählt: 4 voll, 1 leer (Zeilen der Zählung)
+  w.journal.push({ artikelId: 1, artikelNr: 'F11', lagerOrtId: FZ, zustand: 'voll', menge: -1, ref: 'inventur' }, { artikelId: 2, artikelNr: 'P11', lagerOrtId: FZ, zustand: 'leer', menge: 1, ref: 'inventur' });
+  w.check(); w.lauf();
+  assert.deepEqual([w.bestand(FZ), w.bestand(HEMHOF)], [[0, 0], [-1, 1]]);
+});
 
 test('Barverkauf am Lager-Tablet und am PC: weiter vom Lager, die Tour merkt nichts davon', () => {
   const amTablet = { ...beleg('BV-L1-0001', 1, 1), tour_id: null, geraet_rolle: 'lager' };

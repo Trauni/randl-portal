@@ -23,6 +23,9 @@ const zahl = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? 0 : 
 const fahrzeugSchluessel = (t) => String(t || '').toUpperCase().replace(/[^A-Z0-9ÄÖÜ]/g, '');
 const schluessel = (z) => `${z.artikelId}|${z.lagerOrtId}|${z.zustand}|${z.kundeNr || ''}`;
 
+/** Vermerk am Beleg: Der Lagerort wurde nach dem Beleg gezählt, dort wird nichts mehr gebucht. */
+const vorZaehlung = (ort) => `vor der Zählung von ${ort.name}, dort schon enthalten`;
+
 /** Quittung von der Tour (#558): BV mit Tour oder von einem Fahrer-Gerät. Alle anderen BV sind Barverkäufe am Lager oder PC. */
 const istTourQuittung = (b) => b.belegart === 'BV' && Boolean(b.tour_id || (b.geraet_rolle && !['lager', 'buero'].includes(b.geraet_rolle)));
 
@@ -30,16 +33,16 @@ const istTourQuittung = (b) => b.belegart === 'BV' && Boolean(b.tour_id || (b.ge
  * Bis #736 wurden Quittungen von der Tour am Lagerort des Tablets oder am Standard-Lager abgebucht. Steht eine noch dort,
  * bleibt sie dort: Beide Lager können seither gezählt sein, ein Umbuchen verfälschte die Zählung. Die Rückladung lässt
  * genau diese Quittungen aus (wawiTourRegeln.js), so gehen Beleg und Tour immer vom selben Ort aus.
- * ist: Journalzeilen des Belegs [{ lager_ort_id, menge }]
+ * Dasselbe gilt, wenn sie damals ohne Buchung abgehakt wurde, weil das Lager inzwischen gezählt war.
+ * ist: Journalzeilen des Belegs [{ lager_ort_id, menge }], grund: letzter Vermerk am Beleg-Abgleich
  * @returns der alte Lagerort, sonst null
  */
-function alterOrtDerQuittung(beleg, ist, kontext) {
+function alterOrtDerQuittung(beleg, ist, kontext, grund = null) {
   if (!istTourQuittung(beleg)) return null;
-  for (const r of ist || []) {
-    const ort = zahl(r.menge) ? kontext.orteNachId?.get(Number(r.lager_ort_id)) : null;
-    if (ort && ort.art !== 'fahrzeug') return ort;
-  }
-  return null;
+  const gebucht = (ist || []).filter((r) => zahl(r.menge));
+  const orte = [...(kontext.orteNachId?.values() || [])].filter((o) => o.art !== 'fahrzeug');
+  if (gebucht.length) return orte.find((o) => gebucht.some((r) => Number(r.lager_ort_id) === Number(o.id))) || null;
+  return orte.find((o) => String(grund || '').includes(vorZaehlung(o))) || null;
 }
 
 /** Lagerort eines Belegs, oder ein Grund, warum es keinen gibt. */
@@ -139,7 +142,7 @@ function differenz(soll, ist) {
  * @returns { zeilen, stand: 'gebucht'|'teilweise'|'uebersprungen', grund, art, wirksamAm }
  */
 function abgleichBeleg({ beleg, positionen, artikel, kontext, ist, jetzt = new Date() }) {
-  const alt = alterOrtDerQuittung(beleg, ist, kontext);
+  const alt = alterOrtDerQuittung(beleg, ist, kontext, beleg.grund);
   const s = sollAusBeleg(alt ? { ...beleg, lager_ort_id: alt.id } : beleg, positionen, artikel, kontext);
   if (s.grund) return { zeilen: [], stand: 'uebersprungen', grund: s.grund, art: null, wirksamAm: null };
 
@@ -149,7 +152,7 @@ function abgleichBeleg({ beleg, positionen, artikel, kontext, ist, jetzt = new D
   const erstellt = new Date(beleg.erstellt_am);
   if (s.ort && s.ort.gezaehlt_am && erstellt < new Date(s.ort.gezaehlt_am) && !istOrte.has(s.ort.id)) {
     soll = soll.filter((z) => z.lagerOrtId !== s.ort.id);
-    hinweise.push(`vor der Zählung von ${s.ort.name}, dort schon enthalten`);
+    hinweise.push(vorZaehlung(s.ort));
   }
   const zeilen = differenz(soll, ist);
   const schonGebucht = ist.some((r) => zahl(r.menge));

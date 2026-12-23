@@ -95,7 +95,7 @@ async function kandidatenBelege(pool, ab, jetzt, limit) {
   const wieder = new Date(jetzt.getTime() - WIEDER_NACH_MIN * 60000);
   const [rows] = await pool.query(
     `SELECT b.ls_nummer, b.belegart, b.geraet_id, b.tour_id, b.kunde_nr, b.erstellt_am, b.storniert_am, b.korrigiert_am,
-            b.lager_ort_id, g.rolle AS geraet_rolle, t.fahrzeug, ${FINGERABDRUCK_BELEG} AS fingerabdruck
+            b.lager_ort_id, g.rolle AS geraet_rolle, a.grund, t.fahrzeug, ${FINGERABDRUCK_BELEG} AS fingerabdruck
        FROM fahrer_beleg b
        LEFT JOIN fahrer_tour t ON t.id = b.tour_id
        LEFT JOIN fahrer_geraet g ON g.id = b.geraet_id
@@ -171,13 +171,16 @@ async function tourDaten(conn, ids) {
     `SELECT quelle_ref, artikel_id, zustand, lager_ort_id, SUM(menge) AS menge
        FROM lager_bewegung WHERE quelle = 'beleg' AND quelle_ref IN (?)
       GROUP BY quelle_ref, artikel_id, zustand, lager_ort_id`, [quittungen]) : [[]];
+  const [vermerke] = quittungen.length ? await conn.query(
+    "SELECT quelle_ref, grund FROM lager_abgleich WHERE quelle = 'beleg' AND quelle_ref IN (?)", [quittungen]) : [[]];
+  const grundJeBeleg = new Map(vermerke.map((v) => [v.quelle_ref, v.grund]));
 
   const posJeStopp = gruppiere(stoppPos, 'stopp_id');
   const posJeBeleg = gruppiere(belegPos, 'ls_nummer');
   const istJeBeleg = gruppiere(belegIst, 'quelle_ref');
   const stoppsJeTour = gruppiere(stopps.map((s) => ({ ...s, positionen: posJeStopp.get(s.id) || [] })), 'tour_id');
   const zuJeTour = gruppiere(zuladungen, 'tour_id');
-  const belegeJeTour = gruppiere(belege.map((b) => ({ ...b, positionen: posJeBeleg.get(b.ls_nummer) || [], ist: istJeBeleg.get(b.ls_nummer) || [] })), 'tour_id');
+  const belegeJeTour = gruppiere(belege.map((b) => ({ ...b, positionen: posJeBeleg.get(b.ls_nummer) || [], ist: istJeBeleg.get(b.ls_nummer) || [], grund: grundJeBeleg.get(b.ls_nummer) || null })), 'tour_id');
   return (id) => ({ stopps: stoppsJeTour.get(id) || [], zuladungen: zuJeTour.get(id) || [], belege: belegeJeTour.get(id) || [] });
 }
 

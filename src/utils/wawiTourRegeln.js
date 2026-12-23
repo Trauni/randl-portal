@@ -51,14 +51,14 @@ function orteVonTour(tour, kontext) {
 }
 
 /** Belege, die am Fahrzeug abgehen: alle außer Quittungen, die vor #736 schon an einem Lager gebucht wurden. */
-const amFahrzeugGebucht = (belege, kontext) => (belege || []).filter((b) => !alterOrtDerQuittung(b, b.ist, kontext));
+const amFahrzeugGebucht = (belege, kontext) => (belege || []).filter((b) => !alterOrtDerQuittung(b, b.ist, kontext, b.grund));
 
 /**
  * Soll einer Tour.
  * tour:       { id, status, fahrzeug, ladebasis_id, gestartet_am, buero_check_am }
  * stopps:     [{ status, positionen: [{ artikel_nr, soll_menge }] }]
  * zuladungen: Zeilen aus fahrer_ereignis (tour.zugeladen, status ok): [{ uuid, geraet_zeit, payload }]
- * belege:     Belege der Tour mit Positionen: [{ ...beleg, positionen: [...], ist: Journalzeilen des Belegs (nur Quittungen) }]
+ * belege:     Belege der Tour mit Positionen: [{ ...beleg, positionen: [...], ist, grund: Journalzeilen und Vermerk des Beleg-Abgleichs (nur Quittungen) }]
  * artikel, kontext wie in wawiAbgleichRegeln (kontext zusätzlich ladebasisOrte: Map(ladebasis_id → Ort))
  * @returns { zeilen: [{ teil, artikelId, artikelNr, lagerOrtId, zustand, menge }], grund, offen, orte }
  */
@@ -223,8 +223,8 @@ function abgleichTour(daten, artikel, kontext, ist, jetzt = new Date()) {
     hinweise.push(...vergleicheMitFahrzeugansicht({ ...daten, belege }, artikel, rueck, s.orte.fahrzeug.id));
     // Alte Buchung an einem anderen Lager als der Ladebasis: dort fehlt die Ware, an der Ladebasis steht sie zu viel
     for (const b of daten.belege || []) {
-      const alt = alterOrtDerQuittung(b, b.ist, kontext);
-      if (alt && alt.id !== s.orte.basis.id) hinweise.push(`${b.ls_nummer} ist noch von ${alt.name} abgebucht statt vom Fahrzeug, Bestand dort und an ${s.orte.basis.name} prüfen`);
+      const alt = alterOrtDerQuittung(b, b.ist, kontext, b.grund);
+      if (alt && alt.id !== s.orte.basis.id && b.ist?.length) hinweise.push(`${b.ls_nummer} ist noch von ${alt.name} abgebucht statt vom Fahrzeug, Bestand dort und an ${s.orte.basis.name} prüfen`);
     }
   }
   const schonGebucht = new Set(ist.filter((r) => zahl(r.menge)).map((r) => r.grund));
