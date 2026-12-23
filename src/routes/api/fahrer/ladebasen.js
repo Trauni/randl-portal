@@ -4,7 +4,7 @@
  *   GET   /api/fahrer-ladebasen                 Liste (auch deaktivierte)
  *   POST  /api/fahrer-ladebasen                 { name, adresse?, sortierung? }
  *   PATCH /api/fahrer-ladebasen/:id             { name?, adresse?, aktiv?, sortierung? }  (Deaktivieren statt Löschen)
- *   PUT   /api/fahrer-ladebasen/touren/:tourId  { ladebasisId | null }
+ *   PUT   /api/fahrer-ladebasen/touren/:tourId  { ladebasisId | null }  (null nur im Entwurf, #727)
  */
 const express = require('express');
 const { FahrerFehler } = require('../../../services/fahrerKrypto');
@@ -57,7 +57,9 @@ function erstelleLadebasenRouter({ store }) {
       if (!b.aktiv) throw new FahrerFehler(400, 'ladebasis_inaktiv', 'Ladebasis ist deaktiviert');
       ladebasisId = b.id;
     }
-    if (!(await store.setzeFuerTour(tourId, ladebasisId))) throw new FahrerFehler(404, 'tour_nicht_aenderbar', 'Tour gibt es nicht oder ist beendet/storniert');
+    const gesetzt = await store.setzeFuerTour(tourId, ladebasisId);
+    if (!gesetzt && ladebasisId == null) throw new FahrerFehler(409, 'ladebasis_noetig', 'Die Ladebasis lässt sich nur im Entwurf entfernen: Eine freigegebene Tour braucht eine');
+    if (!gesetzt) throw new FahrerFehler(404, 'tour_nicht_aenderbar', 'Tour gibt es nicht oder ist beendet/storniert');
     res.json({ tourId, ladebasisId });
   }));
 

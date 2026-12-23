@@ -4,6 +4,7 @@
  *   GET    /api/fahrer-touren?von=&bis=              Touren (Standard: heute bis +14 Tage)
  *   POST   /api/fahrer-touren                        { datum, bezeichnung, employeeId, fahrzeug?, ladebasisId? }
  *   GET    /api/fahrer-touren/fahrer                 Fahrer-Auswahl (aktive Mitarbeiter)
+ *   GET    /api/fahrer-touren/fahrzeuge              Fahrzeug-Auswahl: aktive Lagerorte der Art „fahrzeug“ (#727)
  *   GET    /api/fahrer-touren/kunden?q=              Kundensuche für Vorlagen (ab 2 Zeichen, nur Kunden mit Nummer)
  *   GET    /api/fahrer-touren/offene-bestellungen    Bestellungen, die in keiner aktiven Tour stecken
  *   GET    /api/fahrer-touren/dispo-status           Stand je Bestellung: offen, in Tour, von Hand ausgeliefert, nicht offen
@@ -30,9 +31,10 @@
  *   DELETE /api/fahrer-touren/:id/stopps/:stoppId    Bestellung wird wieder frei
  *   GET    /api/fahrer-touren/:id/geraete            Geräte, auf die die laufende Tour umgesetzt werden kann (#544)
  *   POST   /api/fahrer-touren/:id/geraet             { geraetId } laufende Tour auf ein anderes Gerät umsetzen (#544)
+ *   POST   /api/fahrer-touren/:id/fahrzeug           { fahrzeug, bestaetigt? } nach dem Start nachtragen (#727); 409 nachtrag_warnung = erst bestätigen
  *   GET    /api/fahrer-touren/:id/abweichungen       Stopps, die nicht mehr zur Bestellung im Shop passen (nur geplante Touren)
  *   POST   /api/fahrer-touren/:id/stopps/:stoppId/uebernehmen  Stopp auf den heutigen Stand der Bestellung bringen
- *   POST   /api/fahrer-touren/:id/:aktion            aktion = freigeben | zurueck | stornieren { grund } (Pflicht, #625) | beenden
+ *   POST   /api/fahrer-touren/:id/:aktion            aktion = freigeben (nur mit Fahrzeug und Ladebasis, #727) | zurueck | stornieren { grund } (Pflicht, #625) | beenden
  *
  * Ladebasis der Tour: PUT /api/fahrer-ladebasen/touren/:tourId (#514).
  */
@@ -44,6 +46,7 @@ const { zuladungenAnsicht } = require('../../../services/fahrerZuladungen');
 const { rechneBestand } = require('../../../services/fahrerBestand');
 const { druckDaten, druckHtml } = require('../../../services/fahrerTourDruck');
 const { erstelleBestellAbgleich } = require('../../../services/fahrerBestellAbgleich');
+const { fahrzeugAuswahl, fahrzeugOrt, nachtragWarnungen } = require('../../../utils/tourFahrzeug');
 const { sicher } = require('./index');
 
 const DATUM = /^\d{4}-\d{2}-\d{2}$/;
@@ -101,9 +104,10 @@ const stoppAnsicht = (s, tourStatus) => ({
  * @param {() => Promise<object[]>} [deps.holeKundenstamm]  Kundenstamm (services/fahrerKundenstamm.js), für Telefon und Barzahler im A4-Ausdruck
  * @param {(id: string) => Promise<object|null>} [deps.holeBestellung]  eine Bestellung, sonst aus holeBestellungen gesucht
  * @param {object} [deps.einstellungen]   { lesen, setzen } (services/fahrerEinstellungen.js), für den Stichtag bestellungen_ab
+ * @param {() => Promise<object[]>} [deps.holeLagerorte]  Lagerorte der Warenwirtschaft (services/wawiLager.js, nur lesen), für das Fahrzeug (#727)
  * @param {() => number} [deps.uhr]       Millisekunden, für Tests
  */
-function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async () => [], holeKunde = async () => null, holeKundenstamm = async () => [], einstellungen = null, uhr = Date.now,
+function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async () => [], holeKunde = async () => null, holeKundenstamm = async () => [], einstellungen = null, holeLagerorte = async () => [], uhr = Date.now,
   holeBestellung = async (id) => (await holeBestellungen()).find((b) => String(b?.id) === id) || null }) {
   const abgleich = erstelleBestellAbgleich({ store, holeBestellung, holeKunde, uhr });
   // Stichtag „Bestellungen ab“: je Anfrage einmal gelesen, gilt für Auswahlliste, Vorlage und Übernahme gleich
@@ -145,7 +149,20 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
     return t;
   }
 
-  function kopfAus(k, alt = {}) {
+  /**
+   * Fahrzeug aus der Eingabe (#727): leer, unverändert (auch ein alter Freitext) oder eines aus der Auswahl.
+   * Gespeichert wird der Text des Lagerorts, damit der Abgleich ihn findet.
+   */
+  async function fahrzeugAus(eingabe, alt = null) {
+    const f = text(eingabe, 40);
+    if (!f) return null;
+    if (f === String(alt || '').trim()) return alt;
+    const ort = fahrzeugOrt(await holeLagerorte(), f);
+    if (!ort) throw new FahrerFehler(400, 'fahrzeug_unbekannt', `Fahrzeug „${f}“ ist kein aktiver Lagerort. Anlegen unter Einstellungen → Lagerorte`);
+    return ort.fahrzeug.trim();
+  }
+
+  async function kopfAus(k, alt = {}) {
     const datum = 'datum' in k ? text(k.datum, 10) : alt.datum;
     if (!DATUM.test(datum || '')) throw new FahrerFehler(400, 'ungueltig', 'Datum fehlt (JJJJ-MM-TT)');
     const bezeichnung = 'bezeichnung' in k ? text(k.bezeichnung, 120) : alt.bezeichnung;
@@ -154,7 +171,7 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
     if (employeeId == null) throw new FahrerFehler(400, 'ungueltig', 'Fahrer fehlt');
     return {
       datum, bezeichnung, employeeId,
-      fahrzeug: 'fahrzeug' in k ? text(k.fahrzeug, 40) || null : alt.fahrzeug ?? null,
+      fahrzeug: 'fahrzeug' in k ? await fahrzeugAus(k.fahrzeug, alt.fahrzeug) : alt.fahrzeug ?? null,
       ladebasisId: 'ladebasisId' in k ? ganzzahl(k.ladebasisId) : alt.ladebasis_id ?? null,
     };
   }
@@ -166,12 +183,14 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
   }));
 
   router.post('/', sicher(async (req, res) => {
-    const kopf = kopfAus(req.body || {});
+    const kopf = await kopfAus(req.body || {});
     const t = await store.legeAn({ ...kopf, erstelltVon: req.session?.user?.id ?? null });
     res.status(201).json(tourAnsicht(t));
   }));
 
   router.get('/fahrer', sicher(async (req, res) => res.json(await store.fahrer())));
+
+  router.get('/fahrzeuge', sicher(async (req, res) => res.json(fahrzeugAuswahl(await holeLagerorte()))));
 
   router.get('/kunden', sicher(async (req, res) => {
     const q = text(req.query.q, 60);
@@ -237,7 +256,7 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
     kunden: v.kunden.map((k) => ({ kundeNr: k.kunde_nr, kundeName: k.kunde_name, lieferzeit: k.lieferzeit || null, hinweise: k.hinweise || null })),
   });
 
-  function vorlageAus(k) {
+  async function vorlageAus(k, fahrzeugAlt = null) {
     const name = text(k.name, 120);
     if (!name) throw new FahrerFehler(400, 'ungueltig', 'Name der Vorlage fehlt');
     const employeeId = ganzzahl(k.employeeId);
@@ -247,20 +266,21 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
     }));
     if (kunden.some((x) => !x.kundeNr || !x.kundeName)) throw new FahrerFehler(400, 'ungueltig', 'Kunde ohne Nummer oder Name');
     if (new Set(kunden.map((x) => x.kundeNr)).size !== kunden.length) throw new FahrerFehler(400, 'ungueltig', 'Kunde kommt doppelt vor');
-    return { name, employeeId, fahrzeug: text(k.fahrzeug, 40) || null, ladebasisId: ganzzahl(k.ladebasisId), kunden };
+    return { name, employeeId, fahrzeug: await fahrzeugAus(k.fahrzeug, fahrzeugAlt), ladebasisId: ganzzahl(k.ladebasisId), kunden };
   }
 
   router.get('/vorlagen', sicher(async (req, res) => res.json((await store.vorlagen()).map(vorlageAnsicht))));
 
   router.post('/vorlagen', sicher(async (req, res) => {
-    const id = await store.speichereVorlage(null, vorlageAus(req.body || {}));
+    const id = await store.speichereVorlage(null, await vorlageAus(req.body || {}));
     res.status(201).json(vorlageAnsicht(await store.vorlageNachId(id)));
   }));
 
   router.put('/vorlagen/:vid', sicher(async (req, res) => {
     const id = ganzzahl(req.params.vid);
-    if (id == null || !(await store.vorlageNachId(id))) throw new FahrerFehler(404, 'vorlage_nicht_gefunden', 'Vorlage nicht gefunden');
-    await store.speichereVorlage(id, vorlageAus(req.body || {}));
+    const alt = id == null ? null : await store.vorlageNachId(id);
+    if (!alt) throw new FahrerFehler(404, 'vorlage_nicht_gefunden', 'Vorlage nicht gefunden');
+    await store.speichereVorlage(id, await vorlageAus(req.body || {}, alt.fahrzeug));
     res.json(vorlageAnsicht(await store.vorlageNachId(id)));
   }));
 
@@ -306,9 +326,9 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
     const t = await oder404(req.params.id);
     const kunden = plan.vorlageKundenAusStopps(await store.stopps(t.id));
     if (!kunden.length) throw new FahrerFehler(422, 'tour_leer', 'Tour ohne Stopps kann keine Vorlage werden');
-    const id = await store.speichereVorlage(null, vorlageAus({
+    const id = await store.speichereVorlage(null, await vorlageAus({
       name: req.body?.name, employeeId: t.employee_id, fahrzeug: t.fahrzeug, ladebasisId: t.ladebasis_id, kunden,
-    }));
+    }, t.fahrzeug));
     res.status(201).json(vorlageAnsicht(await store.vorlageNachId(id)));
   }));
 
@@ -384,7 +404,7 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
   router.patch('/:id', sicher(async (req, res) => {
     const t = await oder404(req.params.id);
     plan.pruefeBearbeitbar(t);
-    if (!(await store.aendereKopf(t.id, kopfAus(req.body || {}, t)))) throw new FahrerFehler(409, 'tour_gesperrt', 'Tour ist nicht mehr im Entwurf');
+    if (!(await store.aendereKopf(t.id, await kopfAus(req.body || {}, t)))) throw new FahrerFehler(409, 'tour_gesperrt', 'Tour ist nicht mehr im Entwurf');
     res.json(tourAnsicht(await store.tourNachId(t.id)));
   }));
 
@@ -481,6 +501,26 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
   }));
 
   /**
+   * Fahrzeug nach dem Start nachtragen (#727): Der Abgleich der Warenwirtschaft bucht Ladung und Lieferscheine dann von selbst.
+   * Gibt es etwas zu bedenken (Ladebasis nach dem Start gezählt), kommt erst die Warnung; eingetragen wird dann nur mit bestaetigt = true.
+   */
+  router.post('/:id/fahrzeug', sicher(async (req, res) => {
+    const t = await oder404(req.params.id);
+    plan.pruefeFahrzeugNachtrag(t);
+    const fahrzeug = await fahrzeugAus(req.body?.fahrzeug);
+    if (!fahrzeug) throw new FahrerFehler(400, 'ungueltig', 'Fahrzeug fehlt');
+    const orte = await holeLagerorte();
+    const warnungen = nachtragWarnungen(t, fahrzeugOrt(orte, fahrzeug), orte);
+    if (warnungen.length && req.body?.bestaetigt !== true) throw new FahrerFehler(409, 'nachtrag_warnung', warnungen.join(' '));
+    const grund = [fahrzeug, warnungen.length && `trotz Warnung: ${warnungen.join(' ')}`].filter(Boolean).join(', ').slice(0, 500);
+    if (!(await store.trageFahrzeugNach({ tourId: t.id, fahrzeug, jetzt: new Date(uhr()), von: wer(req), grund }))) {
+      throw new FahrerFehler(409, 'status_unpassend', 'Die Tour hat sich inzwischen geändert');
+    }
+    console.log(`[Tourplanung] Tour ${t.id}: Fahrzeug ${fahrzeug} nachgetragen von ${req.session?.user?.username}`);
+    res.json(tourAnsicht(await store.tourNachId(t.id)));
+  }));
+
+  /**
    * Welche Stopps passen nicht mehr zur Bestellung? Fängt Touren, die vor dem automatischen Abgleich geplant wurden, und
    * Bestellungen, die am Portal vorbei geändert wurden. { [stoppId]: { storniert, aenderungen } }, leer = alles passt.
    */
@@ -505,6 +545,7 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
     if (nach === 'freigegeben') {
       const liste = gefahrene(t, await store.stopps(t.id));
       if (!liste.length) throw new FahrerFehler(422, 'tour_leer', 'Tour ohne Stopps kann nicht freigegeben werden');
+      plan.pruefeFreigabe(t);
     }
     // #625: Storno nur mit Begründung; jeder Statuswechsel im Büro steht im Protokoll der Tour
     const grund = nach === 'storniert' ? plan.stornoGrund(req.body?.grund) : null;

@@ -36,11 +36,11 @@ async function aendere(id, { name, adresse, aktiv, sortierung }) {
   return nachId(id);
 }
 
-/** Ladebasis an die Tour hängen (null = keine). Erhöht die Version, damit das Tablet neu lädt. */
+/** Ladebasis an die Tour hängen. Erhöht die Version, damit das Tablet neu lädt. Entfernen (null) geht nur im Entwurf (#727). */
 async function setzeFuerTour(tourId, ladebasisId) {
   const [r] = await getPool().execute(
-    "UPDATE fahrer_tour SET ladebasis_id = ?, version = version + 1 WHERE id = ? AND status NOT IN ('beendet', 'storniert')",
-    [ladebasisId, tourId]
+    "UPDATE fahrer_tour SET ladebasis_id = ?, version = version + 1 WHERE id = ? AND status NOT IN ('beendet', 'storniert') AND (? IS NOT NULL OR status = 'entwurf')",
+    [ladebasisId, tourId, ladebasisId]
   );
   return r.affectedRows > 0;
 }

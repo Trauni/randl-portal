@@ -78,6 +78,15 @@ let touren; let stopps; let bestellungen; let naechsteId; let vorlagen; let erei
 const lexwareBelegeJeTour = new Map(); // #644: Belege der Tour, die schon in Lexware stehen
 const belegeJeTour = new Map(); // #625: Belege der Tour (dann nur stornieren)
 let protokollZeilen = [];
+let nachtragVerloren = false; // #727: jemand war schneller
+let lagerorte = [];
+const LAGERORTE = [ // #727
+  { id: 10, name: 'Hemhof', art: 'lager', ladebasis_id: 3, aktiv: 1, gezaehlt_am: '2026-11-01T08:00:00Z' },
+  { id: 11, name: 'Rimsting Tyczka', art: 'lieferant', ladebasis_id: 4, aktiv: 1, gezaehlt_am: null },
+  { id: 20, name: 'Fahrzeug 1', art: 'fahrzeug', fahrzeug: 'RO-DR 101', aktiv: 1, gezaehlt_am: '2026-11-01T08:00:00Z' },
+  { id: 21, name: 'Fahrzeug alt', art: 'fahrzeug', fahrzeug: 'RO-DR 99', aktiv: 0, gezaehlt_am: null },
+  { id: 22, name: 'Anhänger', art: 'fahrzeug', fahrzeug: null, aktiv: 1, gezaehlt_am: null },
+];
 const geraete = [ // #544; Mitarbeiter 7 ist der Fahrer der Testtour
   { id: 2, kennung: 'HSEPP', rolle: 'notfall', employee_id: 7 }, { id: 3, kennung: 'HANNA', rolle: 'notfall', employee_id: 8 },
   { id: 1, kennung: 'T1', rolle: 'tablet', employee_id: null }, { id: 4, kennung: 'T2', rolle: 'tablet', employee_id: null },
@@ -90,6 +99,13 @@ const ramStore = {
   async stopps(id) { return stopps.filter((s) => s.tour_id === id).sort((a, b) => a.reihenfolge - b.reihenfolge); },
   async legeAn(k) { const t = { id: naechsteId++, datum: k.datum, bezeichnung: k.bezeichnung, employee_id: k.employeeId, fahrzeug: k.fahrzeug, ladebasis_id: k.ladebasisId, status: 'entwurf', version: 1 }; touren.push(t); return t; },
   async aendereKopf(id, k) { const t = touren.find((x) => x.id === id); if (t.status !== 'entwurf') return false; Object.assign(t, { datum: k.datum, bezeichnung: k.bezeichnung, employee_id: k.employeeId, fahrzeug: k.fahrzeug, ladebasis_id: k.ladebasisId, version: t.version + 1 }); return true; },
+  async trageFahrzeugNach({ tourId, fahrzeug, jetzt, von, grund }) {
+    const t = touren.find((x) => x.id === tourId);
+    if (nachtragVerloren || !['unterwegs', 'beendet'].includes(t.status) || t.fahrzeug) return false;
+    Object.assign(t, { fahrzeug, version: t.version + 1 });
+    protokollZeilen.push({ id: protokollZeilen.length + 1, tour_id: tourId, aktion: 'fahrzeug_nachgetragen', am: jetzt, von, grund });
+    return true;
+  },
   async tourGeraete() { return geraete; },
   async setzeGeraet({ tourId, vonGeraetId, nachGeraetId, jetzt, von, grund }) {
     const t = touren.find((x) => x.id === tourId);
@@ -154,12 +170,13 @@ const ramEinstellungen = { lesen: async (k) => einstellungWerte.get(k) ?? null, 
 beforeEach(() => {
   einstellungWerte.clear(); vermerke.clear();
   naechsteId = 100; touren = []; stopps = []; vorlagen = []; protokollZeilen = [];
+  nachtragVerloren = false; lagerorte = LAGERORTE.map((o) => ({ ...o }));
   bestellungen = [bestellung(B1), bestellung(B2, { customer_name: 'Zweiter' })];
 });
 before(async () => {
   const app = express();
   app.use(express.json());
-  app.use('/api/fahrer-touren', erstellePlanungRouter({ store: ramStore, holeBestellungen: async () => bestellungen, holeKunde: async (id) => kundenStamm[id] || null, holeKundenstamm: async () => [{ id: '10001', name: 'Gasthof Rosenheim', telefon: '08031-12345', barzahler: true }], sucheKunden: async (q) => kundenTreffer.filter((c) => (c.name || '').toLowerCase().includes(q.toLowerCase())), einstellungen: ramEinstellungen, uhr: () => Date.parse('2026-11-18T10:00:00Z') }));
+  app.use('/api/fahrer-touren', erstellePlanungRouter({ store: ramStore, holeBestellungen: async () => bestellungen, holeKunde: async (id) => kundenStamm[id] || null, holeKundenstamm: async () => [{ id: '10001', name: 'Gasthof Rosenheim', telefon: '08031-12345', barzahler: true }], sucheKunden: async (q) => kundenTreffer.filter((c) => (c.name || '').toLowerCase().includes(q.toLowerCase())), einstellungen: ramEinstellungen, holeLagerorte: async () => lagerorte, uhr: () => Date.parse('2026-11-18T10:00:00Z') }));
   await new Promise((r) => { server = app.listen(0, '127.0.0.1', r); });
   basis = `http://127.0.0.1:${server.address().port}/api/fahrer-touren`;
 });
@@ -168,7 +185,7 @@ const rufe = async (m, p, body) => {
   const r = await fetch(basis + p, { method: m, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: r.status, daten: await r.json() };
 };
-const neueTour = async () => (await rufe('POST', '', { datum: '2026-11-18', bezeichnung: 'Montag Rosenheim', employeeId: 7 })).daten;
+const neueTour = async (extra = { fahrzeug: 'RO-DR 101', ladebasisId: 3 }) => (await rufe('POST', '', { datum: '2026-11-18', bezeichnung: 'Montag Rosenheim', employeeId: 7, ...extra })).daten;
 
 test('Anlegen prüft Pflichtfelder', async () => {
   assert.equal((await rufe('POST', '', { datum: '18.11.2026', bezeichnung: 'x', employeeId: 7 })).status, 400);
@@ -598,4 +615,84 @@ test('Anderes Gerät (#544): Stopp ohne Beleg nach „schon erledigt“ ist geke
   Object.assign(stopps[0], { status: 'beliefert', belege: 0 });
   Object.assign(stopps[1], { status: 'beliefert', belege: 1 });
   assert.deepEqual((await rufe('GET', `/${t.id}`)).daten.stoppListe.map((s) => s.belegFehlt), [true, false]);
+});
+
+// ── Tour nur mit Fahrzeug (#727) ──
+test('Freigabe (#727): ohne Fahrzeug oder ohne Ladebasis abgelehnt, die Meldung nennt, was fehlt', async () => {
+  const faelle = [
+    [{}, 'fahrzeug_fehlt', /Fahrzeug und Ladebasis fehlen/],
+    [{ ladebasisId: 3 }, 'fahrzeug_fehlt', /: Fahrzeug fehlt/],
+    [{ fahrzeug: 'RO-DR 101' }, 'ladebasis_fehlt', /: Ladebasis fehlt/],
+  ];
+  for (const [kopf, code, meldung] of faelle) {
+    bestellungen = [bestellung(B1)]; stopps = [];
+    const t = await neueTour(kopf);
+    await rufe('POST', `/${t.id}/bestellungen`, { bestellIds: [B1] });
+    const r = await rufe('POST', `/${t.id}/freigeben`);
+    assert.deepEqual([r.status, r.daten.code], [422, code]);
+    assert.match(r.daten.error, meldung);
+    assert.equal((await rufe('GET', `/${t.id}`)).daten.status, 'entwurf');
+    await rufe('PATCH', `/${t.id}`, { fahrzeug: 'RO-DR 101', ladebasisId: 3 });
+    assert.equal((await rufe('POST', `/${t.id}/freigeben`)).daten.status, 'freigegeben');
+  }
+  assert.throws(() => plan.pruefeFreigabe({ fahrzeug: '  ', ladebasis_id: 3 }), (e) => e.code === 'fahrzeug_fehlt');
+});
+
+test('Fahrzeug-Auswahl (#727): aktive Fahrzeuge; gespeichert wird der Text des Lagerorts, alte Freitexte bleiben stehen', async () => {
+  assert.deepEqual((await rufe('GET', '/fahrzeuge')).daten, [{ id: 20, name: 'Fahrzeug 1', fahrzeug: 'RO-DR 101' }, { id: 22, name: 'Anhänger', fahrzeug: null }]);
+  assert.equal((await neueTour({ fahrzeug: 'ro dr101' })).fahrzeug, 'RO-DR 101');
+  for (const fahrzeug of ['Sprinter', 'RO-DR 99', 'Hemhof']) {
+    const r = await rufe('POST', '', { datum: '2026-11-18', bezeichnung: 'x', employeeId: 7, fahrzeug });
+    assert.deepEqual([r.status, r.daten.code], [400, 'fahrzeug_unbekannt'], fahrzeug);
+  }
+  const t = await neueTour();
+  touren.find((x) => x.id === t.id).fahrzeug = 'Sprinter';
+  assert.equal((await rufe('PATCH', `/${t.id}`, { fahrzeug: 'Sprinter', ladebasisId: 4 })).daten.fahrzeug, 'Sprinter', 'unverändert');
+  assert.equal((await rufe('PATCH', `/${t.id}`, { bezeichnung: 'neu' })).daten.fahrzeug, 'Sprinter');
+  assert.equal((await rufe('PATCH', `/${t.id}`, { fahrzeug: 'LKW' })).daten.code, 'fahrzeug_unbekannt');
+
+  await rufe('POST', `/${t.id}/bestellungen`, { bestellIds: [B1] });
+  const v = (await rufe('POST', `/${t.id}/als-vorlage`, { name: 'Alt' })).daten;
+  assert.equal(v.fahrzeug, 'Sprinter', 'Vorlage aus einer Tour mit altem Text');
+  const kopf = { name: 'Alt', employeeId: 7, kunden: [] };
+  assert.equal((await rufe('PUT', `/vorlagen/${v.id}`, { ...kopf, fahrzeug: 'Sprinter' })).daten.fahrzeug, 'Sprinter');
+  assert.equal((await rufe('PUT', `/vorlagen/${v.id}`, { ...kopf, fahrzeug: 'LKW' })).daten.code, 'fahrzeug_unbekannt');
+  assert.equal((await rufe('PUT', `/vorlagen/${v.id}`, { ...kopf, fahrzeug: 'RO-DR 101' })).daten.fahrzeug, 'RO-DR 101');
+});
+
+test('Fahrzeug nachtragen (#727): nur unterwegs oder beendet und nur, wenn keins eingetragen ist; steht im Protokoll', async () => {
+  const t = await neueTour({ ladebasisId: 3 });
+  const zeile = touren.find((x) => x.id === t.id);
+  for (const status of ['entwurf', 'freigegeben', 'storniert']) {
+    zeile.status = status;
+    assert.equal((await rufe('POST', `/${t.id}/fahrzeug`, { fahrzeug: 'RO-DR 101' })).daten.code, 'status_unpassend', status);
+  }
+  for (const status of ['unterwegs', 'beendet']) {
+    Object.assign(zeile, { status, fahrzeug: null, gestartet_am: '2026-11-18T06:00:00Z' });
+    protokollZeilen = [];
+    assert.equal((await rufe('POST', `/${t.id}/fahrzeug`, {})).status, 400);
+    assert.equal((await rufe('POST', `/${t.id}/fahrzeug`, { fahrzeug: 'Sprinter' })).daten.code, 'fahrzeug_unbekannt');
+    const r = await rufe('POST', `/${t.id}/fahrzeug`, { fahrzeug: 'RO-DR 101' });
+    assert.deepEqual([r.status, r.daten.fahrzeug, r.daten.status], [200, 'RO-DR 101', status]);
+    assert.deepEqual((await rufe('GET', `/${t.id}/protokoll`)).daten.map((z) => [z.aktion, z.grund]), [['fahrzeug_nachgetragen', 'RO-DR 101']]);
+    assert.equal((await rufe('POST', `/${t.id}/fahrzeug`, { fahrzeug: 'RO-DR 101' })).daten.code, 'fahrzeug_vorhanden');
+  }
+  zeile.fahrzeug = null; nachtragVerloren = true;
+  assert.equal((await rufe('POST', `/${t.id}/fahrzeug`, { fahrzeug: 'RO-DR 101' })).status, 409, 'inzwischen geändert');
+});
+
+test('Fahrzeug nachtragen (#727): Ladebasis nach dem Tourstart gezählt: erst Warnung, eingetragen wird nur mit Bestätigung', async () => {
+  const t = await neueTour({ ladebasisId: 3 });
+  const zeile = touren.find((x) => x.id === t.id);
+  Object.assign(zeile, { status: 'beendet', gestartet_am: '2026-11-18T06:00:00Z' });
+  lagerorte[0].gezaehlt_am = '2026-11-18T09:00:00Z';
+  for (const bestaetigt of [undefined, false, 'ja']) {
+    const w = await rufe('POST', `/${t.id}/fahrzeug`, { fahrzeug: 'RO-DR 101', bestaetigt });
+    assert.deepEqual([w.status, w.daten.code], [409, 'nachtrag_warnung']);
+    assert.match(w.daten.error, /Hemhof wurde am 18\.11\.2026, 10:00 gezählt.*doppelt abgezogen/);
+  }
+  assert.equal(zeile.fahrzeug, null);
+  assert.equal(protokollZeilen.length, 0);
+  assert.equal((await rufe('POST', `/${t.id}/fahrzeug`, { fahrzeug: 'RO-DR 101', bestaetigt: true })).daten.fahrzeug, 'RO-DR 101');
+  assert.match(protokollZeilen[0].grund, /^RO-DR 101, trotz Warnung: Hemhof/);
 });

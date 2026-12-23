@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { Panel, Tag, AdrPlate, GasCylinder } from '../../ui';
 import { BelegeZu } from './BelegPopup';
+import FahrzeugAuswahl, { fahrzeugZu } from './FahrzeugAuswahl';
 
 // #607 Disposition (früher Tourplanung #518): Tour anlegen, offene Bestellungen zuordnen, Stopps sortieren, freigeben.
 // Die Pflege der Tourvorlagen und die Ladebasen liegen seit #608 unter Einstellungen.
@@ -27,7 +28,7 @@ const MARKIERUNG = { nach_buero_ende: 'nach Büro-Ende', nach_uebergabe: 'nach �
 const api = async (url, methode = 'GET', body) => {
   const r = await fetch(url, { method: methode, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
   const d = await r.json();
-  if (!r.ok) throw new Error(d.error || 'Fehler');
+  if (!r.ok) throw Object.assign(new Error(d.error || 'Fehler'), { code: d.code });
   return d;
 };
 
@@ -51,7 +52,7 @@ function Schritte({ status, erledigt }) {
   );
 }
 
-function NeueTour({ fahrer, basen, onAngelegt, onFehler, onClose }) {
+function NeueTour({ fahrer, basen, fahrzeuge, onAngelegt, onFehler, onClose }) {
   const [f, setF] = useState({ datum: heute(), bezeichnung: '', employeeId: '', fahrzeug: '', ladebasisId: '' });
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
   const anlegen = async () => {
@@ -67,7 +68,7 @@ function NeueTour({ fahrer, basen, onAngelegt, onFehler, onClose }) {
         <Feld label="Datum"><input className="form-input" type="date" value={f.datum} onChange={set('datum')} /></Feld>
         <Feld label="Bezeichnung"><input className="form-input" placeholder="z. B. Montag Rosenheim" value={f.bezeichnung} onChange={set('bezeichnung')} /></Feld>
         <Feld label="Fahrer"><select className="form-select" value={f.employeeId} onChange={set('employeeId')}><option value="">wählen …</option>{fahrer.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Feld>
-        <Feld label="Fahrzeug"><input className="form-input" placeholder="RO-DR 101" value={f.fahrzeug} onChange={set('fahrzeug')} /></Feld>
+        <Feld label="Fahrzeug"><FahrzeugAuswahl fahrzeuge={fahrzeuge} wert={f.fahrzeug} onWahl={(fahrzeug) => setF((x) => ({ ...x, fahrzeug }))} /></Feld>
         <Feld label="Ladebasis"><select className="form-select" value={f.ladebasisId} onChange={set('ladebasisId')}><option value="">keine</option>{basen.filter((b) => b.aktiv).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Feld>
         <button className="btn btn-primary" disabled={!f.bezeichnung.trim() || !f.employeeId || !f.datum} onClick={anlegen}>Tour anlegen</button>
       </div>
@@ -349,7 +350,7 @@ function Zugeladen({ z }) {
 const PROTOKOLL_AKTION = {
   freigeben: 'freigegeben', zurueck: 'zurück in Entwurf', stornieren: 'storniert', beenden: 'im Büro beendet',
   bestellung_geaendert: 'Bestellung geändert', bestellung_storniert: 'Bestellung storniert',
-  uebergabe: 'auf anderes Gerät umgesetzt',
+  uebergabe: 'auf anderes Gerät umgesetzt', fahrzeug_nachgetragen: 'Fahrzeug nachgetragen',
   buero_check: 'Büro-Check', buero_check_zurueck: 'Büro-Check zurückgenommen', geloescht: 'gelöscht',
 };
 
@@ -391,6 +392,32 @@ function GeraetDerTour({ tour, onUmgesetzt, onFehler }) {
   );
 }
 
+/** #727: Tour ohne Fahrzeug gestartet: hier nachtragen, der Abgleich der Warenwirtschaft bucht Ladung und Lieferscheine dann nach. */
+function FahrzeugNachtragen({ tour, fahrzeuge, onNachgetragen, onFehler }) {
+  const [wahl, setWahl] = useState('');
+  const [laeuft, setLaeuft] = useState(false);
+  if (tour.fahrzeug || !['unterwegs', 'beendet'].includes(tour.status)) return null;
+  const senden = (bestaetigt) => api(`/api/fahrer-touren/${tour.id}/fahrzeug`, 'POST', { fahrzeug: wahl, bestaetigt });
+  const eintragen = async () => {
+    setLaeuft(true);
+    try {
+      try { await senden(false); } catch (e) {
+        if (e.code !== 'nachtrag_warnung') throw e;
+        if (!window.confirm(`${e.message}\n\nFahrzeug trotzdem nachtragen?`)) return;
+        await senden(true);
+      }
+      await onNachgetragen();
+    } catch (e) { onFehler(e.message); } finally { setLaeuft(false); }
+  };
+  return (
+    <div className="alert alert-info" role="status" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+      <span>Die Tour hat kein Fahrzeug, die Warenwirtschaft bucht Ladung und Lieferscheine deshalb nicht.</span>
+      <FahrzeugAuswahl fahrzeuge={fahrzeuge} wert={wahl} onWahl={setWahl} leer="Fahrzeug wählen …" aria-label="Fahrzeug nachtragen" style={{ width: 'auto', padding: '3px 6px', fontSize: 13 }} />
+      <button className="btn btn-primary btn-sm" disabled={!wahl || laeuft} onClick={eintragen}>Nachtragen</button>
+    </div>
+  );
+}
+
 /** #625: Vorgangsprotokoll der Tour – Büro-Aktionen mit wer, wann und Begründung. */
 function Protokoll({ tourId, stand }) {
   const [zeilen, setZeilen] = useState([]);
@@ -417,6 +444,7 @@ export default function Disposition() {
   const [touren, setTouren] = useState(null);
   const [fahrer, setFahrer] = useState([]);
   const [basen, setBasen] = useState([]);
+  const [fahrzeuge, setFahrzeuge] = useState(null);   // null = noch nicht geladen
   const [offen, setOffen] = useState([]);
   const [vorlagen, setVorlagen] = useState([]);
   const [tour, setTour] = useState(null);
@@ -453,6 +481,8 @@ export default function Disposition() {
       const [f, b, o, v] = await Promise.all([api('/api/fahrer-touren/fahrer'), api('/api/fahrer-ladebasen'), api('/api/fahrer-touren/offene-bestellungen'), api('/api/fahrer-touren/vorlagen')]);
       setFahrer(f); setBasen(b); setOffen(o); setVorlagen(v);
     });
+    // Eigener Aufruf: braucht den Shop nicht und soll auch ohne ihn da sein
+    api('/api/fahrer-touren/fahrzeuge').then(setFahrzeuge).catch((e) => setFehler(e.message));
   }, [sicher]);
 
   const entwurf = tour?.status === 'entwurf';
@@ -462,6 +492,12 @@ export default function Disposition() {
   const namen = useMemo(() => Object.fromEntries((ladeliste?.zeilen || []).map((z) => [z.artikelNr, z.bezeichnung])), [ladeliste]);
   const flaschen = ladeliste?.flaschenGesamt ?? 0;
   const kopfGeaendert = kopf && tour && (Number(kopf.employeeId) !== tour.employeeId || (kopf.fahrzeug || '') !== (tour.fahrzeug || '') || (kopf.ladebasisId === '' ? null : Number(kopf.ladebasisId)) !== (tour.ladebasisId ?? null));
+
+  // #727: Ohne Fahrzeug oder Ladebasis lehnt auch der Server die Freigabe ab
+  const fehltImKopf = entwurf ? [!tour.fahrzeug && 'Fahrzeug', !tour.ladebasisId && 'Ladebasis'].filter(Boolean) : [];
+  const freigabeHinweis = !entwurf ? '' : kopfGeaendert ? 'Vor dem Freigeben den geänderten Tourkopf speichern.'
+    : fehltImKopf.length ? `Zum Freigeben fehlt noch: ${fehltImKopf.join(' und ')}. Oben auswählen und speichern.` : '';
+  const ohneLagerort = !!fahrzeuge && !!tour?.fahrzeug && ['entwurf', 'freigegeben', 'unterwegs'].includes(tour.status) && !fahrzeugZu(fahrzeuge, tour.fahrzeug);
 
   const aktion = (name, bestaetigung) => async () => {
     if (bestaetigung && !window.confirm(bestaetigung)) return;
@@ -544,7 +580,7 @@ export default function Disposition() {
       {fehler && <div className="alert alert-error" role="alert">✗ {fehler}</div>}
       {meldung && <div className="alert alert-info" role="status">{meldung}</div>}
 
-      {panel === 'neu' && <NeueTour fahrer={fahrer} basen={basen} onFehler={setFehler} onAngelegt={nachAnlegen} onClose={() => setPanel('')} />}
+      {panel === 'neu' && <NeueTour fahrer={fahrer} basen={basen} fahrzeuge={fahrzeuge} onFehler={setFehler} onAngelegt={nachAnlegen} onClose={() => setPanel('')} />}
       {panel === 'vorlage' && <AusVorlage vorlagen={vorlagen} onFehler={setFehler} onAngelegt={nachAnlegen} onClose={() => setPanel('')} />}
 
       <div className="ui-dispo">
@@ -575,7 +611,7 @@ export default function Disposition() {
                 {entwurf ? (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
                     <Feld label="Fahrer"><select className="form-select" value={kopf?.employeeId ?? ''} onChange={(e) => setKopf((k) => ({ ...k, employeeId: e.target.value }))}>{fahrer.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Feld>
-                    <Feld label="Fahrzeug"><input className="form-input" value={kopf?.fahrzeug ?? ''} onChange={(e) => setKopf((k) => ({ ...k, fahrzeug: e.target.value }))} /></Feld>
+                    <Feld label="Fahrzeug"><FahrzeugAuswahl fahrzeuge={fahrzeuge} wert={kopf?.fahrzeug ?? ''} onWahl={(fahrzeug) => setKopf((k) => ({ ...k, fahrzeug }))} /></Feld>
                     <Feld label="Ladebasis"><select className="form-select" value={kopf?.ladebasisId ?? ''} onChange={(e) => setKopf((k) => ({ ...k, ladebasisId: e.target.value }))}><option value="">keine</option>{basen.filter((b) => b.aktiv || b.id === tour.ladebasisId).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Feld>
                     {kopfGeaendert && <button className="btn btn-primary" onClick={kopfSpeichern}>Speichern</button>}
                   </div>
@@ -584,12 +620,19 @@ export default function Disposition() {
                     <span>{tour.fahrerName} · {tour.fahrzeug || 'kein Fahrzeug'} · Ladebasis:</span>
                     {tour.status === 'freigegeben' ? (
                       <select className="form-select" aria-label="Ladebasis" style={{ width: 'auto', padding: '3px 6px', fontSize: 13 }} value={tour.ladebasisId ?? ''} onChange={(e) => ladebasisSetzen(e.target.value)}>
-                        <option value="">keine</option>{basen.filter((b) => b.aktiv || b.id === tour.ladebasisId).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                        {!tour.ladebasisId && <option value="" disabled>wählen …</option>}{basen.filter((b) => b.aktiv || b.id === tour.ladebasisId).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                       </select>
                     ) : <span>{tour.ladebasisName || 'keine'}</span>}
                     <span>{tour.status === 'freigegeben' && ' · gesperrt'}{tour.bueroCheck && ` · Büro-Check ${uhrzeit(tour.bueroCheck.am)}${tour.bueroCheck.von ? ` von ${tour.bueroCheck.von}` : ''}`}</span>
                   </div>
                 )}
+                {fahrzeuge?.length === 0 && !tour.fahrzeug && ['entwurf', 'unterwegs', 'beendet'].includes(tour.status) && (
+                  <div className="alert alert-info" role="status">Es gibt noch kein Fahrzeug zur Auswahl. Unter Einstellungen → Lagerorte einen Ort der Art „Fahrzeug“ mit Kennzeichen anlegen.</div>
+                )}
+                {ohneLagerort && (
+                  <div className="alert alert-info" role="status">„{tour.fahrzeug}“ gehört zu keinem aktiven Fahrzeug-Lagerort. Die Warenwirtschaft bucht Ladung und Lieferscheine dieser Tour so nicht.</div>
+                )}
+                <FahrzeugNachtragen key={`fz-${tour.id}`} tour={tour} fahrzeuge={fahrzeuge} onFehler={setFehler} onNachgetragen={() => alles(tour.id)} />
                 <GeraetDerTour key={tour.id} tour={tour} onFehler={setFehler} onUmgesetzt={() => alles(tour.id)} />
                 {ohneAdresse > 0 && ['entwurf', 'freigegeben'].includes(tour.status) && (
                   <div className="alert alert-info" role="status">{ohneAdresse === 1 ? '1 Stopp hat' : `${ohneAdresse} Stopps haben`} keine vollständige Adresse. Der Fahrer sieht sie so auf dem Tablet und dem Beleg.{entwurf ? ' Im Stopp unter „Ändern“ nachtragen.' : ' Zum Nachtragen die Tour zurück in den Entwurf nehmen.'}</div>
@@ -606,7 +649,8 @@ export default function Disposition() {
               </ol>
               {!stopps.length && <div className="ui-table-sub" style={{ padding: '0 16px 14px' }}>Noch keine Stopps. Unten Bestellungen auswählen.</div>}
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, padding: '14px 16px', borderTop: '1px solid var(--border)' }}>
-                {tour.status === 'entwurf' && <button className="btn btn-primary" onClick={aktion('freigeben')}>Freigeben</button>}
+                {tour.status === 'entwurf' && <button className="btn btn-primary" disabled={!!freigabeHinweis} onClick={aktion('freigeben')}>Freigeben</button>}
+                {freigabeHinweis && <span className="ui-table-sub" role="status" style={{ alignSelf: 'center' }}>{freigabeHinweis}</span>}
                 {/* #686: Ladeliste und Tourliste auf DIN A4 wie bisher aus SER, öffnet sich im neuen Tab */}
                 {stopps.length > 0 && <a className="btn btn-secondary" href={`/api/fahrer-touren/${tour.id}/druck`} target="_blank" rel="noopener noreferrer">A4-Ausdruck</a>}
                 {stopps.length > 0 && <button className="btn btn-secondary" onClick={() => { const n = window.prompt('Name der Vorlage', tour.bezeichnung); if (n && n.trim()) sicher(async () => { await api(`/api/fahrer-touren/${tour.id}/als-vorlage`, 'POST', { name: n.trim() }); await ladeVorlagen(); }); }}>Als Vorlage speichern</button>}

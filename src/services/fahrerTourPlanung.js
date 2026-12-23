@@ -61,6 +61,29 @@ async function aendereKopf(id, { datum, bezeichnung, employeeId, fahrzeug, ladeb
   return r.affectedRows > 0;
 }
 
+/**
+ * Fahrzeug nach dem Start nachtragen (#727), nur wenn noch keins eingetragen ist. Der Eintrag im Protokoll gehört zur selben
+ * Transaktion. false = inzwischen eingetragen oder Status passt nicht mehr. Der Abgleich der Warenwirtschaft merkt die Änderung selbst.
+ */
+async function trageFahrzeugNach({ tourId, fahrzeug, jetzt, von = null, grund = null }) {
+  const conn = await getPool().getConnection();
+  try {
+    await conn.beginTransaction();
+    const [r] = await conn.execute(
+      `UPDATE fahrer_tour SET fahrzeug = ?, version = version + 1
+        WHERE id = ? AND status IN ('unterwegs', 'beendet') AND (fahrzeug IS NULL OR TRIM(fahrzeug) = '')`, [fahrzeug, tourId]);
+    if (!r.affectedRows) { await conn.rollback(); return false; }
+    await schreibeProtokoll(conn, tourId, { aktion: 'fahrzeug_nachgetragen', von, am: jetzt, grund });
+    await conn.commit();
+    return true;
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
 /** Geräte, auf die eine Tour umgesetzt werden kann (#544): gekoppelt, nicht gesperrt, kein Lager-Gerät. */
 async function tourGeraete() {
   const [rows] = await getPool().execute(
@@ -319,8 +342,10 @@ async function setzeStatus(tourId, aktion, von, nach, jetzt, protokoll = null) {
   try {
     await conn.beginTransaction();
     const zusatz = nach === 'beendet' ? ", beendet_am = ?, beendet_durch = 'buero'" : '';
+    // #727: Wird der Kopf gleichzeitig geändert, darf trotzdem keine Tour ohne Fahrzeug oder Ladebasis frei werden
+    const bedingung = nach === 'freigegeben' ? " AND TRIM(COALESCE(fahrzeug, '')) <> '' AND ladebasis_id IS NOT NULL" : '';
     const [r] = await conn.execute(
-      `UPDATE fahrer_tour SET status = ?, version = version + 1${zusatz} WHERE id = ? AND status IN (${von.map(() => '?').join(', ')})`,
+      `UPDATE fahrer_tour SET status = ?, version = version + 1${zusatz} WHERE id = ? AND status IN (${von.map(() => '?').join(', ')})${bedingung}`,
       [nach, ...(nach === 'beendet' ? [jetzt] : []), tourId, ...von]);
     if (!r.affectedRows) { await conn.rollback(); return false; }
     if (nach === 'beendet') await gibNichtGelieferteFrei(conn, tourId);
@@ -430,6 +455,6 @@ module.exports = {
   lexwareBelege, protokolliere, protokoll, stoppZuBestellung, uebernimmBestellung, storniereStopp,
   vorlagen, vorlageNachId, speichereVorlage, loescheVorlage,
   fahrer, touren, tourNachId, stopps, legeAn, aendereKopf, belegteBestellungen, tourenZuBestellungen, bestellVermerke, setzeBestellVermerke, unbekannteArtikel, artikelFuerLadeliste, zuladungen, geliefertJeArtikel, setzeBueroCheck, loescheBueroCheck,
-  tourGeraete, setzeGeraet,
+  tourGeraete, setzeGeraet, trageFahrzeugNach,
   fuegeStoppHinzu, entferneStopp, aendereStopp, sortiere, setzeStatus, loesche,
 };
