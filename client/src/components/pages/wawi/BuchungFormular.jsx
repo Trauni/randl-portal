@@ -27,6 +27,7 @@ const SPALTEN = {
   tausch: ['Voll hingestellt', 'Defekt zurück'],
   anlieferant: ['Defekte abgegeben'],
 };
+const MENGEN = ['menge1', 'menge2', 'menge3', 'voll', 'leer', 'stueck', 'defekt'];
 const leereZeile = () => ({ schluessel: Math.random().toString(36).slice(2), artikelNr: '', menge1: '', menge2: '', menge3: '', voll: '', leer: '', stueck: '', defekt: '', soll: null });
 const lab = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 14, color: 'var(--text2)' };
 const heute = () => new Date().toLocaleDateString('sv-SE');
@@ -62,16 +63,25 @@ export default function BuchungFormular({ rechte, orte, artikel, startArt, start
 
   const wechsleArt = (id) => { setArt(id); setVorschau(null); setMeldung(''); setFehler(''); setZeilen([leereZeile()]); };
 
+  // Welche Mengenfelder der Artikel bei dieser Art hat. Gesperrte Felder zeigen nichts und zählen auch beim Senden nicht.
+  const nurDefekt = art === 'tausch' || art === 'anlieferant'; // nur Füllungen
+  const feldOffen = (a, f) => !!a && ({
+    menge1: !nurDefekt || a.defektMoeglich, menge2: a.typ === 'F' || art === 'schwund', menge3: a.defektMoeglich, defekt: a.defektMoeglich,
+  }[f] ?? a.zustaende.includes(f));
+  const ohneGesperrte = (z) => {
+    const a = artikelNachNr[z.artikelNr.trim()];
+    return a ? Object.fromEntries(Object.entries(z).map(([f, v]) => [f, MENGEN.includes(f) && !feldOffen(a, f) ? '' : v])) : z;
+  };
   const gefuellt = (z) => (art === 'inventur' ? [z.voll, z.leer, z.stueck, z.defekt].some((v) => v !== '') : [z.menge1, z.menge2, z.menge3].some((v) => v !== ''));
   const eingabe = useMemo(() => {
-    const pos = zeilen.filter((z) => z.artikelNr.trim() && gefuellt(z));
+    const pos = zeilen.map(ohneGesperrte).filter((z) => z.artikelNr.trim() && gefuellt(z));
     const basis = { art, datum: kopf.datum, lieferant: kopf.lieferant, lieferschein: kopf.lieferschein, kunde: kopf.kunde, beleg: kopf.beleg, anlass: kopf.anlass, gezaehltVon: kopf.gezaehltVon,
       bereich: kopf.bereich, zweck: kopf.zweck, entnommenVon: kopf.entnommenVon, grund: kopf.grund, projekt: kopf.projekt };
     if (art === 'inventur') return { ...basis, lagerOrtId: Number(kopf.lagerOrtId) || null, gezaehlt: pos.map((z) => ({ artikelNr: z.artikelNr.trim(), voll: z.voll, leer: z.leer, stueck: z.stueck, defekt: z.defekt })) };
     const p = pos.map((z) => ({ artikelNr: z.artikelNr.trim(), menge1: z.menge1, menge2: z.menge2, menge3: z.menge3 }));
     if (art === 'umlagerung') return { ...basis, vonOrtId: Number(kopf.vonOrtId) || null, nachOrtId: Number(kopf.nachOrtId) || null, positionen: p };
     return { ...basis, lagerOrtId: Number(kopf.lagerOrtId) || null, positionen: p };
-  }, [art, kopf, zeilen]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [art, kopf, zeilen, artikelNachNr]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const vollstaendig = art === 'umlagerung' ? eingabe.vonOrtId && eingabe.nachOrtId && eingabe.positionen.length
     : art === 'inventur' ? !!eingabe.lagerOrtId
@@ -121,8 +131,6 @@ export default function BuchungFormular({ rechte, orte, artikel, startArt, start
       </select>
     </label>
   );
-
-  const nurDefekt = art === 'tausch' || art === 'anlieferant'; // nur Füllungen
 
   if (!erlaubt.length) return null;
 
@@ -212,8 +220,7 @@ export default function BuchungFormular({ rechte, orte, artikel, startArt, start
                 {zeilen.map((z, i) => {
                   const a = artikelNachNr[z.artikelNr.trim()];
                   const unbekannt = z.artikelNr.trim() && !a;
-                  const hat = (zustand) => !!a && a.zustaende.includes(zustand);
-                  const zahlFeld = (f, aktiv, titel) => (
+                  const zahlFeld = (f, titel, aktiv = feldOffen(a, f)) => (
                     <td><input className="form-input" inputMode="decimal" style={{ width: 110 }} aria-label={titel} disabled={!aktiv} value={aktiv ? z[f] : ''} onChange={(e) => setZ(i, f, e.target.value)}
                       placeholder={z.soll && aktiv && f in z.soll ? `Soll ${zahl(z.soll[f])}` : ''} /></td>
                   );
@@ -226,8 +233,8 @@ export default function BuchungFormular({ rechte, orte, artikel, startArt, start
                         </div>
                       </td>
                       {art === 'inventur'
-                        ? <>{zahlFeld('voll', hat('voll'), 'gezählt voll')}{zahlFeld('leer', hat('leer'), 'gezählt leer')}{zahlFeld('stueck', hat('stueck'), 'gezählt Stück')}{zahlFeld('defekt', !!a?.defektMoeglich, 'gezählt defekt')}</>
-                        : <>{zahlFeld('menge1', !!a && (!nurDefekt || a.defektMoeglich), SPALTEN[art][0])}{SPALTEN[art][1] && zahlFeld('menge2', !!a && (a.typ === 'F' || art === 'schwund'), SPALTEN[art][1])}{SPALTEN[art][2] && zahlFeld('menge3', !!a?.defektMoeglich, SPALTEN[art][2])}</>}
+                        ? <>{zahlFeld('voll', 'gezählt voll')}{zahlFeld('leer', 'gezählt leer')}{zahlFeld('stueck', 'gezählt Stück')}{zahlFeld('defekt', 'gezählt defekt')}</>
+                        : <>{zahlFeld('menge1', SPALTEN[art][0])}{SPALTEN[art][1] && zahlFeld('menge2', SPALTEN[art][1])}{SPALTEN[art][2] && zahlFeld('menge3', SPALTEN[art][2])}</>}
                       <td>{(z.artikelNr || i < zeilen.length - 1) && <button type="button" className="btn btn-secondary btn-sm" aria-label="Zeile entfernen" onClick={() => entferne(i)}>✕</button>}</td>
                     </tr>
                   );

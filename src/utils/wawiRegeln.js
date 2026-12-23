@@ -207,9 +207,11 @@ function inventurZeilen({ ort, gezaehlt }, artikel, soll) {
     if (!a) throw new WawiFehler(`${wo}: Artikel ${p.artikelNr || '(leer)'} gibt es nicht im Stamm`);
     if (!fuehrtBestand(a)) throw new WawiFehler(`${wo}: ${a.artikel_nr} führt keinen Bestand`);
     const angegeben = (z) => p[z] !== undefined && p[z] !== null && p[z] !== '';
-    const defekt = kannDefekt(a) && angegeben('defekt') ? ['defekt'] : [];
-    const teilweise = defekt.length || zustaendeVon(a).some(angegeben);
-    for (const zustand of [...zustaendeVon(a).filter((z) => !teilweise || angegeben(z)), ...defekt]) {
+    // Defekte nach einem Typwechsel des Artikels lassen sich noch auf 0 zählen
+    const defektErlaubt = kannDefekt(a) || !!Number(soll[schluessel(a.id, ort.id, 'defekt')]);
+    const zustaende = [...zustaendeVon(a), ...(defektErlaubt ? ['defekt'] : [])].filter(angegeben);
+    if (!zustaende.length) throw new WawiFehler(`${wo}: für ${a.artikel_nr} ist keine passende Menge eingetragen`);
+    for (const zustand of zustaende) {
       const k = schluessel(a.id, ort.id, zustand);
       if (gesehen.has(k)) throw new WawiFehler(`${a.artikel_nr} steht doppelt in der Inventur`);
       gesehen.add(k);

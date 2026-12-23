@@ -211,7 +211,7 @@ function kopfSpalten(e) {
  * Inventur als Datensatz (PR 7) und „davon reserviert“ als Reservierung von Hand je Artikel und Ort
  * (Kennung zaehlung-<Ort>, fällig in 7 Tagen, damit sie bis zur nächsten Wochenzählung trägt). 0 hebt sie auf.
  */
-async function schreibeInventur(conn, { vorgangId, ortId, wirksam, e, inventur, user, vonName }) {
+async function schreibeInventur(conn, { vorgangId, ortId, wirksam, e, inventur, artikel, user, vonName }) {
   const [ins] = await conn.query(
     `INSERT INTO lager_inventur (vorgang_id, lager_ort_id, wirksam_am, gezaehlt_von, notiz, positionen, differenzen, von_id, von_name)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -224,7 +224,7 @@ async function schreibeInventur(conn, { vorgangId, ortId, wirksam, e, inventur, 
   }
   const ref = `zaehlung-${ortId}`;
   const faellig = RR.plusTage(RR.tag(wirksam), 7);
-  for (const z of inventur.filter((x) => x.reserviert != null)) {
+  for (const z of I.reservierungenAus(e.gezaehlt, artikel)) {
     if (z.reserviert > 0) {
       await conn.query(
         `INSERT INTO lager_reservierung (artikel_id, artikel_nr, lager_ort_id, menge, faellig_am, quelle, quelle_ref, notiz, status, von_name)
@@ -370,7 +370,7 @@ async function buche(eingabe, user = {}, { vorschau = false, jetzt = new Date(),
           kopf.kunde_nr, kopf.quelle, kopf.quelle_ref, kopf.bereich || null, kopf.zweck || null, grund(z), einstand(z), user.id || null, vonName])]);
     }
     if (e.art === 'inventur') {
-      await schreibeInventur(conn, { vorgangId, ortId: Number(e.lagerOrtId), wirksam, e, inventur, user, vonName });
+      await schreibeInventur(conn, { vorgangId, ortId: Number(e.lagerOrtId), wirksam, e, inventur, artikel, user, vonName });
       await conn.query('UPDATE lager_ort SET gezaehlt_am = ?, gezaehlt_von = ? WHERE id = ?', [wirksam, vonName, Number(e.lagerOrtId)]);
     }
     await conn.commit();

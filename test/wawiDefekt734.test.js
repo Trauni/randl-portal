@@ -69,6 +69,18 @@ test('Inventur: leeres Feld neben einem ausgefüllten bleibt, wie auf der Seite 
   assert.deepEqual(zaehle([{ artikelNr: 'T036', voll: 5, leer: 0 }]), [['T036@10 voll 1', 'T036@10 leer -6'], ['voll', 'leer']]);
 });
 
+test('Inventur: ohne passende Menge abgelehnt statt auf 0 gezählt; Rest „defekt“ nach Typwechsel lässt sich wegzählen', () => {
+  assert.throws(() => zaehle([{ artikelNr: 'Z1', voll: '', stueck: '', defekt: '2' }]), /keine passende Menge/);
+  assert.throws(() => zaehle([{ artikelNr: 'P33' }]), /keine passende Menge/);
+  const x = r.inventurZeilen({ ort: orte[10], gezaehlt: [{ artikelNr: 'Z1', defekt: 0 }] }, artikel, { '5|10|stueck': 7, '5|10|defekt': 2 });
+  assert.deepEqual(kurz(x.zeilen), ['Z1@10 defekt -2']);
+});
+
+test('„davon reserviert“ gilt auch, wenn nur Leergut oder Defekte gezählt sind', () => {
+  assert.deepEqual(I.reservierungenAus([{ artikelNr: 'T036', leer: 3, reserviert: '2' }, { artikelNr: 'P33', defekt: 1, reserviert: 0 }, { artikelNr: 'Z1', stueck: 1, reserviert: '' }], artikel),
+    [{ artikelId: 3, artikelNr: 'T036', reserviert: 2 }, { artikelId: 1, artikelNr: 'P33', reserviert: 0 }]);
+});
+
 test('Inventur im Verlauf: Mindest und reserviert nur an der Zeile „voll“', () => {
   const { gezaehlt } = r.inventurZeilen({ ort: orte[10], gezaehlt: [{ artikelNr: 'P33', voll: 9, defekt: 1 }] }, artikel, soll);
   const z = I.inventurZeilenKopf(gezaehlt, [{ artikelNr: 'P33', reserviert: '2' }], artikel, new Map([[1, { mindest: 12 }]]));
