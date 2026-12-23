@@ -48,11 +48,12 @@ async function positionenZuStopps(stoppIds) {
 
 /**
  * Was zu den Touren schon gebucht ist (#544), damit ein Gerät nach der Übernahme den Fahrzeugbestand richtig rechnet:
- * Belege samt Positionen und Zuladungen, von allen Geräten. Büro-Korrekturen (#669) gelten, stornierte Belege fehlen.
- * → { belege: [{ ls_nummer, tour_id, stopp_id, kennung, positionen }], zuladungen: [{ uuid, tour_id, payload }] }
+ * Belege samt Positionen, Zuladungen und Tausche (#734), von allen Geräten. Büro-Korrekturen (#669) gelten, stornierte Belege fehlen.
+ * → { belege: [{ ls_nummer, tour_id, stopp_id, kennung, positionen }], zuladungen: [{ uuid, tour_id, payload }],
+ *     tausche: [{ uuid, tour_id, stopp_id, geraet_zeit, geraet_kennung, payload }] }
  */
 async function gebuchtZuTouren(tourIds) {
-  if (!tourIds.length) return { belege: [], zuladungen: [] };
+  if (!tourIds.length) return { belege: [], zuladungen: [], tausche: [] };
   const [belege] = await getPool().query(
     `SELECT b.ls_nummer, b.tour_id, b.stopp_id, g.kennung FROM fahrer_beleg b LEFT JOIN fahrer_geraet g ON g.id = b.geraet_id
       WHERE b.tour_id IN (?) AND b.storniert_am IS NULL ORDER BY b.erstellt_am, b.ls_nummer`, [tourIds]);
@@ -61,7 +62,11 @@ async function gebuchtZuTouren(tourIds) {
        FROM fahrer_beleg_position WHERE ls_nummer IN (?) ORDER BY id`, [belege.map((b) => b.ls_nummer)]) : [[]];
   const [zuladungen] = await getPool().query(
     "SELECT uuid, tour_id, payload FROM fahrer_ereignis WHERE tour_id IN (?) AND typ = 'tour.zugeladen' AND status = 'ok' ORDER BY id", [tourIds]);
-  return { belege: belege.map((b) => ({ ...b, positionen: positionen.filter((p) => p.ls_nummer === b.ls_nummer) })), zuladungen };
+  const [tausche] = await getPool().query(
+    `SELECT ev.uuid, ev.tour_id, ev.stopp_id, ev.geraet_zeit, g.kennung AS geraet_kennung, ev.payload
+       FROM fahrer_ereignis ev LEFT JOIN fahrer_geraet g ON g.id = ev.geraet_id
+      WHERE ev.tour_id IN (?) AND ev.typ = 'stopp.tausch' AND ev.status = 'ok' ORDER BY ev.id`, [tourIds]);
+  return { belege: belege.map((b) => ({ ...b, positionen: positionen.filter((p) => p.ls_nummer === b.ls_nummer) })), zuladungen, tausche };
 }
 
 /**
@@ -136,6 +141,14 @@ async function staende(geraetId) {
   return { lsStand: Number(rows[0]?.ls_stand) || 0, bvStand: Number(rows[0]?.bv_stand) || 0 };
 }
 
+/** Höchste Nummer der Tauschbelege (#734) eines Geräts, aus seinen Ereignissen; auch abgelehnte sind schon vergeben. */
+async function tbStand(geraetId) {
+  const [rows] = await getPool().execute(
+    `SELECT MAX(CAST(SUBSTRING_INDEX(JSON_UNQUOTE(JSON_EXTRACT(payload, '$.tb_nummer')), '-', -1) AS UNSIGNED)) AS stand
+       FROM fahrer_ereignis WHERE geraet_id = ? AND typ = 'stopp.tausch' AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.tb_nummer')) LIKE 'TB-%'`, [geraetId]);
+  return Number(rows[0]?.stand) || 0;
+}
+
 /** Beleg nach Nummer (LS-… oder BV-…), z. B. für das Storno eines Barverkaufs (#516). */
 async function belegNachNummer(nummer) {
   const [rows] = await getPool().execute(
@@ -192,8 +205,9 @@ async function wendeAn(conn, a, ereignisId) {
       return;
     }
     case 'stoppStatus': {
-      // auchOhneBeleg (#544): „schon erledigt“ zurücknehmen. Mit Beleg bleibt der Stopp beliefert.
-      const ohneBeleg = a.auchOhneBeleg ? " OR (status = 'beliefert' AND NOT EXISTS (SELECT 1 FROM fahrer_beleg b WHERE b.stopp_id = fahrer_stopp.id))" : '';
+      // auchOhneBeleg (#544): „schon erledigt“ zurücknehmen. Mit Beleg oder Tausch (#734) bleibt der Stopp beliefert.
+      const ohneBeleg = a.auchOhneBeleg ? " OR (status = 'beliefert' AND NOT EXISTS (SELECT 1 FROM fahrer_beleg b WHERE b.stopp_id = fahrer_stopp.id)"
+        + " AND NOT EXISTS (SELECT 1 FROM fahrer_ereignis x WHERE x.tour_id = fahrer_stopp.tour_id AND x.stopp_id = fahrer_stopp.id AND x.typ = 'stopp.tausch' AND x.status = 'ok'))" : '';
       await conn.execute(
         `UPDATE fahrer_stopp SET status = ? WHERE id = ? AND (status IN (${platzhalter(a.nurAus.length)})${ohneBeleg})`,
         [a.status, a.stoppId, ...a.nurAus]
@@ -296,6 +310,7 @@ module.exports = {
   ereignisStatus,
   lsStand,
   staende,
+  tbStand,
   belegNachNummer,
   einstellung,
   bucheEreignis,

@@ -99,8 +99,8 @@ const stopps = [{ status: 'beliefert', positionen: [{ artikel_nr: 'P33', soll_me
 const beleg = { ls_nummer: 'BV-T1-0001', belegart: 'BV', tour_id: 29, geraet_rolle: 'tablet', erstellt_am: '2026-12-23 10:00:00', storniert_am: null, ist: [],
   positionen: [{ artikel_nr: 'P33', geliefert: '1.00', leergut: '1.00' }] };
 const tausche = [
-  { storniert_am: null, positionen: [{ artikel_nr: 'P33', voll: 1, defekt: 2 }] },
-  { storniert_am: null, positionen: [{ artikel_nr: 'P33', voll: 2, defekt: 2 }] },
+  { positionen: [{ artikel_nr: 'P33', voll: 1, defekt: 2 }] },
+  { positionen: [{ artikel_nr: 'P33', voll: 2, defekt: 2 }] },
 ];
 const rueck = (d) => kurz(sollAusTour({ tour, stopps, zuladungen: [], belege: [beleg], ...d }, artikel, kontext).zeilen.filter((z) => z.teil === 'rueckladung')).sort();
 
@@ -109,10 +109,31 @@ test('Rückladung: unbenutzte volle als voll, Defekte als defekt an die Ladebasi
   assert.deepEqual(rueck({ tausche }), ['P33@10 defekt 4', 'P33@10 voll 2', 'P33@20 defekt -4', 'P33@20 voll -2']);
 });
 
-test('Rückladung: stornierter Tausch zählt nicht, ohne Tausch wie bisher', () => {
-  const ohne = ['P33@10 voll 5', 'P33@20 voll -5'];
-  assert.deepEqual(rueck({}), ohne);
-  assert.deepEqual(rueck({ tausche: tausche.map((t) => ({ ...t, storniert_am: '2026-12-23 12:00:00' })) }), ohne);
+test('Rückladung ohne Tausch wie bisher', () => {
+  assert.deepEqual(rueck({}), ['P33@10 voll 5', 'P33@20 voll -5']);
+});
+
+test('Tausch am Fahrzeug: volle ab, Defekte dazu, mit der Rückladung bleibt vom Tausch nichts am Fahrzeug', () => {
+  const alle = sollAusTour({ tour, stopps, zuladungen: [], belege: [beleg], tausche }, artikel, kontext).zeilen;
+  assert.deepEqual(kurz(alle.filter((z) => z.teil === 'tausch')).sort(), ['P33@20 defekt 4', 'P33@20 voll -3']);
+  const amFahrzeug = (zustand) => alle.filter((z) => z.lagerOrtId === 20 && z.zustand === zustand).reduce((n, z) => n + z.menge, 0);
+  assert.equal(amFahrzeug('defekt'), 0);
+  assert.equal(amFahrzeug('voll'), 1, 'der Rest ist die verkaufte Flasche, die bucht die Quittung ab');
+});
+
+test('Tausch im Journal: eigene Art, ein zweiter Tausch ist wieder ein Tausch, Artikel ohne Füllung wird gemeldet', () => {
+  const unterwegs = { ...tour, status: 'unterwegs', buero_check_am: null };
+  const zeit = new Date('2026-12-23T10:30:00Z');
+  const lauf = (liste, ist) => abgleichTour({ tour: unterwegs, stopps, zuladungen: [], belege: [], tausche: liste.map((t) => ({ ...t, zeit })) }, artikel, kontext, ist);
+  const erst = lauf(tausche.slice(0, 1), []);
+  assert.deepEqual(erst.zeilen.filter((z) => z.teil === 'tausch').map((z) => [z.art, z.grundText]), [['tausch', 'Tausch defekt'], ['tausch', 'Tausch defekt']]);
+  assert.equal(+erst.wirksam.tausch, +zeit);
+  const ist = erst.zeilen.map((z) => ({ grund: z.grundText, artikel_id: z.artikelId, artikel_nr: z.artikelNr, lager_ort_id: z.lagerOrtId, zustand: z.zustand, menge: z.menge }));
+  assert.deepEqual(lauf(tausche.slice(0, 1), ist).zeilen, [], 'zweiter Lauf bucht nichts');
+  assert.deepEqual(lauf(tausche, ist).zeilen.map((z) => [z.art, z.zustand, z.menge]), [['tausch', 'voll', -2], ['tausch', 'defekt', 2]]);
+  const falsch = lauf([{ positionen: [{ artikel_nr: 'Z1', voll: 1, defekt: 0 }] }], []);
+  assert.equal(falsch.stand, 'teilweise');
+  assert.match(falsch.grund, /Tausch: Z1 ist keine Füllung/);
 });
 
 test('Tour mit Tausch: kein falscher Hinweis gegen die Fahrzeugansicht', () => {

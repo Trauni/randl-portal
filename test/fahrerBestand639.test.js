@@ -33,7 +33,7 @@ test('unterwegs: Zuladung kommt dazu, Belege gehen ab, abgeladenes Leergut auch'
     geliefert: [{ artikelNr: '7801200', bezeichnung: 'Propan 11 kg', geliefert: 5, leergut: 5 }, { artikelNr: 'T022', bezeichnung: 'Sauerstoff 50 L', geliefert: 2, leergut: 1 }],
   });
   assert.deepEqual({ ...z(b, '7801200'), bezeichnung: undefined, gasart: undefined },
-    { artikelNr: '7801200', bezeichnung: undefined, gasart: undefined, soll: 6, zugeladen: 4, geladen: 10, geliefert: 5, voll: 5, leergutAuf: 5, abgeladen: 3, leergut: 2, punkte: 165 });
+    { artikelNr: '7801200', bezeichnung: undefined, gasart: undefined, soll: 6, zugeladen: 4, geladen: 10, geliefert: 5, getauscht: 0, voll: 5, defekt: 0, leergutAuf: 5, abgeladen: 3, leergut: 2, punkte: 165 });
   assert.equal(z(b, '7801300').voll, 2);
   assert.equal(z(b, 'T022').voll, 0);
   assert.equal(z(b, 'T022').leergut, 1);
@@ -78,4 +78,22 @@ test('schon erledigt (#544): ohne Beleg zählt die Bestellung als geliefert, mit
   assert.deepEqual([z(b, '7801200').geladen, z(b, '7801200').geliefert, z(b, '7801200').voll, z(b, '7801200').leergut], [9, 7, 2, 5]);
   assert.deepEqual([z(b, 'T022').voll, z(b, 'T022').leergut], [0, 2], 'nur Leergut abgeholt');
   assert.equal(rechneBestand({ artikel, stopps: [stopp([{ artikelNr: '7801200', soll: 4 }], 'beliefert')] }).belegeFehlen, 0, 'ohne Angabe der Belege wird nichts angenommen');
+});
+
+test('Tausch (#734): volle gehen ab, Defekte sind eigener Bestand und zählen Punkte wie volle, Leergut bleibt', () => {
+  const b = rechneBestand({ artikel,
+    stopps: [{ ...stopp([{ artikelNr: '7801200', soll: 5 }], 'beliefert'), belege: 0, tausche: 1 }],
+    zugeladen: [{ artikelNr: '7801200', bezeichnung: 'Propan 11 kg', zugeladen: 1, leergutAb: 0 }],
+    getauscht: [{ artikelNr: '7801200', bezeichnung: 'Propan 11 kg', voll: 2, defekt: 3 }],
+  });
+  assert.deepEqual([b.geladenGesamt, b.geliefertGesamt, b.getauschtGesamt, b.vollGesamt, b.defektGesamt, b.leergutGesamt], [6, 0, 2, 4, 3, 0]);
+  assert.equal(b.belegeFehlen, 0, 'mit Tausch fehlt kein Beleg, die Bestellung zählt nicht als geliefert');
+  assert.equal(b.punkte, 7 * 33);
+  assert.deepEqual(b.mehrGeliefert, []);
+});
+
+test('Tausch (#734): mehr hingestellt als geladen wird gemeldet', () => {
+  const b = rechneBestand({ artikel, stopps: [stopp([{ artikelNr: '7801200', soll: 1 }])], getauscht: [{ artikelNr: '7801200', bezeichnung: 'Propan 11 kg', voll: 2, defekt: 0 }] });
+  assert.equal(b.vollGesamt, 0);
+  assert.deepEqual(b.mehrGeliefert.map((x) => x.anzahl), [1]);
 });

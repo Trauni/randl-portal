@@ -2,7 +2,7 @@
  * Warenwirtschaft (#682): Abgleichlauf. Jede Minute, nur wenn buchen_auto = 1 und buchen_ab gesetzt (WAWI_AUS=1 schaltet
  * ihn ab). Rechnet je Quelle Soll gegen Journal und bucht die Differenz:
  *   PR 2  Belege (LS, BV)                              utils/wawiAbgleichRegeln.js
- *   PR 3  Touren (Ladung, Zuladung, Rückladung)         utils/wawiTourRegeln.js
+ *   PR 3  Touren (Ladung, Zuladung, Tausch, Rückladung)         utils/wawiTourRegeln.js
  *
  * Schutz der Fahrer-App (HANDOFF-682, 3.2): Der Lauf liest fahrer_beleg, fahrer_beleg_position, fahrer_tour,
  * fahrer_stopp, fahrer_stopp_position und fahrer_ereignis nur, er schreibt nie dorthin und läuft nicht in deren
@@ -18,6 +18,7 @@ const crypto = require('node:crypto');
 const { getPool } = require('../db');
 const lager = require('./wawiLager');
 const { abgleichBeleg, kontextAus } = require('../utils/wawiAbgleichRegeln');
+const { tauscheAnsicht } = require('./fahrerTausche');
 const { abgleichTour, ladebasisOrte } = require('../utils/wawiTourRegeln');
 
 const STAPEL = 50;
@@ -28,13 +29,15 @@ const ZEIT = (spalte) => `COALESCE(DATE_FORMAT(${spalte}, '%Y%m%d%H%i%s'), '-')`
 // Fingerabdrücke in SQL, damit Auswahl und gespeicherter Wert dieselbe Rechnung haben
 const FINGERABDRUCK_BELEG = `CONCAT(${ZEIT('b.storniert_am')}, '|', ${ZEIT('b.korrigiert_am')}, '|', COALESCE(t.fahrzeug, '-'))`;
 // Tour: Status, Version (Büro ändert Stopps), Büro-Check, Fahrzeug, Ladebasis, Zuladungen, stornierte Stopps,
-// Lieferscheine und Quittungen der Tour (Anzahl und jüngste Änderung, für die Rückladung)
+// Lieferscheine und Quittungen der Tour (Anzahl und jüngste Änderung, für die Rückladung).
+// Tausche (#734) stehen nur dabei, wenn es welche gibt: So bleibt der Wert aller anderen Touren gleich und nichts wird neu geprüft
 const FINGERABDRUCK_TOUR = `CONCAT(t.status, '|', t.version, '|', ${ZEIT('t.buero_check_am')}, '|', COALESCE(t.fahrzeug, '-'), '|',
   COALESCE(t.ladebasis_id, '-'), '|',
   (SELECT COUNT(*) FROM fahrer_ereignis e WHERE e.tour_id = t.id AND e.typ = 'tour.zugeladen' AND e.status = 'ok'), '|',
   (SELECT COUNT(*) FROM fahrer_stopp s WHERE s.tour_id = t.id AND s.status = 'storniert'), '|',
   (SELECT CONCAT(COUNT(*), '/', ${ZEIT('MAX(GREATEST(b.eingegangen_am, COALESCE(b.korrigiert_am, b.eingegangen_am), COALESCE(b.storniert_am, b.eingegangen_am)))')})
-     FROM fahrer_beleg b WHERE b.tour_id = t.id))`;
+     FROM fahrer_beleg b WHERE b.tour_id = t.id),
+  COALESCE((SELECT CONCAT('|T', COUNT(*)) FROM fahrer_ereignis x WHERE x.tour_id = t.id AND x.typ = 'stopp.tausch' AND x.status = 'ok' HAVING COUNT(*) > 0), ''))`;
 
 let laeuft = false;
 let letzterLauf = null;   // { am, belege: {...}, touren: {...}, dauerMs } oder { am, aus } / { am, fehlgeschlagen }
@@ -150,7 +153,7 @@ async function kandidatenTouren(pool, ab, jetzt, limit) {
   return rows;
 }
 
-/** Stopps mit Positionen, Zuladungen, Belege mit Positionen: wenige Abfragen für den ganzen Stapel. */
+/** Stopps mit Positionen, Zuladungen, Tausche, Belege mit Positionen: wenige Abfragen für den ganzen Stapel. */
 async function tourDaten(conn, ids) {
   const [stopps] = await conn.query('SELECT id, tour_id, status FROM fahrer_stopp WHERE tour_id IN (?) ORDER BY tour_id, reihenfolge', [ids]);
   const [stoppPos] = await conn.query(
@@ -159,6 +162,9 @@ async function tourDaten(conn, ids) {
   const [zuladungen] = await conn.query(
     `SELECT uuid, tour_id, geraet_zeit, payload FROM fahrer_ereignis
       WHERE typ = 'tour.zugeladen' AND status = 'ok' AND tour_id IN (?) ORDER BY id`, [ids]);
+  const [tauschZeilen] = await conn.query(
+    `SELECT uuid, tour_id, stopp_id, geraet_zeit, payload FROM fahrer_ereignis
+      WHERE typ = 'stopp.tausch' AND status = 'ok' AND tour_id IN (?) ORDER BY id`, [ids]);
   const [belege] = await conn.query(
     `SELECT ls_nummer, belegart, geraet_id, tour_id, kunde_nr, erstellt_am, storniert_am, korrigiert_am
        FROM fahrer_beleg WHERE tour_id IN (?)`, [ids]);
@@ -180,8 +186,11 @@ async function tourDaten(conn, ids) {
   const istJeBeleg = gruppiere(belegIst, 'quelle_ref');
   const stoppsJeTour = gruppiere(stopps.map((s) => ({ ...s, positionen: posJeStopp.get(s.id) || [] })), 'tour_id');
   const zuJeTour = gruppiere(zuladungen, 'tour_id');
+  const tauschJeTour = gruppiere(tauschZeilen, 'tour_id');
+  const tauscheVon = (id) => tauscheAnsicht(tauschJeTour.get(id) || []).tausche.map((t) => ({
+    zeit: t.zeit ? new Date(t.zeit) : null, positionen: t.positionen.map((p) => ({ artikel_nr: p.artikelNr, voll: p.voll, defekt: p.defekt })) }));
   const belegeJeTour = gruppiere(belege.map((b) => ({ ...b, positionen: posJeBeleg.get(b.ls_nummer) || [], ist: istJeBeleg.get(b.ls_nummer) || [], grund: grundJeBeleg.get(b.ls_nummer) || null })), 'tour_id');
-  return (id) => ({ stopps: stoppsJeTour.get(id) || [], zuladungen: zuJeTour.get(id) || [], belege: belegeJeTour.get(id) || [] });
+  return (id) => ({ stopps: stoppsJeTour.get(id) || [], zuladungen: zuJeTour.get(id) || [], tausche: tauscheVon(id), belege: belegeJeTour.get(id) || [] });
 }
 
 async function tourenAbgleichen(conn, touren, { artikel, kontext, jetzt }) {

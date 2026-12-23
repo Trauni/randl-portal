@@ -1,11 +1,12 @@
 /**
  * Warenwirtschaft (#682, PR 3): Abgleich der Touren gegen das Lagerjournal. Reine Funktionen ohne Datenbank.
  *
- * Soll je Tour (quelle = 'tour', quelle_ref = Tour-ID), in drei Teilen, damit das Journal lesbar bleibt:
+ * Soll je Tour (quelle = 'tour', quelle_ref = Tour-ID), in vier Teilen, damit das Journal lesbar bleibt:
  *   Ladung      Tour unterwegs oder beendet (oder nach dem Start storniert): Soll-Mengen der nicht stornierten Stopps
  *               von der Ladebasis aufs Fahrzeug
  *   Zuladung    Ereignisse tour.zugeladen: Ware von der Ladebasis aufs Fahrzeug, abgegebenes Leergut vom Fahrzeug zur Ladebasis
- *   Rückladung  Büro-Check gesetzt („Fahrzeug abgeladen“) oder Tour nach dem Start storniert: was nach Ladung, Zuladung und
+ *   Tausch      Ereignisse stopp.tausch (#734): volle Flaschen gehen vom Fahrzeug ab, defekte kommen dazu
+ *   Rückladung  Büro-Check gesetzt („Fahrzeug abgeladen“) oder Tour nach dem Start storniert: was nach Ladung, Zuladung, Tausch und
  *               Belegen der Tour (Lieferscheine und Quittungen, #736) noch auf dem Fahrzeug ist, zurück zur Ladebasis. Damit ist die Summe der Tour am
  *               Fahrzeug danach null. Büro-Check gelöscht = Soll ohne Rückladung, die Differenz bucht sie zurück.
  *
@@ -23,7 +24,7 @@ const { rechneBestand } = require('../services/fahrerBestand');
 const runde = (n) => Math.round(n * 100) / 100;
 const zahl = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? 0 : Number(v));
 const schluessel = (z) => `${z.teil}|${z.artikelId}|${z.lagerOrtId}|${z.zustand}`;
-const TEILE = { ladung: 'Ladung', zuladung: 'Zuladung', rueckladung: 'Rückladung' };
+const TEILE = { ladung: 'Ladung', zuladung: 'Zuladung', tausch: 'Tausch defekt', rueckladung: 'Rückladung' };
 
 /** Wurde die Tour geladen? Unterwegs oder beendet; storniert nur, wenn sie vorher gestartet war. */
 const istGeladen = (t) => t.status === 'unterwegs' || t.status === 'beendet' || (t.status === 'storniert' && !!t.gestartet_am);
@@ -59,7 +60,7 @@ const amFahrzeugGebucht = (belege, kontext) => (belege || []).filter((b) => !alt
  * stopps:     [{ status, positionen: [{ artikel_nr, soll_menge }] }]
  * zuladungen: Zeilen aus fahrer_ereignis (tour.zugeladen, status ok): [{ uuid, geraet_zeit, payload }]
  * belege:     Belege der Tour mit Positionen: [{ ...beleg, positionen: [...], ist, grund: Journalzeilen und Vermerk des Beleg-Abgleichs (nur Quittungen) }]
- * tausche:    getauschte Defekte der Tour (#734): [{ storniert_am, positionen: [{ artikel_nr, voll, defekt }] }]; liefert der Tablet-Empfang
+ * tausche:    getauschte Defekte der Tour (#734): [{ zeit, positionen: [{ artikel_nr, voll, defekt }] }]
  * artikel, kontext wie in wawiAbgleichRegeln (kontext zusätzlich ladebasisOrte: Map(ladebasis_id → Ort))
  * @returns { zeilen: [{ teil, artikelId, artikelNr, lagerOrtId, zustand, menge }], grund, offen, orte }
  */
@@ -117,7 +118,16 @@ function sollAusTour({ tour, stopps, zuladungen, belege, tausche }, artikel, kon
     ware('zuladung', a, basis.id, fahrzeug.id, z.zugeladen);
     leergut('zuladung', a, fahrzeug.id, basis.id, z.leergutAb);
   }
-  // Rückladung: Rest der Tour am Fahrzeug (Ladung + Zuladung + Belege) zurück zur Ladebasis
+  // Tausch: volle bleiben beim Kunden, defekte kommen aufs Fahrzeug; die Mengen sind unabhängig
+  for (const t of tausche || []) {
+    for (const p of t.positionen || []) {
+      const a = artikelVon(p.artikel_nr);
+      if (!a) continue;
+      if (!kannDefekt(a)) { offen.add(`Tausch: ${a.artikel_nr} ist keine Füllung`); continue; }
+      for (const [zustand, m] of tauschMengen(zahl(p.voll), zahl(p.defekt))) plus('tausch', a, fahrzeug.id, zustand, m);
+    }
+  }
+  // Rückladung: Rest der Tour am Fahrzeug (Ladung + Zuladung + Tausch + Belege) zurück zur Ladebasis
   if (istAbgeladen(tour)) {
     const rest = new Map();
     const dazu = (artikelId, artikelNr, zustand, m) => {
@@ -132,14 +142,6 @@ function sollAusTour({ tour, stopps, zuladungen, belege, tausche }, artikel, kon
       const s = sollAusBeleg({ ...b, tour_id: tour.id, fahrzeug: tour.fahrzeug }, b.positionen || [], artikel, ktx);
       s.offen.forEach((o) => offen.add(o));
       for (const z of s.zeilen) if (z.lagerOrtId === fahrzeug.id) dazu(z.artikelId, z.artikelNr, z.zustand, z.menge);
-    }
-    // Tausch: unbenutzte volle bleiben im Rest und kommen als voll zurück, Defekte als defekt
-    for (const t of tausche || []) {
-      if (t.storniert_am) continue;
-      for (const p of t.positionen || []) {
-        const a = artikelVon(p.artikel_nr);
-        if (a && kannDefekt(a)) for (const [zustand, m] of tauschMengen(zahl(p.voll), zahl(p.defekt))) dazu(a.id, a.artikel_nr, zustand, m);
-      }
     }
     for (const r of rest.values()) {
       if (!r.menge) continue;
@@ -181,18 +183,11 @@ function vergleicheMitFahrzeugansicht({ stopps, zuladungen, belege, tausche }, a
       geliefert.set(p.artikel_nr, g);
     }
   }
-  for (const t of tausche || []) {
-    if (t.storniert_am) continue;
-    for (const p of t.positionen || []) {
-      const g = geliefert.get(p.artikel_nr) || { artikelNr: p.artikel_nr, geliefert: 0, leergut: 0 };
-      g.geliefert += zahl(p.voll);
-      geliefert.set(p.artikel_nr, g);
-    }
-  }
   const ansicht = rechneBestand({
     stopps: stopps.map((s) => ({ status: s.status, positionen: (s.positionen || []).map((p) => ({ artikelNr: p.artikel_nr, soll: zahl(p.soll_menge) })) })),
     zugeladen: zuladungenAnsicht(zuladungen || []).summe,
     geliefert: [...geliefert.values()],
+    getauscht: (tausche || []).flatMap((t) => t.positionen || []).map((p) => ({ artikelNr: p.artikel_nr, voll: zahl(p.voll), defekt: zahl(p.defekt) })),
     artikel,
   });
   const erwartet = new Map();   // 'nr|zustand' → Menge laut Fahrzeugansicht
@@ -200,14 +195,14 @@ function vergleicheMitFahrzeugansicht({ stopps, zuladungen, belege, tausche }, a
   for (const x of ansicht.zeilen) {
     const a = x.artikelNr == null ? null : artikel[x.artikelNr];
     if (!a || !fuehrtBestand(a) || (a.typ !== 'F' && a.typ !== 'P')) continue;
-    if (a.typ === 'F') { add(a.artikel_nr, 'voll', x.voll); if (fuehrtBestand(artikel[leergutArtikelNr(a)])) add(leergutArtikelNr(a), 'leer', x.leergut); }
+    if (a.typ === 'F') { add(a.artikel_nr, 'voll', x.voll); add(a.artikel_nr, 'defekt', x.defekt); if (fuehrtBestand(artikel[leergutArtikelNr(a)])) add(leergutArtikelNr(a), 'leer', x.leergut); }
     else add(a.artikel_nr, 'leer', x.voll + x.leergut);
   }
   const ist = new Map();
   for (const z of rueckladung) {
     if (z.lagerOrtId !== fahrzeugId) continue;
     const a = artikel[z.artikelNr];
-    if (!a || z.zustand === 'stueck' || z.zustand === 'defekt') continue;
+    if (!a || z.zustand === 'stueck') continue;
     ist.set(`${z.artikelNr}|${z.zustand}`, (ist.get(`${z.artikelNr}|${z.zustand}`) || 0) - z.menge);
   }
   const hinweise = [];
@@ -216,6 +211,12 @@ function vergleicheMitFahrzeugansicht({ stopps, zuladungen, belege, tausche }, a
     if (e !== i) { const [nr, zustand] = k.split('|'); hinweise.push(`${nr} ${zustand}: Rückladung ${i}, Fahrzeugansicht ${e}`); }
   }
   return hinweise.sort();
+}
+
+/** Art im Journal. Ein weiterer Tausch auf derselben Tour ist wieder ein Tausch, nur die Gegenrichtung ist eine Korrektur. */
+function artVon(z, schonGebucht) {
+  if (z.teil === 'tausch') return (z.zustand === 'defekt') === (z.menge > 0) ? 'tausch' : 'korrektur';
+  return schonGebucht.has(TEILE[z.teil]) ? 'korrektur' : 'umlagerung';
 }
 
 /**
@@ -246,13 +247,15 @@ function abgleichTour(daten, artikel, kontext, ist, jetzt = new Date()) {
   }
   const schonGebucht = new Set(ist.filter((r) => zahl(r.menge)).map((r) => r.grund));
   const letzteZuladung = (daten.zuladungen || []).map((z) => z.geraet_zeit).filter(Boolean).sort().pop();
+  const letzterTausch = Math.max(0, ...(daten.tausche || []).map((t) => new Date(t.zeit || 0).getTime()));
   const wirksam = {
     ladung: schonGebucht.has(TEILE.ladung) ? jetzt : start,
     zuladung: schonGebucht.has(TEILE.zuladung) ? (letzteZuladung || jetzt) : (letzteZuladung || start),
+    tausch: letzterTausch ? new Date(letzterTausch) : jetzt,
     rueckladung: schonGebucht.has(TEILE.rueckladung) || !tour.buero_check_am ? jetzt : tour.buero_check_am,
   };
   return {
-    zeilen: zeilen.map((z) => ({ ...z, art: schonGebucht.has(TEILE[z.teil]) ? 'korrektur' : 'umlagerung', grundText: TEILE[z.teil] })),
+    zeilen: zeilen.map((z) => ({ ...z, art: artVon(z, schonGebucht), grundText: TEILE[z.teil] })),
     stand: s.offen.length ? 'teilweise' : 'gebucht',
     grund: hinweise.length ? hinweise.join('; ').slice(0, 500) : null,
     wirksam,

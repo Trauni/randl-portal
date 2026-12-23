@@ -122,7 +122,7 @@ function Stopp({ s, index, anzahl, gesperrt, namen, abweichung, onUebernehmen, o
       <span style={{ fontFamily: 'var(--font-display)', fontSize: 30, lineHeight: 1, color: 'var(--r)', textAlign: 'center' }}>{index + 1}</span>
       <div>
         <b>{s.kundeName}</b> <span className="ui-table-sub">#{s.kundeNr} · {s.auftragRef}</span> <Barzahler b={{ barzahler: s.barzahler, kundeNr: s.kundeNr, belegart: 'LS' }} />{s.status === 'storniert' && <> <Tag tone="err">Storniert</Tag></>}
-        <div className="ui-table-sub">{s.adresse || ''}{s.adresseHinweis && <>{s.adresse ? ' ' : ''}<Tag tone="warn">{ADRESSE_HINWEIS[s.adresseHinweis]}</Tag></>}{s.belegFehlt && <> <span title="Der Fahrer hat den Stopp als schon erledigt gemeldet. Der Beleg liegt noch ungesendet auf dem ausgefallenen Gerät."><Tag tone="warn">Beleg fehlt noch</Tag></span></>}{s.schonGeliefertTour && <> <span title={`Diese Bestellung wurde in Tour ${s.schonGeliefertTour} schon beliefert, der Beleg kam erst später an. Bitte prüfen, ob der Stopp noch nötig ist.`}><Tag tone="warn">Schon geliefert</Tag></span></>}</div>
+        <div className="ui-table-sub">{s.adresse || ''}{s.adresseHinweis && <>{s.adresse ? ' ' : ''}<Tag tone="warn">{ADRESSE_HINWEIS[s.adresseHinweis]}</Tag></>}{s.belegFehlt && <> <span title="Der Fahrer hat den Stopp als schon erledigt gemeldet. Der Beleg liegt noch ungesendet auf dem ausgefallenen Gerät."><Tag tone="warn">Beleg fehlt noch</Tag></span></>}{s.nurTausch && <> <span title="Der Fahrer hat hier nur defekte Flaschen getauscht. Einen Lieferschein oder eine Quittung gibt es nicht, die Bestellung gilt trotzdem als erledigt."><Tag tone="info">Nur Tausch</Tag></span></>}{s.schonGeliefertTour && <> <span title={`Diese Bestellung wurde in Tour ${s.schonGeliefertTour} schon beliefert, der Beleg kam erst später an. Bitte prüfen, ob der Stopp noch nötig ist.`}><Tag tone="warn">Schon geliefert</Tag></span></>}</div>
         <div style={{ fontSize: 14, marginTop: 2 }}>{s.positionen.map((p) => (p.soll === 0 && p.leergut > 0 ? `nur ${p.leergut} Leergut ${namen[p.artikelNr] || p.artikelNr}` : `${p.soll} ${namen[p.artikelNr] || p.artikelNr}`)).join(', ')}</div>
         {edit ? (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr auto', gap: 8, marginTop: 6 }}>
@@ -260,8 +260,8 @@ function Bestand({ b, check }) {
           </p>
         )}
         <p style={{ margin: 0, fontSize: 15 }}>
-          {check ? 'Zurück ans Lager kamen' : 'An Bord:'} <b>{b.vollGesamt} voll</b>, <b>{b.leergutGesamt} leer</b>. Geladen {b.geladenGesamt}
-          {b.zugeladenGesamt > 0 && <> (davon {b.zugeladenGesamt} zugeladen)</>}, geliefert {b.geliefertGesamt}
+          {check ? 'Zurück ans Lager kamen' : 'An Bord:'} <b>{b.vollGesamt} voll</b>, <b>{b.leergutGesamt} leer</b>{b.defektGesamt > 0 && <>, <b>{b.defektGesamt} defekt</b></>}. Geladen {b.geladenGesamt}
+          {b.zugeladenGesamt > 0 && <> (davon {b.zugeladenGesamt} zugeladen)</>}, geliefert {b.geliefertGesamt}{b.getauschtGesamt > 0 && <>, für Defekte hingestellt {b.getauschtGesamt}</>}
           {b.abgeladenGesamt > 0 && <>, {b.abgeladenGesamt} Leergut abgeladen</>}.
         </p>
         {b.unvollstaendig.length > 0 && (
@@ -288,8 +288,8 @@ function Bestand({ b, check }) {
               <tr key={x.artikelNr ?? x.bezeichnung}>
                 <td>
                   <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}><GasCylinder gasart={x.gasart} />{x.bezeichnung}</span>
-                  {(x.zugeladen > 0 || x.abgeladen > 0) && (
-                    <div className="ui-table-sub">{[x.zugeladen > 0 && `davon ${x.zugeladen} zugeladen`, x.abgeladen > 0 && `${x.abgeladen} Leergut abgeladen`].filter(Boolean).join(' · ')}</div>
+                  {(x.zugeladen > 0 || x.abgeladen > 0 || x.getauscht > 0 || x.defekt > 0) && (
+                    <div className="ui-table-sub">{[x.zugeladen > 0 && `davon ${x.zugeladen} zugeladen`, x.abgeladen > 0 && `${x.abgeladen} Leergut abgeladen`, x.getauscht > 0 && `${x.getauscht} im Tausch hingestellt`, x.defekt > 0 && `${x.defekt} defekt ${check ? 'zurück' : 'an Bord'}`].filter(Boolean).join(' · ')}</div>
                   )}
                 </td>
                 <td className="r">{x.geladen}</td>
@@ -304,7 +304,7 @@ function Bestand({ b, check }) {
         </table>
       </div>
       <p className="ui-table-sub" style={{ margin: 0, padding: '10px 16px 16px' }}>
-        Gerechnet wie in der Fahrer-App: geladen = Ladeliste plus Zuladung, voll = geladen minus geliefert laut Belegen. Die Punkte gelten für das, was noch voll an Bord ist. Stand beim Öffnen der Tour, Belege kommen erst an, wenn das Gerät Netz hat.
+        Gerechnet wie in der Fahrer-App: geladen = Ladeliste plus Zuladung, voll = geladen minus geliefert laut Belegen{b.getauschtGesamt > 0 && ' und minus im Tausch hingestellt'}. Die Punkte gelten für das, was noch voll an Bord ist{b.defektGesamt > 0 && '; defekte Flaschen zählen wie volle, weil sie noch gefüllt sein können'}. Stand beim Öffnen der Tour, Belege kommen erst an, wenn das Gerät Netz hat.
       </p>
     </Panel>
   );
@@ -343,6 +343,48 @@ function Zugeladen({ z }) {
         </div>
       ))}
       <p className="ui-table-sub" style={{ margin: 0, padding: '10px 16px 16px' }}>Angaben aus der Fahrer-App. Die Ladeliste zeigt nur die Planung, im Fahrzeugbestand sind die Zuladungen eingerechnet.</p>
+    </Panel>
+  );
+}
+
+/** #734: Defekte, die der Fahrer am Stopp getauscht hat (Ereignis stopp.tausch), mit Tauschbeleg und Unterschrift, falls verlangt. */
+function Getauscht({ t, stopps }) {
+  if (!t?.tausche.length) return null;
+  const kunde = (e) => { const s = stopps.find((x) => x.id === e.stoppId); return s ? s.kundeName : e.kundeName || (e.kundeNr ? `Kunde ${e.kundeNr}` : 'ohne Stopp'); };
+  return (
+    <Panel title="Defekte getauscht" aria-label="Defekte getauscht">
+      <div style={{ padding: '14px 16px 4px', fontSize: 15 }}><b>{t.vollGesamt} voll hingestellt</b>, <b>{t.defektGesamt} defekt mitgenommen</b>.</div>
+      {t.tausche.map((e) => (
+        <div key={e.id} style={{ marginTop: 10 }}>
+          <div style={{ padding: '0 16px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 14, color: 'var(--text2)' }}>
+            <b style={{ color: 'var(--text1)' }}>{kunde(e)}</b><span>{uhrzeit(e.zeit)}</span>
+            {e.geraet && <span>Gerät {e.geraet}</span>}
+            {e.tbNummer && <span>Tauschbeleg {e.tbNummer}</span>}
+            {e.markierung && <Tag tone="warn">{MARKIERUNG[e.markierung] || e.markierung}</Tag>}
+          </div>
+          <div style={{ overflowX: 'auto', marginTop: 6 }}>
+            <table className="ui-table" style={{ fontSize: 15 }}>
+              <thead><tr><th>Artikel</th><th className="r">Voll hin</th><th className="r">Defekt zurück</th></tr></thead>
+              <tbody>
+                {e.positionen.map((p, i) => (
+                  <tr key={`${p.artikelNr}-${i}`}>
+                    <td>{p.bezeichnung || p.artikelNr || '–'}{p.bezeichnung && p.artikelNr && <span className="ui-table-sub"> {p.artikelNr}</span>}</td>
+                    <td className="r">{p.voll || '–'}</td>
+                    <td className="r">{p.defekt || '–'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {(e.unterschriftPng || e.unterzeichner) && (
+            <div style={{ display: 'flex', gap: 16, alignItems: 'flex-end', padding: '8px 16px 0' }}>
+              {e.unterschriftPng && <img alt="Unterschrift" src={`data:image/png;base64,${e.unterschriftPng}`} style={{ maxWidth: 200, maxHeight: 70, background: '#fff', borderRadius: 6, padding: 4 }} />}
+              <span className="ui-table-sub">Unterschrift: {e.unterzeichner || '–'}</span>
+            </div>
+          )}
+        </div>
+      ))}
+      <p className="ui-table-sub" style={{ margin: 0, padding: '10px 16px 16px' }}>Angaben aus der Fahrer-App. Der Tausch kostet nichts, er steht auf keinem Lieferschein und geht nicht an Lexware.</p>
     </Panel>
   );
 }
@@ -450,6 +492,7 @@ export default function Disposition() {
   const [tour, setTour] = useState(null);
   const [ladeliste, setLadeliste] = useState(null);
   const [zugeladen, setZugeladen] = useState(null);
+  const [getauscht, setGetauscht] = useState(null);
   const [bestand, setBestand] = useState(null);
   const [kopf, setKopf] = useState(null);
   const [auswahl, setAuswahl] = useState([]);
@@ -462,8 +505,8 @@ export default function Disposition() {
   const ladeOffen = useCallback(async () => { setOffen(await api('/api/fahrer-touren/offene-bestellungen')); }, []);
   const ladeVorlagen = useCallback(async () => { setVorlagen(await api('/api/fahrer-touren/vorlagen')); }, []);
   const ladeTour = useCallback(async (id) => {
-    const [t, l, z, b] = await Promise.all([api(`/api/fahrer-touren/${id}`), api(`/api/fahrer-touren/${id}/ladeliste`), api(`/api/fahrer-touren/${id}/zuladungen`), api(`/api/fahrer-touren/${id}/bestand`)]);
-    setTour(t); setLadeliste(l); setZugeladen(z); setBestand(b); setAbweichungen({});
+    const [t, l, z, b, d] = await Promise.all([api(`/api/fahrer-touren/${id}`), api(`/api/fahrer-touren/${id}/ladeliste`), api(`/api/fahrer-touren/${id}/zuladungen`), api(`/api/fahrer-touren/${id}/bestand`), api(`/api/fahrer-touren/${id}/tausche`)]);
+    setTour(t); setLadeliste(l); setZugeladen(z); setBestand(b); setGetauscht(d); setAbweichungen({});
     // Braucht den Shop: nachladen, damit die Tour auch ohne ihn sofort da ist
     if (['entwurf', 'freigegeben'].includes(t.status)) api(`/api/fahrer-touren/${id}/abweichungen`).then((a) => setAbweichungen((x) => ({ ...x, ...a }))).catch(() => {});
     setKopf({ employeeId: t.employeeId ?? '', fahrzeug: t.fahrzeug || '', ladebasisId: t.ladebasisId ?? '' });
@@ -487,7 +530,7 @@ export default function Disposition() {
 
   const entwurf = tour?.status === 'entwurf';
   // Vor dem Start gleicht der Bestand der Ladeliste; gezeigt wird er, sobald die Tour läuft oder schon etwas gebucht ist.
-  const bestandSichtbar = !!bestand && (['unterwegs', 'beendet'].includes(tour?.status) || bestand.geliefertGesamt > 0 || bestand.zugeladenGesamt > 0 || bestand.abgeladenGesamt > 0);
+  const bestandSichtbar = !!bestand && (['unterwegs', 'beendet'].includes(tour?.status) || bestand.geliefertGesamt > 0 || bestand.zugeladenGesamt > 0 || bestand.abgeladenGesamt > 0 || bestand.getauschtGesamt > 0 || bestand.defektGesamt > 0);
   const stopps = tour?.stoppListe || [];
   const namen = useMemo(() => Object.fromEntries((ladeliste?.zeilen || []).map((z) => [z.artikelNr, z.bezeichnung])), [ladeliste]);
   const flaschen = ladeliste?.flaschenGesamt ?? 0;
@@ -660,14 +703,14 @@ export default function Disposition() {
                 {tour.status === 'unterwegs' && <button className="btn btn-secondary" onClick={aktion('beenden', 'Tour im Büro beenden? Nur für den Notfall, wenn das Tablet sie nicht beenden kann.')}>Im Büro beenden</button>}
                 {tour.status === 'beendet' && !tour.bueroCheck && (
                   <button className="btn btn-primary" onClick={() => {
-                    const anBord = bestand && (bestand.vollGesamt > 0 || bestand.leergutGesamt > 0) ? ` Laut Portal sind noch ${bestand.vollGesamt} voll und ${bestand.leergutGesamt} leer an Bord.` : '';
+                    const anBord = bestand && (bestand.vollGesamt > 0 || bestand.leergutGesamt > 0 || bestand.defektGesamt > 0) ? ` Laut Portal sind noch ${bestand.vollGesamt} voll, ${bestand.leergutGesamt} leer und ${bestand.defektGesamt} defekt an Bord.` : '';
                     const fehlt = bestand?.belegeFehlen ? ` Achtung: Bei ${bestand.belegeFehlen} Stopp(s) fehlt noch der Beleg vom ausgefallenen Gerät. Bis er da ist, bucht die Warenwirtschaft diese Flaschen als zurück im Lager.` : '';
                     if (window.confirm(`Büro-Check: Ist das Fahrzeug abgeladen?${anBord}${fehlt} Die Tour wird als erledigt markiert, der Fahrzeugbestand gilt als 0.`)) sicher(async () => { await api(`/api/fahrer-touren/${tour.id}/buero-check`, 'POST'); await alles(tour.id); });
                   }}>Büro-Check: Fahrzeug abgeladen</button>)}
                 {tour.bueroCheck && (
                   <button className="btn btn-secondary" onClick={() => { if (window.confirm('Büro-Check zurücknehmen? Die Tour steht dann wieder auf „Beendet“.')) sicher(async () => { await api(`/api/fahrer-touren/${tour.id}/buero-check`, 'DELETE'); await alles(tour.id); }); }}>Büro-Check zurücknehmen</button>)}
-                {!tour.belege && (tour.status === 'storniert' || !stopps.length) && (
-                  <button className="btn btn-secondary" onClick={() => { if (window.confirm('Tour entfernen?')) sicher(async () => { await api(`/api/fahrer-touren/${tour.id}`, 'DELETE'); setTour(null); setLadeliste(null); setZugeladen(null); setBestand(null); await alles(); }); }}>Entfernen</button>)}
+                {!tour.belege && !tour.tausche && (tour.status === 'storniert' || !stopps.length) && (
+                  <button className="btn btn-secondary" onClick={() => { if (window.confirm('Tour entfernen?')) sicher(async () => { await api(`/api/fahrer-touren/${tour.id}`, 'DELETE'); setTour(null); setLadeliste(null); setZugeladen(null); setBestand(null); setGetauscht(null); await alles(); }); }}>Entfernen</button>)}
               </div>
               <Protokoll tourId={tour.id} stand={`${tour.status}|${tour.version}|${tour.bueroCheck?.am || ''}`} />
               {['unterwegs', 'beendet', 'storniert'].includes(tour.status) && (
@@ -685,7 +728,7 @@ export default function Disposition() {
             onAusgeliefert={() => vermerke(auswahl, 'ausgeliefert')} zuletztRaus={zuletztRaus} onZurueckholen={() => vermerke(zuletztRaus, 'offen')} />
         </section>
 
-        <aside style={{ alignSelf: 'start', display: 'flex', flexDirection: 'column', gap: 16 }}><Ladeliste l={ladeliste} />{bestandSichtbar && <Bestand b={bestand} check={tour?.bueroCheck} />}<Zugeladen z={zugeladen} /></aside>
+        <aside style={{ alignSelf: 'start', display: 'flex', flexDirection: 'column', gap: 16 }}><Ladeliste l={ladeliste} />{bestandSichtbar && <Bestand b={bestand} check={tour?.bueroCheck} />}<Zugeladen z={zugeladen} /><Getauscht t={getauscht} stopps={stopps} /></aside>
       </div>
     </div>
   );
