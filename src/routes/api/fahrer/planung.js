@@ -99,18 +99,17 @@ const stoppAnsicht = (s, tourStatus) => ({
  * @param {(q: string) => Promise<object[]>} [deps.sucheKunden]  Kundensuche in der Shop-API (nur lesen)
  * @param {(id: string) => Promise<object|null>} [deps.holeKunde]  Kundenzeile aus der Shop-API (nur lesen), für die Adresse
  * @param {() => Promise<object[]>} [deps.holeKundenstamm]  Kundenstamm (services/fahrerKundenstamm.js), für Telefon und Barzahler im A4-Ausdruck
- * @param {boolean} [deps.erledigteAkzeptierte]  Testphase: erledigte, von SER akzeptierte Bestellungen bleiben wählbar
  * @param {(id: string) => Promise<object|null>} [deps.holeBestellung]  eine Bestellung, sonst aus holeBestellungen gesucht
  * @param {object} [deps.einstellungen]   { lesen, setzen } (services/fahrerEinstellungen.js), für den Stichtag bestellungen_ab
  * @param {() => number} [deps.uhr]       Millisekunden, für Tests
  */
-function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async () => [], holeKunde = async () => null, holeKundenstamm = async () => [], erledigteAkzeptierte = false, einstellungen = null, uhr = Date.now,
+function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async () => [], holeKunde = async () => null, holeKundenstamm = async () => [], einstellungen = null, uhr = Date.now,
   holeBestellung = async (id) => (await holeBestellungen()).find((b) => String(b?.id) === id) || null }) {
   const abgleich = erstelleBestellAbgleich({ store, holeBestellung, holeKunde, uhr });
   // Stichtag „Bestellungen ab“: je Anfrage einmal gelesen, gilt für Auswahlliste, Vorlage und Übernahme gleich
   const bestellungenAb = async () => (einstellungen ? (await einstellungen.lesen('bestellungen_ab')) || null : null);
   const offenOptionen = async () => ({
-    erledigteAkzeptierte, abMs: plan.abMs(await bestellungenAb()), vermerke: store.bestellVermerke ? await store.bestellVermerke() : null,
+    abMs: plan.abMs(await bestellungenAb()), vermerke: store.bestellVermerke ? await store.bestellVermerke() : null,
   });
   const offenPruefer = async () => {
     const opts = await offenOptionen();

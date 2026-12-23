@@ -20,16 +20,16 @@ const bestellung = (id, items, x = {}) => ({ id, status: 'open', done: false, cr
 const pos = (product_id, quantity) => ({ product_id, quantity });
 const kurz = (zeilen) => zeilen.map((z) => `${z.quelle}:${z.quelleRef} ${z.artikelNr}@${z.lagerOrtId} ${z.menge} ${z.faelligAm}`).sort();
 
-test('Shop: offene Bestellungen am Standard-Lager, je Artikel summiert; RG-Präfix, Dienstleistung, storniert, erledigt, belegt fallen weg', () => {
+test('Shop: offene Bestellungen am Standard-Lager, je Artikel summiert; RG-Präfix; Dienstleistung, storniert, ausgeliefert, belegt fallen weg', () => {
   const s = R.sollReservierungen({
     bestellungen: [
       bestellung('b1', [pos('RG-7801100', 2), pos('7801100', 1), pos('VERS', 1), pos('Z1', 3)]),
       bestellung('b2', [pos('7801100', 5)], { status: 'cancelled' }),
-      bestellung('b3', [pos('7801100', 5)], { done: true }),
+      bestellung('b3', [pos('7801100', 5)]),
       bestellung('b4', [pos('7801100', 5)]),
       bestellung('b5', [pos('NEU', 1)]),
     ],
-    belegt: new Set(['b4']), stopps: [], artikel, kontext,
+    belegt: new Set(['b4']), stopps: [], artikel, kontext, vermerke: new Map([['b3', { vermerk: 'ausgeliefert' }]]),
   });
   assert.deepEqual(kurz(s.zeilen), ['shop:b1 7801100@10 3 2026-12-11', 'shop:b1 Z1@10 3 2026-12-11']);
   assert.equal(s.zeilen[0].kundeNr, '10042');
@@ -148,4 +148,32 @@ test('Stichtag (#682): Bestellungen vor „Bestellungen ab“ werden nicht reser
     belegt: new Set(), stopps: [], artikel, kontext, abMs,
   });
   assert.deepEqual(s.zeilen.map((z) => z.quelleRef), ['neu']);
+});
+
+test('#732: Disposition und Reservierung halten dieselben Bestellungen für offen, egal was done und ser_status sagen', () => {
+  const plan = require('../src/services/fahrerPlanung');
+  const abMs = Date.parse('2026-12-15T00:00:00+01:00');
+  const bestellungen = [];
+  for (const status of ['open', 'cancelled']) {
+    for (const done of [false, true]) {
+      for (const ser_status of [null, 'pending', 'ok', 'err']) {
+        for (const tag of ['2026-12-14', '2026-12-16']) {
+          for (const lage of ['frei', 'tour', 'ausgeliefert', 'offen']) {
+            bestellungen.push(bestellung([status, done, ser_status, tag, lage].join('|'), [pos('7801100', 1)], { status, done, ser_status, created_at: `${tag}T08:00:00Z` }));
+          }
+        }
+      }
+    }
+  }
+  const mit = (lage) => bestellungen.map((b) => b.id).filter((id) => id.endsWith(`|${lage}`));
+  const belegt = new Set(mit('tour'));
+  const vermerke = new Map([...mit('ausgeliefert').map((id) => [id, { vermerk: 'ausgeliefert' }]), ...mit('offen').map((id) => [id, { vermerk: 'offen' }])]);
+  const touren = new Map([...belegt].map((id) => [id, { id: 1, bezeichnung: 'T', datum: '2026-12-17' }]));
+
+  const reserviert = R.sollReservierungen({ bestellungen, belegt, stopps: [], artikel, kontext, abMs, vermerke }).zeilen.map((z) => z.quelleRef).sort();
+  const dispo = bestellungen.filter((b) => plan.dispoStatus(b, touren, { abMs, vermerke })?.status === 'offen').map((b) => b.id).sort();
+  const erwartet = bestellungen.map((b) => b.id).filter((id) => /^open\|.*\|(2026-12-16\|frei|2026-12-1[46]\|offen)$/.test(id)).sort();
+  assert.equal(erwartet.length, 24);
+  assert.deepEqual(reserviert, erwartet);
+  assert.deepEqual(dispo, erwartet);
 });

@@ -2,7 +2,7 @@
  * Warenwirtschaft (#682, PR 4): Reservierungen. Reine Funktionen ohne Datenbank.
  *
  * Quellen (HANDOFF-682, 6.4):
- *   shop  offene Bestellungen aus der Shop-API (istOffen wie in der Disposition), eine Zeile je Bestellung und Artikel,
+ *   shop  offene Bestellungen aus der Shop-API (istOffen, dieselbe Regel wie in der Disposition), eine Zeile je Bestellung und Artikel,
  *         am Standard-Lager, fällig am Bestelltag (Shop-Bestellungen haben kein Lieferdatum)
  *   tour  Stopps geplanter Touren (entwurf, freigegeben), am Lagerort der Ladebasis (sonst Standard-Lager), fällig am
  *         Tourdatum. Eine Bestellung in einer Tour ist in der Disposition „belegt“ und nicht mehr offen: die
@@ -96,7 +96,7 @@ function sollReservierungen({ bestellungen, belegt, stopps, artikel, kontext, ab
 
 /**
  * Warum eine offene Reservierung nicht mehr im Soll steht.
- * shop: storniert → aufgehoben; in einer Tour → aufgehoben (ersetzt durch Tour); sonst (erledigt, nicht mehr gelistet) → erfüllt.
+ * shop: storniert → aufgehoben; in einer Tour → aufgehoben (ersetzt durch Tour); sonst (als ausgeliefert vermerkt, vor dem Stichtag, nicht mehr gelistet) → erfüllt.
  * tour: Tour unterwegs oder beendet → erfüllt (Ware ist geladen, das Fahrzeug trägt sie); sonst → aufgehoben.
  * Ein Artikel, der aus der Bestellung oder dem Stopp entfernt wurde → aufgehoben.
  * info: { bestellungen: Map(id → Bestellung), belegt: Set, stopps: Map(stopp_id → { status, tour_status }), sollRefs: Set('quelle|ref') }
