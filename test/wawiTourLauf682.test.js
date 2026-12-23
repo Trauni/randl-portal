@@ -25,7 +25,7 @@ function antwort(sql, werte) {
   if (s.startsWith('SELECT id, tour_id, status FROM fahrer_stopp')) return [db.stopps];
   if (s.includes('FROM fahrer_stopp_position p')) return [db.stoppPos];
   if (s.includes("typ = 'tour.zugeladen'")) return [db.zuladungen];
-  if (s.includes("FROM fahrer_beleg WHERE belegart = 'LS'")) return [db.belege];
+  if (s.includes('FROM fahrer_beleg WHERE tour_id IN')) return [db.belege];
   if (s.includes('FROM fahrer_beleg_position')) return [db.belegPos];
   if (s.includes("FROM lager_bewegung WHERE quelle = 'tour'")) {
     const m = new Map();

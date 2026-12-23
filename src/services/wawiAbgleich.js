@@ -28,13 +28,13 @@ const ZEIT = (spalte) => `COALESCE(DATE_FORMAT(${spalte}, '%Y%m%d%H%i%s'), '-')`
 // Fingerabdrücke in SQL, damit Auswahl und gespeicherter Wert dieselbe Rechnung haben
 const FINGERABDRUCK_BELEG = `CONCAT(${ZEIT('b.storniert_am')}, '|', ${ZEIT('b.korrigiert_am')}, '|', COALESCE(t.fahrzeug, '-'))`;
 // Tour: Status, Version (Büro ändert Stopps), Büro-Check, Fahrzeug, Ladebasis, Zuladungen, stornierte Stopps,
-// Lieferscheine der Tour (Anzahl und jüngste Änderung, für die Rückladung)
+// Lieferscheine und Quittungen der Tour (Anzahl und jüngste Änderung, für die Rückladung)
 const FINGERABDRUCK_TOUR = `CONCAT(t.status, '|', t.version, '|', ${ZEIT('t.buero_check_am')}, '|', COALESCE(t.fahrzeug, '-'), '|',
   COALESCE(t.ladebasis_id, '-'), '|',
   (SELECT COUNT(*) FROM fahrer_ereignis e WHERE e.tour_id = t.id AND e.typ = 'tour.zugeladen' AND e.status = 'ok'), '|',
   (SELECT COUNT(*) FROM fahrer_stopp s WHERE s.tour_id = t.id AND s.status = 'storniert'), '|',
   (SELECT CONCAT(COUNT(*), '/', ${ZEIT('MAX(GREATEST(b.eingegangen_am, COALESCE(b.korrigiert_am, b.eingegangen_am), COALESCE(b.storniert_am, b.eingegangen_am)))')})
-     FROM fahrer_beleg b WHERE b.tour_id = t.id AND b.belegart = 'LS'))`;
+     FROM fahrer_beleg b WHERE b.tour_id = t.id))`;
 
 let laeuft = false;
 let letzterLauf = null;   // { am, belege: {...}, touren: {...}, dauerMs } oder { am, aus } / { am, fehlgeschlagen }
@@ -95,9 +95,10 @@ async function kandidatenBelege(pool, ab, jetzt, limit) {
   const wieder = new Date(jetzt.getTime() - WIEDER_NACH_MIN * 60000);
   const [rows] = await pool.query(
     `SELECT b.ls_nummer, b.belegart, b.geraet_id, b.tour_id, b.kunde_nr, b.erstellt_am, b.storniert_am, b.korrigiert_am,
-            b.lager_ort_id, t.fahrzeug, ${FINGERABDRUCK_BELEG} AS fingerabdruck
+            b.lager_ort_id, g.rolle AS geraet_rolle, a.grund, t.fahrzeug, ${FINGERABDRUCK_BELEG} AS fingerabdruck
        FROM fahrer_beleg b
        LEFT JOIN fahrer_tour t ON t.id = b.tour_id
+       LEFT JOIN fahrer_geraet g ON g.id = b.geraet_id
        LEFT JOIN lager_abgleich a ON a.quelle = 'beleg' AND a.quelle_ref = b.ls_nummer
       WHERE b.erstellt_am >= ?
         AND (a.quelle_ref IS NULL OR a.fingerabdruck <> ${FINGERABDRUCK_BELEG}
@@ -149,7 +150,7 @@ async function kandidatenTouren(pool, ab, jetzt, limit) {
   return rows;
 }
 
-/** Stopps mit Positionen, Zuladungen, Lieferscheine mit Positionen: fünf Abfragen für den ganzen Stapel. */
+/** Stopps mit Positionen, Zuladungen, Belege mit Positionen: wenige Abfragen für den ganzen Stapel. */
 async function tourDaten(conn, ids) {
   const [stopps] = await conn.query('SELECT id, tour_id, status FROM fahrer_stopp WHERE tour_id IN (?) ORDER BY tour_id, reihenfolge', [ids]);
   const [stoppPos] = await conn.query(
@@ -160,16 +161,26 @@ async function tourDaten(conn, ids) {
       WHERE typ = 'tour.zugeladen' AND status = 'ok' AND tour_id IN (?) ORDER BY id`, [ids]);
   const [belege] = await conn.query(
     `SELECT ls_nummer, belegart, geraet_id, tour_id, kunde_nr, erstellt_am, storniert_am, korrigiert_am
-       FROM fahrer_beleg WHERE belegart = 'LS' AND tour_id IN (?)`, [ids]);
+       FROM fahrer_beleg WHERE tour_id IN (?)`, [ids]);
   const [belegPos] = belege.length ? await conn.query(
     `SELECT ls_nummer, artikel_nr, geliefert, leergut, geliefert_korr, leergut_korr
        FROM fahrer_beleg_position WHERE ls_nummer IN (?) ORDER BY id`, [belege.map((b) => b.ls_nummer)]) : [[]];
+  // Wo sind die Quittungen schon gebucht? Vor #736 war das ein Lager statt des Fahrzeugs
+  const quittungen = belege.filter((b) => b.belegart === 'BV').map((b) => b.ls_nummer);
+  const [belegIst] = quittungen.length ? await conn.query(
+    `SELECT quelle_ref, artikel_id, zustand, lager_ort_id, SUM(menge) AS menge
+       FROM lager_bewegung WHERE quelle = 'beleg' AND quelle_ref IN (?)
+      GROUP BY quelle_ref, artikel_id, zustand, lager_ort_id`, [quittungen]) : [[]];
+  const [vermerke] = quittungen.length ? await conn.query(
+    "SELECT quelle_ref, grund FROM lager_abgleich WHERE quelle = 'beleg' AND quelle_ref IN (?)", [quittungen]) : [[]];
+  const grundJeBeleg = new Map(vermerke.map((v) => [v.quelle_ref, v.grund]));
 
   const posJeStopp = gruppiere(stoppPos, 'stopp_id');
   const posJeBeleg = gruppiere(belegPos, 'ls_nummer');
+  const istJeBeleg = gruppiere(belegIst, 'quelle_ref');
   const stoppsJeTour = gruppiere(stopps.map((s) => ({ ...s, positionen: posJeStopp.get(s.id) || [] })), 'tour_id');
   const zuJeTour = gruppiere(zuladungen, 'tour_id');
-  const belegeJeTour = gruppiere(belege.map((b) => ({ ...b, positionen: posJeBeleg.get(b.ls_nummer) || [] })), 'tour_id');
+  const belegeJeTour = gruppiere(belege.map((b) => ({ ...b, positionen: posJeBeleg.get(b.ls_nummer) || [], ist: istJeBeleg.get(b.ls_nummer) || [], grund: grundJeBeleg.get(b.ls_nummer) || null })), 'tour_id');
   return (id) => ({ stopps: stoppsJeTour.get(id) || [], zuladungen: zuJeTour.get(id) || [], belege: belegeJeTour.get(id) || [] });
 }
 

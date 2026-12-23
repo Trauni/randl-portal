@@ -122,7 +122,7 @@ Alles in Abschnitt 4 stimmt mit dem Code bei `29d0b06` überein, bis auf diese P
 | `zelt_objekte` | **keine Migration im Repo**; die Tabelle wird nur von `src/routes/api/zeltverleih/objekte.js` gelesen und geschrieben | vor PR 10 die Spalten am echten Server nachsehen lassen (Klaus), nichts annehmen |
 | `stammNeuAusLexware.js` | liegt unter `src/services/` (nicht `src/utils/`) | nur Pfadangabe |
 | BV-Beleg und Lagerort | `fahrer_beleg.geraet_id` ist Pflicht; `fahrer_geraet.rolle` kennt seit #516 auch `lager` (korrigiert mit PR 2, in PR 0 übersehen) | Zuordnung Gerät → Lagerort über `lager_ort.geraet_id` (wie in 6.2 geplant), ohne Zuordnung `standard_lager_id`; die Auswahl in den Einstellungen zeigt Geräte mit Rolle `lager` |
-| Rückladung „laut `rechneBestand()`“ (6.3) | `rechneBestand()` kappt voll und Leergut auf mindestens 0 (mehr geliefert als geladen ergibt 0, nicht minus) | Rückladung ungekappt aus denselben Zeilen wie das Journal (Ladung + Zuladung + Lieferscheine der Tour), damit das Fahrzeug nach dem Büro-Check sicher auf null steht; weicht sie von `rechneBestand()` ab, steht das als Hinweis am Tour-Abgleich (PR 3) |
+| Rückladung „laut `rechneBestand()`“ (6.3) | `rechneBestand()` kappt voll und Leergut auf mindestens 0 (mehr geliefert als geladen ergibt 0, nicht minus) | Rückladung ungekappt aus denselben Zeilen wie das Journal (Ladung + Zuladung + Lieferscheine und Quittungen der Tour, #736), damit das Fahrzeug nach dem Büro-Check sicher auf null steht; weicht sie von `rechneBestand()` ab, steht das als Hinweis am Tour-Abgleich (PR 3) |
 | Reservierung „erfüllt“ (6.4) | Vorgabe: sobald ein Beleg zum Stopp oder zur Bestellung gebucht ist | Tour-Reservierung ist erfüllt, sobald die Tour `unterwegs` ist: die Ladung steht dann schon als Umlagerung im Journal (PR 3), sonst zählte die Ware doppelt. Shop-Reservierung: erfüllt, wenn die Bestellung als „ausgeliefert“ vermerkt ist, vor dem Stichtag liegt oder aus der Liste fällt (PR 4, #732) |
 | Fälligkeit Shop-Bestellung (6.4) | `webshop_orders` hat kein Lieferdatum (`delivery_date` gibt es nur bei `quick_orders`) | fällig am Bestelltag (PR 4) |
 | Lieferrhythmus (6.4) | `/admin/delivery-rhythm` liefert je Kunde nur die nächste **Woche** (`next.week`, `next.monday`) und die „übliche Bestellung“; ausgelöst wird freitags von Hand, die Mengen lassen sich dabei ändern, danach ist es eine normale Shop-Bestellung | kein sicherer Termin: Teil weggelassen, Entscheidung bei Klaus (PR 4) |
@@ -269,6 +269,9 @@ Soll je Beleg (Mengen: `geliefert_korr` vor `geliefert`, `leergut_korr` vor `lee
 |---|---|---|---|
 | LS (Tour) | minus am Fahrzeug der Tour | plus am Fahrzeug | plus geliefert, minus Leergut, mit `kunde_nr` |
 | BV (Lager-Tablet) | minus am Lagerort des Geräts, sonst `standard_lager_id` | plus dort | nichts (Barverkauf ohne Kundenkonto) |
+| BV (Quittung von der Tour, #736) | minus am Fahrzeug der Tour | plus am Fahrzeug | nichts |
+
+Bis #736 gingen Quittungen von der Tour vom Lager ab. Schon gebuchte bleiben dort stehen, und die Rückladung ihrer Tour lässt sie aus. War die Ladebasis ein anderes Lager, steht das als Hinweis am Tour-Abgleich.
 
 Soll je Tour (`quelle = 'tour'`, `quelle_ref = Tour-ID`), gleiche Differenz-Logik:
 

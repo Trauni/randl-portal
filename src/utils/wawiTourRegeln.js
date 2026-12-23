@@ -6,7 +6,7 @@
  *               von der Ladebasis aufs Fahrzeug
  *   Zuladung    Ereignisse tour.zugeladen: Ware von der Ladebasis aufs Fahrzeug, abgegebenes Leergut vom Fahrzeug zur Ladebasis
  *   Rückladung  Büro-Check gesetzt („Fahrzeug abgeladen“) oder Tour nach dem Start storniert: was nach Ladung, Zuladung und
- *               Lieferscheinen der Tour noch auf dem Fahrzeug ist, zurück zur Ladebasis. Damit ist die Summe der Tour am
+ *               Belegen der Tour (Lieferscheine und Quittungen, #736) noch auf dem Fahrzeug ist, zurück zur Ladebasis. Damit ist die Summe der Tour am
  *               Fahrzeug danach null. Büro-Check gelöscht = Soll ohne Rückladung, die Differenz bucht sie zurück.
  *
  * Gerechnet wird die Rückladung aus denselben Zeilen wie im Journal (nicht aus den auf null gekappten Werten der
@@ -16,7 +16,7 @@
  * Zustände wie überall (wawiRegeln.js): Füllung voll, Leergut am Pfandartikel, Pfandartikel leer, sonst Stück.
  */
 const { fuehrtBestand, leergutArtikelNr, hatBestand } = require('./wawiRegeln');
-const { sollAusBeleg, fahrzeugSchluessel } = require('./wawiAbgleichRegeln');
+const { alterOrtDerQuittung, sollAusBeleg, fahrzeugSchluessel } = require('./wawiAbgleichRegeln');
 const { zuladungenAnsicht } = require('../services/fahrerZuladungen');
 const { rechneBestand } = require('../services/fahrerBestand');
 
@@ -50,12 +50,15 @@ function orteVonTour(tour, kontext) {
   return { fahrzeug, basis };
 }
 
+/** Belege, die am Fahrzeug abgehen: alle außer Quittungen, die vor #736 schon an einem Lager gebucht wurden. */
+const amFahrzeugGebucht = (belege, kontext) => (belege || []).filter((b) => !alterOrtDerQuittung(b, b.ist, kontext, b.grund));
+
 /**
  * Soll einer Tour.
  * tour:       { id, status, fahrzeug, ladebasis_id, gestartet_am, buero_check_am }
  * stopps:     [{ status, positionen: [{ artikel_nr, soll_menge }] }]
  * zuladungen: Zeilen aus fahrer_ereignis (tour.zugeladen, status ok): [{ uuid, geraet_zeit, payload }]
- * belege:     Lieferscheine der Tour mit Positionen: [{ ...beleg, positionen: [...] }]
+ * belege:     Belege der Tour mit Positionen: [{ ...beleg, positionen: [...], ist, grund: Journalzeilen und Vermerk des Beleg-Abgleichs (nur Quittungen) }]
  * artikel, kontext wie in wawiAbgleichRegeln (kontext zusätzlich ladebasisOrte: Map(ladebasis_id → Ort))
  * @returns { zeilen: [{ teil, artikelId, artikelNr, lagerOrtId, zustand, menge }], grund, offen, orte }
  */
@@ -113,7 +116,7 @@ function sollAusTour({ tour, stopps, zuladungen, belege }, artikel, kontext) {
     ware('zuladung', a, basis.id, fahrzeug.id, z.zugeladen);
     leergut('zuladung', a, fahrzeug.id, basis.id, z.leergutAb);
   }
-  // Rückladung: Rest der Tour am Fahrzeug (Ladung + Zuladung + Lieferscheine) zurück zur Ladebasis
+  // Rückladung: Rest der Tour am Fahrzeug (Ladung + Zuladung + Belege) zurück zur Ladebasis
   if (istAbgeladen(tour)) {
     const rest = new Map();
     const dazu = (artikelId, artikelNr, zustand, m) => {
@@ -124,8 +127,7 @@ function sollAusTour({ tour, stopps, zuladungen, belege }, artikel, kontext) {
     };
     for (const z of summe.values()) if (z.lagerOrtId === fahrzeug.id) dazu(z.artikelId, z.artikelNr, z.zustand, z.menge);
     const ktx = { ...kontext, fahrzeugOrte: new Map([[fahrzeugSchluessel(tour.fahrzeug), fahrzeug]]) };
-    for (const b of belege || []) {
-      if (b.belegart !== 'LS') continue;
+    for (const b of amFahrzeugGebucht(belege, kontext)) {
       const s = sollAusBeleg({ ...b, tour_id: tour.id, fahrzeug: tour.fahrzeug }, b.positionen || [], artikel, ktx);
       s.offen.forEach((o) => offen.add(o));
       for (const z of s.zeilen) if (z.lagerOrtId === fahrzeug.id) dazu(z.artikelId, z.artikelNr, z.zustand, z.menge);
@@ -161,7 +163,7 @@ function differenzTour(soll, ist) {
 function vergleicheMitFahrzeugansicht({ stopps, zuladungen, belege }, artikel, rueckladung, fahrzeugId) {
   const geliefert = new Map();
   for (const b of belege || []) {
-    if (b.belegart !== 'LS' || b.storniert_am) continue;
+    if (b.storniert_am) continue;
     for (const p of b.positionen || []) {
       if (!p.artikel_nr) continue;
       const g = geliefert.get(p.artikel_nr) || { artikelNr: p.artikel_nr, geliefert: 0, leergut: 0 };
@@ -217,7 +219,13 @@ function abgleichTour(daten, artikel, kontext, ist, jetzt = new Date()) {
   const hinweise = [...s.offen];
   if (s.orte && istAbgeladen(tour) && !s.offen.length) {
     const rueck = s.zeilen.filter((z) => z.teil === 'rueckladung');
-    hinweise.push(...vergleicheMitFahrzeugansicht(daten, artikel, rueck, s.orte.fahrzeug.id));
+    const belege = amFahrzeugGebucht(daten.belege, kontext);
+    hinweise.push(...vergleicheMitFahrzeugansicht({ ...daten, belege }, artikel, rueck, s.orte.fahrzeug.id));
+    // Alte Buchung an einem anderen Lager als der Ladebasis: dort fehlt die Ware, an der Ladebasis steht sie zu viel
+    for (const b of daten.belege || []) {
+      const alt = alterOrtDerQuittung(b, b.ist, kontext, b.grund);
+      if (alt && alt.id !== s.orte.basis.id && b.ist?.length) hinweise.push(`${b.ls_nummer} ist noch von ${alt.name} abgebucht statt vom Fahrzeug, Bestand dort und an ${s.orte.basis.name} prüfen`);
+    }
   }
   const schonGebucht = new Set(ist.filter((r) => zahl(r.menge)).map((r) => r.grund));
   const letzteZuladung = (daten.zuladungen || []).map((z) => z.geraet_zeit).filter(Boolean).sort().pop();
