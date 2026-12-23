@@ -30,6 +30,8 @@
  *   DELETE /api/fahrer-touren/:id/stopps/:stoppId    Bestellung wird wieder frei
  *   GET    /api/fahrer-touren/:id/geraete            Geräte, auf die die laufende Tour umgesetzt werden kann (#544)
  *   POST   /api/fahrer-touren/:id/geraet             { geraetId } laufende Tour auf ein anderes Gerät umsetzen (#544)
+ *   GET    /api/fahrer-touren/:id/abweichungen       Stopps, die nicht mehr zur Bestellung im Shop passen (nur geplante Touren)
+ *   POST   /api/fahrer-touren/:id/stopps/:stoppId/uebernehmen  Stopp auf den heutigen Stand der Bestellung bringen
  *   POST   /api/fahrer-touren/:id/:aktion            aktion = freigeben | zurueck | stornieren { grund } (Pflicht, #625) | beenden
  *
  * Ladebasis der Tour: PUT /api/fahrer-ladebasen/touren/:tourId (#514).
@@ -41,6 +43,7 @@ const { rechneLadeliste, adrLuecken } = require('../../../services/fahrerLadelis
 const { zuladungenAnsicht } = require('../../../services/fahrerZuladungen');
 const { rechneBestand } = require('../../../services/fahrerBestand');
 const { druckDaten, druckHtml } = require('../../../services/fahrerTourDruck');
+const { erstelleBestellAbgleich } = require('../../../services/fahrerBestellAbgleich');
 const { sicher } = require('./index');
 
 const DATUM = /^\d{4}-\d{2}-\d{2}$/;
@@ -63,6 +66,9 @@ const tourAnsicht = (t) => ({
   uebergabe: t.uebergeben_am ? { von: t.uebergeben_von_kennung || null, am: isoZeit(t.uebergeben_am), letzterKontakt: isoZeit(t.uebergeben_von_gesehen) } : null,
   bueroCheck: t.buero_check_am ? { am: new Date(t.buero_check_am).toISOString(), von: t.buero_check_von || null } : null,
 });
+/** Stopps, die gefahren werden: ohne einzeln stornierte. In einer stornierten Tour sind es alle, dort bleibt die Liste stehen. */
+const gefahrene = (tour, liste) => (tour.status === 'storniert' ? liste : liste.filter((s) => s.status !== 'storniert'));
+
 /**
  * #579: Hinweis für die Disposition, wenn der Fahrer mit der Adresse nicht hinfindet: 'fehlt' oder 'ohne_strasse'
  * (nur „PLZ Ort“, so bleibt es, wenn der Shop-Kunde keine Straße hat oder beim Anlegen nicht erreichbar war). Sonst null.
@@ -94,10 +100,13 @@ const stoppAnsicht = (s, tourStatus) => ({
  * @param {(id: string) => Promise<object|null>} [deps.holeKunde]  Kundenzeile aus der Shop-API (nur lesen), für die Adresse
  * @param {() => Promise<object[]>} [deps.holeKundenstamm]  Kundenstamm (services/fahrerKundenstamm.js), für Telefon und Barzahler im A4-Ausdruck
  * @param {boolean} [deps.erledigteAkzeptierte]  Testphase: erledigte, von SER akzeptierte Bestellungen bleiben wählbar
+ * @param {(id: string) => Promise<object|null>} [deps.holeBestellung]  eine Bestellung, sonst aus holeBestellungen gesucht
  * @param {object} [deps.einstellungen]   { lesen, setzen } (services/fahrerEinstellungen.js), für den Stichtag bestellungen_ab
  * @param {() => number} [deps.uhr]       Millisekunden, für Tests
  */
-function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async () => [], holeKunde = async () => null, holeKundenstamm = async () => [], erledigteAkzeptierte = false, einstellungen = null, uhr = Date.now }) {
+function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async () => [], holeKunde = async () => null, holeKundenstamm = async () => [], erledigteAkzeptierte = false, einstellungen = null, uhr = Date.now,
+  holeBestellung = async (id) => (await holeBestellungen()).find((b) => String(b?.id) === id) || null }) {
+  const abgleich = erstelleBestellAbgleich({ store, holeBestellung, holeKunde, uhr });
   // Stichtag „Bestellungen ab“: je Anfrage einmal gelesen, gilt für Auswahlliste, Vorlage und Übernahme gleich
   const bestellungenAb = async () => (einstellungen ? (await einstellungen.lesen('bestellungen_ab')) || null : null);
   const offenOptionen = async () => ({
@@ -311,7 +320,7 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
 
   router.get('/:id/ladeliste', sicher(async (req, res) => {
     const t = await oder404(req.params.id);
-    const stoppListe = await store.stopps(t.id);
+    const stoppListe = gefahrene(t, await store.stopps(t.id));
     const nummern = stoppListe.flatMap((s) => s.positionen.map((p) => p.artikelNr));
     const artikel = await store.artikelFuerLadeliste(nummern);
     res.json(rechneLadeliste(stoppListe.map((s) => ({ id: s.id, kundeName: s.kunde_name, positionen: s.positionen })), artikel));
@@ -321,7 +330,7 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
   // Telefon und Barzahler aus dem Kundenstamm; ist der Shop nicht erreichbar, druckt die Liste ohne diese beiden.
   router.get('/:id/druck', sicher(async (req, res) => {
     const t = await oder404(req.params.id);
-    const stoppListe = await store.stopps(t.id);
+    const stoppListe = gefahrene(t, await store.stopps(t.id));
     const artikel = await store.artikelFuerLadeliste(stoppListe.flatMap((s) => s.positionen.map((p) => p.artikelNr)));
     let kunden = new Map();
     try { kunden = new Map((await holeKundenstamm()).map((k) => [String(k.id), k])); } catch (err) { console.error(`[Tourplanung] Ausdruck ohne Kundenstamm: ${err.message}`); }
@@ -472,11 +481,30 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
     res.json(tourAnsicht(await store.tourNachId(t.id)));
   }));
 
+  /**
+   * Welche Stopps passen nicht mehr zur Bestellung? Fängt Touren, die vor dem automatischen Abgleich geplant wurden, und
+   * Bestellungen, die am Portal vorbei geändert wurden. { [stoppId]: { storniert, aenderungen } }, leer = alles passt.
+   */
+  router.get('/:id/abweichungen', sicher(async (req, res) => {
+    const t = await oder404(req.params.id);
+    if (!['entwurf', 'freigegeben'].includes(t.status)) return res.json({});
+    const liste = (await store.stopps(t.id)).filter((s) => s.bestell_id && s.status === 'offen');
+    if (!liste.length) return res.json({});
+    const alle = new Map((await holeBestellungen()).filter((b) => b && b.id != null).map((b) => [String(b.id), b]));
+    const paare = liste.map((s) => [s.id, alle.has(s.bestell_id) ? plan.stoppAbweichung(s, alle.get(s.bestell_id)) : null]).filter(([, a]) => a);
+    res.json(Object.fromEntries(paare.map(([id, a]) => [id, { storniert: !!a.storniert, aenderungen: a.aenderungen }])));
+  }));
+
+  router.post('/:id/stopps/:stoppId/uebernehmen', sicher(async (req, res) => {
+    const t = await oder404(req.params.id);
+    res.json(await abgleich.uebernehmen(t.id, ganzzahl(req.params.stoppId), { von: wer(req) }));
+  }));
+
   router.post('/:id/:aktion', sicher(async (req, res) => {
     const t = await oder404(req.params.id);
     const nach = plan.wechsel(req.params.aktion, t);
     if (nach === 'freigegeben') {
-      const liste = await store.stopps(t.id);
+      const liste = gefahrene(t, await store.stopps(t.id));
       if (!liste.length) throw new FahrerFehler(422, 'tour_leer', 'Tour ohne Stopps kann nicht freigegeben werden');
     }
     // #625: Storno nur mit Begründung; jeder Statuswechsel im Büro steht im Protokoll der Tour

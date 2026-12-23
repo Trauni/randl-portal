@@ -109,7 +109,7 @@ function AusVorlage({ vorlagen, onAngelegt, onFehler, onClose }) {
 // #579: Der Fahrer braucht Straße und Ort für Navigation und Beleg
 const ADRESSE_HINWEIS = { fehlt: 'Adresse fehlt', ohne_strasse: 'Straße fehlt' };
 
-function Stopp({ s, index, anzahl, gesperrt, namen, onHoch, onRunter, onEntfernen, onSpeichern, ziehen }) {
+function Stopp({ s, index, anzahl, gesperrt, namen, abweichung, onUebernehmen, onHoch, onRunter, onEntfernen, onSpeichern, ziehen }) {
   const [edit, setEdit] = useState(null);
   // #576: Im Entwurf per Drag und Drop sortieren (die Pfeile bleiben, z. B. für Tastatur und Touch)
   const ziehbar = !gesperrt && !edit && !!ziehen;
@@ -120,7 +120,7 @@ function Stopp({ s, index, anzahl, gesperrt, namen, onHoch, onRunter, onEntferne
         cursor: ziehbar ? 'grab' : undefined, opacity: ziehen?.quelle === s.id ? 0.45 : 1 }}>
       <span style={{ fontFamily: 'var(--font-display)', fontSize: 30, lineHeight: 1, color: 'var(--r)', textAlign: 'center' }}>{index + 1}</span>
       <div>
-        <b>{s.kundeName}</b> <span className="ui-table-sub">#{s.kundeNr} · {s.auftragRef}</span>
+        <b>{s.kundeName}</b> <span className="ui-table-sub">#{s.kundeNr} · {s.auftragRef}</span>{s.status === 'storniert' && <> <Tag tone="err">Storniert</Tag></>}
         <div className="ui-table-sub">{s.adresse || ''}{s.adresseHinweis && <>{s.adresse ? ' ' : ''}<Tag tone="warn">{ADRESSE_HINWEIS[s.adresseHinweis]}</Tag></>}{s.belegFehlt && <> <span title="Der Fahrer hat den Stopp als schon erledigt gemeldet. Der Beleg liegt noch ungesendet auf dem ausgefallenen Gerät."><Tag tone="warn">Beleg fehlt noch</Tag></span></>}{s.schonGeliefertTour && <> <span title={`Diese Bestellung wurde in Tour ${s.schonGeliefertTour} schon beliefert, der Beleg kam erst später an. Bitte prüfen, ob der Stopp noch nötig ist.`}><Tag tone="warn">Schon geliefert</Tag></span></>}</div>
         <div style={{ fontSize: 14, marginTop: 2 }}>{s.positionen.map((p) => (p.soll === 0 && p.leergut > 0 ? `nur ${p.leergut} Leergut ${namen[p.artikelNr] || p.artikelNr}` : `${p.soll} ${namen[p.artikelNr] || p.artikelNr}`)).join(', ')}</div>
         {edit ? (
@@ -132,6 +132,12 @@ function Stopp({ s, index, anzahl, gesperrt, namen, onHoch, onRunter, onEntferne
           </div>
         ) : (
           <div className="ui-table-sub">{s.lieferzeit || 'keine Lieferzeit'}{s.hinweise ? ` · ${s.hinweise}` : ''}</div>
+        )}
+        {abweichung && !edit && (
+          <div role="status" style={{ marginTop: 8, padding: '8px 12px', borderRadius: 8, background: 'var(--warn-bg)', color: 'var(--warn-fg)', fontSize: 14, display: 'flex', flexWrap: 'wrap', gap: '6px 12px', alignItems: 'center' }}>
+            <span style={{ flex: '1 1 220px' }}><b>{abweichung.storniert ? 'Bestellung ist storniert' : 'Weicht von der Bestellung ab'}</b>{!abweichung.storniert && <>: {abweichung.aenderungen.join(' · ')}</>}</span>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => onUebernehmen(s)}>{abweichung.storniert ? 'Aus der Tour nehmen' : 'Übernehmen'}</button>
+          </div>
         )}
       </div>
       {!gesperrt && !edit && (
@@ -342,7 +348,9 @@ function Zugeladen({ z }) {
 
 const PROTOKOLL_AKTION = {
   freigeben: 'freigegeben', zurueck: 'zurück in Entwurf', stornieren: 'storniert', beenden: 'im Büro beendet',
-  uebergabe: 'auf anderes Gerät umgesetzt', buero_check: 'Büro-Check', buero_check_zurueck: 'Büro-Check zurückgenommen', geloescht: 'gelöscht',
+  bestellung_geaendert: 'Bestellung geändert', bestellung_storniert: 'Bestellung storniert',
+  uebergabe: 'auf anderes Gerät umgesetzt',
+  buero_check: 'Büro-Check', buero_check_zurueck: 'Büro-Check zurückgenommen', geloescht: 'gelöscht',
 };
 
 /** #544: Auf welchem Gerät läuft die Tour? Fällt es aus, setzt das Büro sie hier auf ein anderes um (der Fahrer kann das auch in der App). */
@@ -418,6 +426,8 @@ export default function Disposition() {
   const [kopf, setKopf] = useState(null);
   const [auswahl, setAuswahl] = useState([]);
   const [fehler, setFehler] = useState(null);
+  const [abweichungen, setAbweichungen] = useState({});   // Stopps, die nicht mehr zur Bestellung passen
+  const [meldung, setMeldung] = useState(null);
   const [panel, setPanel] = useState('');   // '' | neu | vorlage
 
   const ladeTouren = useCallback(async () => { setTouren(await api(`/api/fahrer-touren?von=${von}`)); }, [von]);
@@ -425,12 +435,14 @@ export default function Disposition() {
   const ladeVorlagen = useCallback(async () => { setVorlagen(await api('/api/fahrer-touren/vorlagen')); }, []);
   const ladeTour = useCallback(async (id) => {
     const [t, l, z, b] = await Promise.all([api(`/api/fahrer-touren/${id}`), api(`/api/fahrer-touren/${id}/ladeliste`), api(`/api/fahrer-touren/${id}/zuladungen`), api(`/api/fahrer-touren/${id}/bestand`)]);
-    setTour(t); setLadeliste(l); setZugeladen(z); setBestand(b);
+    setTour(t); setLadeliste(l); setZugeladen(z); setBestand(b); setAbweichungen({});
+    // Braucht den Shop: nachladen, damit die Tour auch ohne ihn sofort da ist
+    if (['entwurf', 'freigegeben'].includes(t.status)) api(`/api/fahrer-touren/${id}/abweichungen`).then((a) => setAbweichungen((x) => ({ ...x, ...a }))).catch(() => {});
     setKopf({ employeeId: t.employeeId ?? '', fahrzeug: t.fahrzeug || '', ladebasisId: t.ladebasisId ?? '' });
   }, []);
 
   const sicher = useCallback(async (fn) => {
-    setFehler(null);
+    setFehler(null); setMeldung(null);
     try { await fn(); } catch (e) { setFehler(e.message); }
   }, []);
   const alles = useCallback((id) => sicher(async () => { await Promise.all([ladeTouren(), ladeOffen(), id ? ladeTour(id) : null]); }), [sicher, ladeTouren, ladeOffen, ladeTour]);
@@ -468,6 +480,12 @@ export default function Disposition() {
     [ids[i], ids[i + richtung]] = [ids[i + richtung], ids[i]];
     await api(`/api/fahrer-touren/${tour.id}/reihenfolge`, 'PUT', { stoppIds: ids });
     await alles(tour.id);
+  });
+  // Bestellung nach dem Einplanen geändert: Stopp auf ihren heutigen Stand bringen
+  const uebernehmen = (s) => sicher(async () => {
+    const r = await api(`/api/fahrer-touren/${tour.id}/stopps/${s.id}/uebernehmen`, 'POST');
+    await alles(tour.id);
+    if (r.achtung) setMeldung(r.text);
   });
   const hinzufuegen = () => sicher(async () => {
     await api(`/api/fahrer-touren/${tour.id}/bestellungen`, 'POST', { bestellIds: auswahl });
@@ -524,6 +542,7 @@ export default function Disposition() {
         <button className="btn btn-primary" onClick={() => setPanel((p) => (p === 'neu' ? '' : 'neu'))}>Tour anlegen</button>
       </div>
       {fehler && <div className="alert alert-error" role="alert">✗ {fehler}</div>}
+      {meldung && <div className="alert alert-info" role="status">{meldung}</div>}
 
       {panel === 'neu' && <NeueTour fahrer={fahrer} basen={basen} onFehler={setFehler} onAngelegt={nachAnlegen} onClose={() => setPanel('')} />}
       {panel === 'vorlage' && <AusVorlage vorlagen={vorlagen} onFehler={setFehler} onAngelegt={nachAnlegen} onClose={() => setPanel('')} />}
@@ -579,6 +598,7 @@ export default function Disposition() {
               <ol style={{ listStyle: 'none', margin: 0, padding: 0 }}>
                 {stopps.map((s, i) => (
                   <Stopp key={s.id} s={s} index={i} anzahl={stopps.length} gesperrt={!entwurf} namen={namen} ziehen={ziehen}
+                    abweichung={abweichungen[s.id]} onUebernehmen={uebernehmen}
                     onHoch={(x) => verschiebe(x, -1)} onRunter={(x) => verschiebe(x, 1)}
                     onEntfernen={(x) => sicher(async () => { await api(`/api/fahrer-touren/${tour.id}/stopps/${x.id}`, 'DELETE'); await alles(tour.id); })}
                     onSpeichern={(x, e) => sicher(async () => { await api(`/api/fahrer-touren/${tour.id}/stopps/${x.id}`, 'PATCH', e); await ladeTour(tour.id); })} />
