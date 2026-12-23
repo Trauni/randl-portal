@@ -97,9 +97,29 @@ test('Shop nicht erreichbar: Shop-Reservierungen bleiben offen, auch der Fehlver
   assert.equal(versuche, 1);
 });
 
-test('Bestellung erledigt: Reservierung erfüllt; Tour unterwegs: erfüllt', async () => {
+test('#732: von SER akzeptiert (done, ser_status ok) wird reserviert; ausgeliefert vermerkt nicht mehr; in der Tour nur einmal', async () => {
+  for (const b of db.bestellungen) Object.assign(b, { done: true, ser_status: 'ok' });
+  const offen = () => db.res.filter((r) => r.status === 'offen').map((r) => `${r.quelle}:${r.quelle_ref} ${r.menge}`).sort();
   await res.lauf({ jetzt: t0 });
-  db.bestellungen[0].done = true;
+  assert.deepEqual(offen(), ['shop:b1 2', 'tour:71 4'], 'b2 steckt in der Tour und ist nur dort reserviert');
+  // b1 kommt auch in die Tour: die Shop-Reservierung geht, die der Tour kommt
+  db.belegt.push('b1');
+  db.stopps.push({ ...db.stopps[0], id: 72, bestell_id: 'b1' });
+  db.stoppPos.push({ stopp_id: 72, artikel_nr: '7801100', soll_menge: '2.00' });
+  await res.lauf({ jetzt: nach(10) });
+  assert.deepEqual(offen(), ['tour:71 4', 'tour:72 2']);
+  // Stopp wieder entfernt, dann als ausgeliefert vermerkt
+  db.belegt.pop(); db.stopps.pop(); db.stoppPos.pop();
+  await res.lauf({ jetzt: nach(20) });
+  assert.deepEqual(offen(), ['shop:b1 2', 'tour:71 4']);
+  db.vermerke = [{ bestell_id: 'b1', vermerk: 'ausgeliefert' }];
+  await res.lauf({ jetzt: nach(30) });
+  assert.deepEqual(offen(), ['tour:71 4']);
+});
+
+test('Bestellung ausgeliefert vermerkt: Reservierung erfüllt; Tour unterwegs: erfüllt', async () => {
+  await res.lauf({ jetzt: t0 });
+  db.vermerke = [{ bestell_id: 'b1', vermerk: 'ausgeliefert' }];
   db.stopps = []; db.stoppStand = [{ id: 71, status: 'offen', tour_status: 'unterwegs' }];
   await res.lauf({ jetzt: nach(10) });
   assert.deepEqual(db.res.map((r) => `${r.quelle_ref} ${r.status}`).sort(), ['71 erfuellt', 'b1 erfuellt']);

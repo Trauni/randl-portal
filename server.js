@@ -222,8 +222,6 @@ app.use('/api/fahrer-app', requireArea('dashboard'), require('./src/routes/api/f
 // #518: Tourplanung im Büro (Bestellungen kommen aus der Shop-API)
 app.use('/api/fahrer-touren', requireArea('fahrer.geraete'), require('./src/routes/api/fahrer/planung').erstellePlanungRouter({
   store: require('./src/services/fahrerTourPlanung'),
-  // Testphase (#518): erledigte, von SER akzeptierte Bestellungen bleiben für Touren wählbar. Abschalten mit TOUR_ERLEDIGTE_AKZEPTIERTE=0.
-  erledigteAkzeptierte: process.env.TOUR_ERLEDIGTE_AKZEPTIERTE !== '0',
   // Stichtag „Bestellungen ab“ (Disposition → Einstellungen): ältere Bestellungen sind für Touren und Reservierungen erledigt
   einstellungen: require('./src/services/fahrerEinstellungen'),
   // #686: Telefon und Barzahler für den A4-Ausdruck

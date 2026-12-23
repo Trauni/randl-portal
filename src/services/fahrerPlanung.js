@@ -46,14 +46,15 @@ function stornoGrund(wert) {
 }
 
 /**
- * Offen für eine Tour: nicht storniert, nicht erledigt, in keiner aktiven Tour.
- * Von SER abgelehnte Bestellungen bleiben auswählbar, tragen aber eine Warnung.
- * Mit erledigteAkzeptierte zählen auch erledigte Bestellungen mit SER-Status „akzeptiert“ als offen (Testphase).
+ * Ist eine Bestellung offen? Die eine Regel für Disposition, Reservierung und damit auch den Bestellvorschlag (#732).
+ * Nicht offen: storniert, in einer Tour, von Hand als „ausgeliefert“ vermerkt oder vor dem Stichtag angelegt.
+ * done und ser_status aus dem Shop entscheiden nichts: Jede Bestellung geht an SER, und sobald SER sie annimmt, steht sie
+ * im Shop auf done, ohne dass etwas ausgeliefert ist. Von SER abgelehnte tragen in der Auswahl eine Warnung.
  * abMs: Stichtag „Bestellungen ab“ (Einstellung bestellungen_ab); ältere Bestellungen gelten als erledigt.
  * Ohne lesbare Anlagezeit bleibt eine Bestellung offen, damit nichts still verschwindet.
- * vermerke: Map(Bestell-ID → { vermerk: 'ausgeliefert' | 'offen' }), von Hand gesetzt; geht vor Stichtag und Shop-Status.
+ * vermerke: Map(Bestell-ID → { vermerk: 'ausgeliefert' | 'offen' }), von Hand gesetzt; geht vor dem Stichtag.
  */
-function istOffen(bestellung, belegteIds, { erledigteAkzeptierte = false, abMs = null, vermerke = null } = {}) {
+function istOffen(bestellung, belegteIds, { abMs = null, vermerke = null } = {}) {
   if (bestellung.status === 'cancelled' || belegteIds.has(String(bestellung.id))) return false;
   const vermerk = vermerke?.get(String(bestellung.id))?.vermerk;
   if (vermerk) return vermerk === 'offen';
@@ -61,8 +62,6 @@ function istOffen(bestellung, belegteIds, { erledigteAkzeptierte = false, abMs =
     const angelegt = Date.parse(bestellung.created_at || '');
     if (Number.isFinite(angelegt) && angelegt < abMs) return false;
   }
-  // Testphase: von SER akzeptierte Bestellungen bleiben wählbar, auch wenn sie als erledigt markiert sind.
-  if (bestellung.done === true) return erledigteAkzeptierte && bestellung.ser_status === 'ok';
   return true;
 }
 
@@ -78,8 +77,7 @@ function dispoStatus(bestellung, touren, opts = {}) {
   const v = opts.vermerke?.get(id);
   if (v?.vermerk === 'ausgeliefert') return { status: 'ausgeliefert', von: v.von || null, am: v.am ? new Date(v.am).toISOString() : null };
   if (istOffen(bestellung, touren, opts)) return { status: 'offen' };
-  const angelegt = Date.parse(bestellung.created_at || '');
-  return { status: 'nicht_offen', grund: opts.abMs != null && angelegt < opts.abMs ? 'vor dem Stichtag' : 'im Shop erledigt' };
+  return { status: 'nicht_offen', grund: 'vor dem Stichtag' };
 }
 
 /**

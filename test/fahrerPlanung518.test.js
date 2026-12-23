@@ -23,20 +23,21 @@ test('Statuswechsel: freigeben nur aus Entwurf, Storno auch unterwegs, Beenden n
   assert.throws(() => plan.wechsel('stornieren', { status: 'beendet' }), (e) => e.code === 'status_unpassend');
 });
 
-test('offen: nicht storniert, nicht erledigt, nicht belegt; SER-abgelehnt bleibt offen', () => {
+test('offen (#732): nicht storniert, nicht belegt; done und ser_status aus dem Shop entscheiden nichts', () => {
   const belegt = new Set([B2]);
   assert.equal(plan.istOffen(bestellung(B1), belegt), true);
   assert.equal(plan.istOffen(bestellung(B1, { status: 'cancelled' }), belegt), false);
-  assert.equal(plan.istOffen(bestellung(B1, { done: true }), belegt), false);
   assert.equal(plan.istOffen(bestellung(B2), belegt), false);
-  assert.equal(plan.istOffen(bestellung(B1, { ser_status: 'err' }), belegt), true);
-  // Testphase: erledigt + SER akzeptiert zählt als offen, erledigt + abgelehnt und storniert + akzeptiert nicht
-  const test = { erledigteAkzeptierte: true };
-  assert.equal(plan.istOffen(bestellung(B1, { done: true, ser_status: 'ok' }), belegt, test), true);
-  assert.equal(plan.istOffen(bestellung(B1, { done: true, ser_status: 'err' }), belegt, test), false);
-  assert.equal(plan.istOffen(bestellung(B1, { done: true, ser_status: 'ok', status: 'cancelled' }), belegt, test), false);
-  assert.equal(plan.istOffen(bestellung(B2, { done: true, ser_status: 'ok' }), belegt, test), false);
-  assert.equal(plan.istOffen(bestellung(B1, { done: true, ser_status: 'ok' }), belegt), false);
+  const ausgeliefert = { vermerke: new Map([[B1, { vermerk: 'ausgeliefert' }]]) };
+  for (const done of [false, true]) {
+    for (const ser_status of [null, 'pending', 'ok', 'err', 'upload_error']) {
+      const x = { done, ser_status };
+      assert.equal(plan.istOffen(bestellung(B1, x), belegt), true, JSON.stringify(x));
+      assert.equal(plan.istOffen(bestellung(B1, { ...x, status: 'cancelled' }), belegt), false, 'storniert');
+      assert.equal(plan.istOffen(bestellung(B2, x), belegt), false, 'in einer Tour');
+      assert.equal(plan.istOffen(bestellung(B1, x), belegt, ausgeliefert), false, 'als ausgeliefert vermerkt');
+    }
+  }
   assert.equal(plan.bestellAnsicht(bestellung(B1, { ser_status: 'err' })).serAbgelehnt, true);
 });
 
@@ -508,8 +509,7 @@ test('Stichtag (#682): ältere Bestellungen sind nicht offen, ohne Anlagezeit bl
   assert.equal(plan.istOffen(bestellung(B1, { created_at: '2026-12-14T23:00:00Z' }), leer, { abMs: ab }), true);
   assert.equal(plan.istOffen(bestellung(B1, { created_at: null }), leer, { abMs: ab }), true);
   assert.equal(plan.istOffen(bestellung(B1, { created_at: '2026-01-01T00:00:00Z' }), leer), true);
-  // Testphase-Schalter hebt den Stichtag nicht auf
-  assert.equal(plan.istOffen(bestellung(B1, { created_at: '2026-12-14T08:00:00Z', done: true, ser_status: 'ok' }), leer, { erledigteAkzeptierte: true, abMs: ab }), false);
+  assert.equal(plan.istOffen(bestellung(B1, { created_at: '2026-12-14T08:00:00Z', done: true, ser_status: 'ok' }), leer, { abMs: ab }), false);
 });
 
 test('Stichtag (#682): Einstellung lesen, setzen, prüfen; wirkt auf Auswahl und Übernahme', async () => {
@@ -525,7 +525,19 @@ test('Stichtag (#682): Einstellung lesen, setzen, prüfen; wirkt auf Auswahl und
   assert.equal((await rufe('GET', '/offene-bestellungen')).daten.length, 2);
 });
 
-test('Vermerk von Hand: ausgeliefert nimmt aus der Dispo, offen holt trotz Stichtag und erledigt hinein', async () => {
+test('Von SER akzeptiert und im Shop auf done (#732): in der Dispo offen, wählbar und einplanbar', async () => {
+  bestellungen = [bestellung(B1, { done: true, ser_status: 'ok' }), bestellung(B2, { done: true, ser_status: 'err' })];
+  assert.deepEqual((await rufe('GET', '/offene-bestellungen')).daten.map((b) => b.id), [B1, B2]);
+  const s = (await rufe('GET', '/dispo-status')).daten;
+  assert.deepEqual([s[B1], s[B2]], [{ status: 'offen' }, { status: 'offen' }]);
+  const t = await neueTour();
+  assert.equal((await rufe('POST', `/${t.id}/bestellungen`, { bestellIds: [B1] })).status, 201);
+  assert.equal((await rufe('GET', '/dispo-status')).daten[B1].status, 'tour');
+  await rufe('POST', '/bestell-vermerk', { bestellIds: [B2], vermerk: 'ausgeliefert' });
+  assert.deepEqual((await rufe('GET', '/offene-bestellungen')).daten, []);
+});
+
+test('Vermerk von Hand: ausgeliefert nimmt aus der Dispo, offen holt trotz Stichtag hinein', async () => {
   bestellungen = [bestellung(B1, { created_at: '2026-12-14T08:00:00Z', done: true }), bestellung(B2, { created_at: '2026-12-16T08:00:00Z' })];
   await rufe('PUT', '/einstellungen', { bestellungenAb: '2026-12-15T00:00' });
   const offene = async () => (await rufe('GET', '/offene-bestellungen')).daten.map((b) => b.id);

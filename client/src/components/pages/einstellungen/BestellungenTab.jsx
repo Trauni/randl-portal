@@ -46,12 +46,12 @@ export default function BestellungenTab() {
           <p style={{ margin: 0, fontSize: 14, color: 'var(--text2)', maxWidth: 760 }}>
             Shop-Bestellungen, die vor diesem Zeitpunkt angelegt wurden, gelten für die Disposition als erledigt: Sie stehen nicht in der
             Auswahl für Touren und werden nicht reserviert. Im Shop und in SER ändert sich nichts. Gedacht für einen Neustart,
-            zum Beispiel zum Geschäftsjahr. Leer = alle offenen Bestellungen.
+            zum Beispiel zum Geschäftsjahr. Leer = alle Bestellungen, auch alte, die im Shop schon erledigt sind.
           </p>
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', fontSize: 15 }}>
             {gespeichert
               ? <><Tag tone="ok">gesetzt</Tag><span style={{ color: 'var(--text2)' }}>Bestellungen ab {anzeige(gespeichert)}</span></>
-              : <><Tag tone="warn">kein Stichtag</Tag><span style={{ color: 'var(--text2)' }}>Alle offenen Bestellungen sind wählbar.</span></>}
+              : <><Tag tone="warn">kein Stichtag</Tag><span style={{ color: 'var(--text2)' }}>Auch alte, im Shop schon erledigte Bestellungen sind wählbar.</span></>}
             {ok && <Tag tone="ok">gespeichert</Tag>}
           </div>
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
