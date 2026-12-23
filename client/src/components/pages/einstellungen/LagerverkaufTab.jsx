@@ -37,6 +37,10 @@ export default function LagerverkaufTab() {
     setFehler(''); setGespeichert(false);
     try { uebernehmen(await api('/api/fahrer-lager/sammelmail', 'PUT', { an: mail.an, uhrzeit: mail.uhrzeit, aktiv: mail.aktiv })); setGespeichert(true); } catch (e) { setFehler(e.message); }
   };
+  const pcBarverkauf = async (aktiv) => {
+    setFehler('');
+    try { setStand(await api('/api/fahrer-lager/pc-barverkauf', 'PUT', { aktiv })); } catch (e) { setFehler(e.message); }
+  };
   const testSenden = async () => {
     setFehler(''); setTest({ laeuft: true });
     try { setTest(await api('/api/fahrer-lager/sammelmail/senden', 'POST', { tag: testTag })); } catch (e) { setTest(null); setFehler(e.message); }
@@ -73,10 +77,24 @@ export default function LagerverkaufTab() {
         </div>
       </Panel>
 
+      <Panel title="Barverkauf am PC">
+        <div className="ui-panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <label style={{ display: 'flex', gap: 10, alignItems: 'center', fontSize: 15 }}>
+            <input type="checkbox" checked={stand.pcBarverkauf} onChange={(e) => pcBarverkauf(e.target.checked)} style={{ width: 20, height: 20 }} />
+            Barverkäufe unter Gashandel → Belege → „Neuer Beleg“ erlauben
+            {stand.pcBarverkauf ? <Tag tone="ok">eingeschaltet</Tag> : <Tag tone="warn">ausgeschaltet</Tag>}
+          </label>
+          <p style={{ margin: 0, fontSize: 14, color: 'var(--text2)', maxWidth: 760 }}>
+            Lieferscheine am PC gehen immer. Barverkäufe sind ab Werk aus, weil das Kassenrecht (TSE, Meldung der Kasse) noch offen ist (#634).
+            Sie laufen in die Sammelmail und lassen sich nur am selben Tag stornieren, mit Begründung statt PIN.
+          </p>
+        </div>
+      </Panel>
+
       <Panel title="Sammelmail an die Buchhaltung">
         <div className="ui-panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <p style={{ margin: 0, fontSize: 14, color: 'var(--text2)' }}>
-            Einmal am Tag ab der Uhrzeit: alle Belege der Lager-Tablets und die Quittungen von den Touren als PDF, dazu eine Liste der Barverkäufe und Stornos mit Summe als Vorlage fürs Kassenbuch.
+            Einmal am Tag ab der Uhrzeit: alle Belege der Lager-Tablets, die Barverkäufe vom PC und die Quittungen von den Touren als PDF, dazu eine Liste der Barverkäufe und Stornos mit Summe als Vorlage fürs Kassenbuch.
             Ohne Belege an dem Tag geht keine Mail raus. Versand über das Mailkonto des Shops, wie die Info-Mail.
           </p>
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 3fr) minmax(120px, 1fr) auto', gap: 12, alignItems: 'end' }}>

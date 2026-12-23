@@ -27,6 +27,7 @@ function mailHtml({ tag, belege }) {
   const alt = belege.filter((b) => !b.amTag);
   const tour = gueltig.filter(istQuittung);
   const mitTour = belege.some(istQuittung);
+  const mitPc = belege.some((b) => b.geraet_rolle === 'buero');
   const zeilen = belege.map((b) => {
     const betrag = b.belegart === 'BV' ? euro(summen(b.positionen).bruttoCent) : '–';
     const status = b.storniert_am ? `storniert ${uhrDe(b.storniert_am)}${b.storno_grund ? `: ${esc(b.storno_grund)}` : ''}` : '';
@@ -34,7 +35,7 @@ function mailHtml({ tag, belege }) {
       + `<td>${artName(b)}</td><td>${esc(b.kundeName || (b.kunde_nr ? `Kunde ${b.kunde_nr}` : 'ohne Kunde'))}</td>`
       + `<td>${esc(b.verkaeufer || b.fahrer_name || '')}</td><td style="text-align:right">${betrag}</td><td>${status}</td></tr>`;
   }).join('');
-  return `<p>Guten Abend,</p><p>hier die Belege der Lager-Tablets${mitTour ? ' und die Quittungen von den Touren' : ''} vom ${datumDe(tag)}. Alle Belege stehen im PDF im Anhang.</p>`
+  return `<p>Guten Abend,</p><p>hier die Belege der Lager-Tablets${mitPc ? ', die Barverkäufe vom PC' : ''}${mitTour ? ' und die Quittungen von den Touren' : ''} vom ${datumDe(tag)}. Alle Belege stehen im PDF im Anhang.</p>`
     + `<table cellpadding="4" cellspacing="0" border="1" style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:13px">`
     + '<tr style="background:#eee"><th>Nummer</th><th>Zeit</th><th>Art</th><th>Kunde</th><th>Verkäufer/Fahrer</th><th>Betrag</th><th>Storno</th></tr>'
     + `${zeilen}</table>`
@@ -67,7 +68,7 @@ function erstelleSammelmail({ belege, einstellungen, senden, holeKundenstamm = a
       ...b, positionen: positionen.filter((p) => p.ls_nummer === b.ls_nummer),
       kundeName: b.kunde_name || namen.get(String(b.kunde_nr)) || null, amTag: new Date(b.erstellt_am) >= von,
     }));
-    const pdf = await belegePdf({ titel: `Lagerbelege ${datumDe(tag)}`, untertitel: `Barverkäufe und Lieferscheine der Lager-Tablets${voll.some(istQuittung) ? ', Quittungen von den Touren' : ''}`, belege: voll, erstellt: new Date(uhr()) });
+    const pdf = await belegePdf({ titel: `Lagerbelege ${datumDe(tag)}`, untertitel: `Barverkäufe und Lieferscheine der Lager-Tablets${voll.some((b) => b.geraet_rolle === 'buero') ? ', Barverkäufe vom PC' : ''}${voll.some(istQuittung) ? ', Quittungen von den Touren' : ''}`, belege: voll, erstellt: new Date(uhr()) });
     const bar = summen(voll.filter((b) => b.belegart === 'BV' && !b.storniert_am).flatMap((b) => b.positionen)).bruttoCent;
     return {
       tag, belege: voll, pdf,

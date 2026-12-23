@@ -188,6 +188,7 @@ function aufbau({ beleg = BELEG, bestellung = { id: BELEG.bestell_id, customer_i
   let order = bestellung ? { ...bestellung } : null;
   const store = {
     async belegFuerLexware() { return { ...b }; },
+    async belegeNebenPc() { return nebenPc; },
     async bestelltePositionen() { return [{ artikel_nr: 'T011', soll_menge: 3, soll_leergut: null }]; },
     async artikelZu() { return ARTIKEL; },
     async sperreSetzen() { return sperreFrei; },
@@ -212,6 +213,16 @@ function aufbau({ beleg = BELEG, bestellung = { id: BELEG.bestell_id, customer_i
   const dienst = L.erstelleLieferscheinDienst({ store, lexware, ladeLexArtikel: async () => [...LEX.values()], shop, uhr: () => Date.parse('2026-12-17T17:00:00Z') });
   return { dienst, log };
 }
+
+let nebenPc = [];
+test('#724: zweiter Beleg zur selben Bestellung → Hinweis, aber keine Sperre', async () => {
+  nebenPc = [{ ls_nummer: 'LS-BUERO-0001', lexware_id: 'x' }];
+  try {
+    const v = await aufbau().dienst.vorbereiten('LS-T1-0031');
+    assert.match(v.hinweise[0], /LS-BUERO-0001 \(schon in Lexware\)/);
+    assert.deepEqual(v.sperren, []);
+  } finally { nebenPc = []; }
+});
 
 test('Übergabe: Entwurf in Lexware (deliverynote, ohne finalize), Kontakt, Datum, Zeilen; danach Bestellung fertig', async () => {
   const { dienst, log } = aufbau();

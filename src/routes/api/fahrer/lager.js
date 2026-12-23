@@ -4,6 +4,7 @@
  *   GET  /api/fahrer-lager             { pin: { gesetzt, gesetztAm, gesetztVon }, sammelmail: { an, uhrzeit, aktiv, letzte, fehler } }
  *   POST /api/fahrer-lager/pin         neue Sonder-PIN fürs Storno → { pin, gesetztAm } (Klartext nur in dieser Antwort)
  *   PUT  /api/fahrer-lager/sammelmail  { an, uhrzeit, aktiv } → wie GET
+ *   PUT  /api/fahrer-lager/pc-barverkauf  { aktiv } → wie GET (#724)
  *   POST /api/fahrer-lager/sammelmail/senden  { tag? }  Test-Versand jetzt (Betreff mit „[Test]“, zählt nicht als Tagesversand)
  *   GET  /api/fahrer-lager/sammelmail/pdf?tag=  das PDF der Mail zum Ansehen
  *
@@ -60,6 +61,7 @@ function erstelleLagerRouter({ store, sammelmail = null, uhr = Date.now }) {
     const mail = { ...SAMMELMAIL_STANDARD, ...json(await store.lesen('sammelmail'), {}) };
     return {
       pin: { gesetzt: Boolean(pin && pin.hash), gesetztAm: pin?.gesetztAm || null, gesetztVon: pin?.gesetztVon || null },
+      pcBarverkauf: (await store.lesen('pc_barverkauf')) === '1',
       sammelmail: {
         an: mail.an || [], uhrzeit: mail.uhrzeit || SAMMELMAIL_STANDARD.uhrzeit, aktiv: Boolean(mail.aktiv),
         letzte: json(await store.lesen('sammelmail_letzte'), null), fehler: json(await store.lesen('sammelmail_fehler'), null),
@@ -87,6 +89,14 @@ function erstelleLagerRouter({ store, sammelmail = null, uhr = Date.now }) {
     const aktiv = req.body?.aktiv === true;
     if (aktiv && !an.length) throw new FahrerFehler(400, 'mail_fehlt', 'Für den Versand bitte mindestens einen Empfänger eintragen');
     await store.setzen('sammelmail', JSON.stringify({ an, uhrzeit, aktiv }), req.session?.user?.id);
+    res.json(await stand());
+  }));
+
+  // Barverkauf am PC (#724): ab Werk aus, weil das Kassenrecht (TSE) mit #634 zurückgestellt ist
+  router.put('/pc-barverkauf', sicher(async (req, res) => {
+    if (typeof req.body?.aktiv !== 'boolean') throw new FahrerFehler(400, 'ungueltig', 'aktiv fehlt');
+    await store.setzen('pc_barverkauf', req.body.aktiv ? '1' : '0', req.session?.user?.id);
+    console.log(`[Fahrer] Barverkauf am PC ${req.body.aktiv ? 'ein' : 'aus'} von ${req.session?.user?.username}`);
     res.json(await stand());
   }));
 

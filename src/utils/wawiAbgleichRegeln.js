@@ -8,6 +8,7 @@
  * Soll je Beleg (Mengen: geliefert_korr vor geliefert, leergut_korr vor leergut; storniert = alles null):
  *   LS  voll minus am Fahrzeug der Tour, Leergut plus am Fahrzeug, „Beim Kunden“ plus geliefert und minus Leergut
  *   BV  voll minus am Lagerort des Lager-Tablets (sonst Standard-Lager), Leergut plus dort, nichts beim Kunden
+ *   Beleg vom PC (#724): wie LS und BV, aber am Lagerort, der beim Erfassen gewählt wurde
  *
  * „Beim Kunden“ zählt Flaschen: am Leergut-Artikel (Pfandartikel, ohne Pfandartikel die Füllung selbst), Zustand „leer“,
  * mit Kundennummer. So ergibt die Summe je Kunde und Pfandartikel sein Flaschenkonto (#517) und passt zu „Beim Füllen“.
@@ -23,6 +24,10 @@ const schluessel = (z) => `${z.artikelId}|${z.lagerOrtId}|${z.zustand}|${z.kunde
 
 /** Lagerort eines Belegs, oder ein Grund, warum es keinen gibt. */
 function ortVonBeleg(beleg, kontext) {
+  if (beleg.lager_ort_id) {                               // Beleg vom PC (#724): Lagerort beim Erfassen gewählt
+    const ort = kontext.orteNachId?.get(Number(beleg.lager_ort_id));
+    return ort ? { ort } : { grund: 'Der gewählte Lagerort existiert nicht mehr' };
+  }
   if (beleg.belegart === 'BV') {
     const ort = kontext.geraetOrte.get(Number(beleg.geraet_id)) || kontext.standardOrt || null;
     if (!ort) return { grund: 'Lager-Tablet keinem Lagerort zugeordnet und kein Standard-Lager gesetzt' };
@@ -37,10 +42,10 @@ function ortVonBeleg(beleg, kontext) {
 
 /**
  * Soll eines Belegs.
- * beleg:      { ls_nummer, belegart, geraet_id, tour_id, fahrzeug, kunde_nr, storniert_am }
+ * beleg:      { ls_nummer, belegart, geraet_id, tour_id, fahrzeug, lager_ort_id, kunde_nr, storniert_am }
  * positionen: [{ artikel_nr, geliefert, leergut, geliefert_korr, leergut_korr }]
  * artikel:    { [artikel_nr]: Zeile aus gas_artikel mit id, typ, pfand_artikel_nr, kaufflasche_artikel_nr, bestand_fuehren }
- * kontext:    { fahrzeugOrte: Map(Fahrzeugschlüssel → Ort), geraetOrte: Map(geraet_id → Ort), standardOrt, kundenOrt }
+ * kontext:    { fahrzeugOrte: Map(Fahrzeugschlüssel → Ort), geraetOrte: Map(geraet_id → Ort), orteNachId: Map(id → Ort), standardOrt, kundenOrt }
  * @returns { zeilen: [{ artikelId, artikelNr, lagerOrtId, zustand, menge, kundeNr }], grund, offen: [], ort }
  *   grund: Beleg wird übersprungen (es fehlt eine Zuordnung); offen: Positionen, die (noch) nicht gebucht werden können
  */
@@ -147,7 +152,8 @@ function kontextAus(orte, { standardLagerId = '' } = {}) {
   }
   const standardOrt = standardLagerId ? orte.find((o) => String(o.id) === String(standardLagerId)) || null : null;
   const kundenOrt = orte.find((o) => o.schluessel === 'beim-kunden') || null;
-  return { fahrzeugOrte, geraetOrte, standardOrt, kundenOrt };
+  const orteNachId = new Map(orte.map((o) => [Number(o.id), o]));
+  return { fahrzeugOrte, geraetOrte, orteNachId, standardOrt, kundenOrt };
 }
 
 module.exports = { sollAusBeleg, differenz, abgleichBeleg, kontextAus, fahrzeugSchluessel };

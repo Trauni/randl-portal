@@ -5,6 +5,7 @@
 const { getPool } = require('../db');
 const { FahrerFehler } = require('./fahrerKrypto');
 const { gibNichtGelieferteFrei, setzeGeraet } = require('./fahrerTouren');
+const { vermerkeAus } = require('./fahrerPlanung');
 
 const TOUR = `t.id, DATE_FORMAT(t.datum, '%Y-%m-%d') AS datum, t.bezeichnung, t.employee_id, t.fahrzeug, t.ladebasis_id, t.status,
   t.version, t.geraet_id, t.gestartet_am, t.beendet_am, t.beendet_durch, t.buero_check_am, t.buero_check_von, e.full_name AS fahrer_name, l.name AS ladebasis_name,
@@ -113,10 +114,11 @@ async function tourenZuBestellungen() {
   return new Map(rows.map((r) => [String(r.bestell_sperre), { id: r.id, bezeichnung: r.bezeichnung, datum: r.datum }]));
 }
 
-/** Vermerke von Hand: Map(Bestell-ID → { vermerk, von, am }). */
+/** Vermerke von Hand und Bestellungen mit Beleg vom PC (#724): Map(Bestell-ID → { vermerk, von, am, beleg? }). */
 async function bestellVermerke() {
   const [rows] = await getPool().execute('SELECT bestell_id, vermerk, von, am FROM fahrer_bestell_vermerk');
-  return new Map(rows.map((r) => [String(r.bestell_id), { vermerk: r.vermerk, von: r.von, am: r.am }]));
+  const [belege] = await getPool().execute('SELECT bestell_id, ls_nummer, verkaeufer, erstellt_am FROM fahrer_beleg WHERE bestell_id IS NOT NULL AND storniert_am IS NULL');
+  return vermerkeAus(rows, belege);
 }
 
 /** eintraege: [{ id, vermerk }], vermerk null entfernt den Vermerk (es gilt wieder der Automatismus). Alles oder nichts. */
@@ -243,6 +245,12 @@ async function stoppZuBestellung(bestellId) {
   return { ...s, positionen: (await stopps(s.tour_id)).find((x) => x.id === s.id)?.positionen || [] };
 }
 
+/** Nummer des gültigen Belegs vom PC (#724) zu einer Bestellung, oder null. */
+async function pcBelegZuBestellung(bestellId) {
+  const [[b]] = await getPool().execute('SELECT ls_nummer FROM fahrer_beleg WHERE bestell_id = ? AND storniert_am IS NULL LIMIT 1', [String(bestellId)]);
+  return b?.ls_nummer || null;
+}
+
 /** Tour geplant und Stopp offen: nur dann darf eine geänderte Bestellung den Stopp noch ändern. */
 async function amOffenenStopp(tourId, stoppId, fn) {
   return inTour(tourId, ['entwurf', 'freigegeben'], async (conn, status) => {
@@ -285,6 +293,12 @@ async function schreibePositionen(conn, stoppId, positionen) {
 /** Stopp mit Positionen ans Ende der Tour hängen. 409 bestellung_belegt, wenn die Bestellung schon in einer aktiven Tour steckt. */
 async function fuegeStoppHinzu(tourId, s) {
   return imEntwurf(tourId, async (conn) => {
+    // #724: Beleg vom PC und Tour schließen sich aus. Gleiche Sperre wie beim Speichern des Belegs, damit nicht beides zugleich durchgeht.
+    if (s.bestellId) {
+      await conn.execute("SELECT id FROM fahrer_geraet WHERE kennung = 'BUERO' FOR UPDATE");
+      const [[beleg]] = await conn.execute('SELECT ls_nummer FROM fahrer_beleg WHERE bestell_id = ? AND storniert_am IS NULL LIMIT 1 LOCK IN SHARE MODE', [s.bestellId]);
+      if (beleg) throw new FahrerFehler(409, 'bestellung_hat_beleg', `Zur Bestellung ${s.auftragRef} gibt es schon den Beleg ${beleg.ls_nummer}`);
+    }
     const [[{ naechste }]] = await conn.execute('SELECT COALESCE(MAX(reihenfolge), 0) + 1 AS naechste FROM fahrer_stopp WHERE tour_id = ?', [tourId]);
     let stoppId;
     try {
@@ -452,7 +466,7 @@ async function protokoll(tourId) {
 }
 
 module.exports = {
-  lexwareBelege, protokolliere, protokoll, stoppZuBestellung, uebernimmBestellung, storniereStopp,
+  lexwareBelege, protokolliere, protokoll, stoppZuBestellung, pcBelegZuBestellung, uebernimmBestellung, storniereStopp,
   vorlagen, vorlageNachId, speichereVorlage, loescheVorlage,
   fahrer, touren, tourNachId, stopps, legeAn, aendereKopf, belegteBestellungen, tourenZuBestellungen, bestellVermerke, setzeBestellVermerke, unbekannteArtikel, artikelFuerLadeliste, zuladungen, geliefertJeArtikel, setzeBueroCheck, loescheBueroCheck,
   tourGeraete, setzeGeraet, trageFahrzeugNach,

@@ -13,6 +13,7 @@
  *   POST /api/fahrer-belege/:nummer/korrektur  { grund, positionen: [{ id, geliefert, leergut }] }  Büro-Korrektur (#669)
  *   POST /api/fahrer-belege/:nummer/storno     { grund }                                         Storno im Büro (#669)
  *   Beides nur für Lieferscheine, die nicht storniert und nicht in Lexware sind. Barverkauf und Quittung (#558) nicht.
+ *   Ausnahme: Einen Barverkauf vom PC (#724) kann das Büro am selben Tag stornieren. Belege am PC erfassen: pc-belege.js.
  */
 const express = require('express');
 const { FahrerFehler } = require('../../../services/fahrerKrypto');
@@ -55,6 +56,7 @@ function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], liefers
     bestellung: b.bestell_id || b.auftrag_ref ? { id: b.bestell_id || null, ref: b.auftrag_ref || null } : null,
     ohneBestellung: Boolean(b.manuell), // #646: vom Fahrer unterwegs angelegt, Kunde aus der Kundensuche der App
     // #574: Ware abgestellt, der Fahrer hat selbst unterschrieben; abstellort wie in der App erfasst
+    lagerort: b.lager_ort_id ? b.lager_ort_name || `Lagerort ${b.lager_ort_id}` : null, // #724: nur Belege vom PC
     abgestellt: b.art === 'abgestellt', abstellort: b.art === 'abgestellt' ? b.abstellort || null : null,
     kundeNr: b.kunde_nr || null, kundeAdresse: b.kunde_adresse || null,
     kunde: b.kunde_name || (b.kunde_nr ? n.get(String(b.kunde_nr)) || null : null), unterzeichner: b.unterzeichner || null,
@@ -147,6 +149,7 @@ function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], liefers
         id: k.id, art: k.art, am: k.am, von: k.von || null, grund: k.grund, aenderungen: leseJson(k.aenderungen) || [],
       })),
       aenderbar: { moeglich: !korrektur.sperrgrund(b, uhr()), grund: korrektur.sperrgrund(b, uhr()) },
+      stornierbar: { moeglich: !korrektur.stornoSperrgrund(b, uhr()), grund: korrektur.stornoSperrgrund(b, uhr()) },
       verlauf: b.ereignisse.map((v) => ({
         id: v.id, typ: v.typ, lfd: v.lfd, geraetZeit: v.geraet_zeit, eingegangenAm: v.eingegangen_am, status: v.status,
         fehlerCode: v.fehler_code || null, fehlerText: v.fehler_text || null, markierung: v.markierung || null, geraet: v.geraet_kennung,
@@ -172,7 +175,7 @@ function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], liefers
     const v = await lieferschein.vorbereiten(String(req.params.nummer));
     if (!v) throw new FahrerFehler(404, 'nicht_gefunden', 'Beleg nicht gefunden');
     res.json({
-      moeglich: v.moeglich, status: v.status, abgleich: v.abgleich || [], zeilen: v.zeilen || [], sperren: v.sperren || [],
+      moeglich: v.moeglich, status: v.status, abgleich: v.abgleich || [], zeilen: v.zeilen || [], sperren: v.sperren || [], hinweise: v.hinweise || [],
       kunde: v.kunde || null, bestellung: v.bestellung ? { id: v.bestellung.id, done: Boolean(v.bestellung.done), kundenBestellnr: v.bestellung.kunden_bestellnr || null } : null,
       kannErstellen: Boolean(v.moeglich && !v.status.lexwareId && !(v.sperren || []).length),
     });
@@ -216,7 +219,7 @@ function erstelleBelegeRouter({ store, holeKundenstamm = async () => [], liefers
     const b = await store.belegFuerKorrektur(nummer);
     if (!b) throw new FahrerFehler(404, 'nicht_gefunden', 'Beleg nicht gefunden');
     const jetzt = new Date(uhr());
-    korrektur.pruefeBearbeitbar(b, jetzt.getTime());
+    korrektur.pruefeStornierbar(b, jetzt.getTime());
     const grund = korrektur.grund(req.body?.grund);
     const von = wer(req);
     if (!(await store.stornoSpeichern(nummer, { am: jetzt, von, grund }))) {

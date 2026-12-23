@@ -8,6 +8,8 @@
  *   Tour freigegeben     Stopp wird angepasst, bei Storno als „storniert“ markiert; das Tablet muss neu laden
  *   Tour läuft/beendet   Stopp bleibt, wie er geladen wurde (Ladung und Belege rechnen damit); das Büro bekommt einen Hinweis
  *
+ *   Beleg vom PC (#724)  bleibt, wie er ist; das Büro bekommt einen Hinweis
+ *
  * Die Bestellung selbst ist zu diesem Zeitpunkt schon gespeichert. Ein Fehler hier macht das Speichern nicht rückgängig,
  * er kommt als Hinweis zurück: { status, achtung, text, aenderungen }.
  */
@@ -50,15 +52,21 @@ function erstelleBestellAbgleich({ store, holeBestellung, holeKunde = async () =
     return fertig;
   }
 
-  /** Vor dem Speichern: Steckt die Bestellung in einer Tour, ihren alten Stand merken. null = in keiner Tour. */
+  async function pcBelegHinweis(bestellId) {
+    const nummer = await store.pcBelegZuBestellung(bestellId);
+    return nummer ? { status: 'nicht_uebernommen', achtung: true, text: `Zu dieser Bestellung gibt es schon den Beleg ${nummer}. Er bleibt unverändert: bei Bedarf unter Belege korrigieren oder stornieren.` } : null;
+  }
+
+  /** Vor dem Speichern: Steckt die Bestellung in einer Tour oder hat sie einen Beleg vom PC, ihren alten Stand merken. Sonst null. */
   async function vorher(bestellId) {
-    return (await store.stoppZuBestellung(bestellId)) ? { bestellung: await holeBestellung(bestellId) } : null;
+    return (await store.stoppZuBestellung(bestellId)) || (await store.pcBelegZuBestellung(bestellId)) ? { bestellung: await holeBestellung(bestellId) } : null;
   }
 
   /** Nach dem Speichern. alt: Ergebnis von vorher(). null = nichts zu tun. */
   async function nachAenderung(bestellId, alt, { von = null } = {}) {
-    const s = alt && await store.stoppZuBestellung(bestellId);
-    if (!s) return null;
+    if (!alt) return null;
+    const s = await store.stoppZuBestellung(bestellId);
+    if (!s) return pcBelegHinweis(bestellId);
     let neu = await holeBestellung(bestellId);
     if (!neu) return null;
     // Umgestellt auf die Hauptadresse: Die steht nur am Kunden. Ist er nicht abrufbar, bleibt die Adresse im Stopp stehen.
@@ -94,10 +102,10 @@ function erstelleBestellAbgleich({ store, holeBestellung, holeKunde = async () =
       { status: 'uebernommen', achtung: frei || !!zusatz, text: `${tourName(s)} ist angepasst.${frei ? ` ${NEU_LADEN}` : ''}${zusatz}`, aenderungen });
   }
 
-  /** Nach dem Storno der Bestellung. null = in keiner Tour. */
+  /** Nach dem Storno der Bestellung. null = in keiner Tour und ohne Beleg vom PC. */
   async function nachStorno(bestellId, { von = null } = {}) {
     const s = await store.stoppZuBestellung(bestellId);
-    if (!s) return null;
+    if (!s) return pcBelegHinweis(bestellId);
     if (gesperrt(s)) return zuSpaet(s, 'Der Storno');
     const frei = s.tour_status === 'freigegeben';
     return buche(s, 'Der Storno', () => store.storniereStopp(s.tour_id, s.id, eintrag(s, ['Bestellung storniert'], von)),

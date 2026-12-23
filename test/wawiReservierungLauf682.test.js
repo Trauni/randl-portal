@@ -17,6 +17,7 @@ function antwort(sql, werte = []) {
   if (s.includes("WHERE t.status IN ('entwurf', 'freigegeben')")) return [db.stopps];
   if (s.startsWith('SELECT stopp_id, artikel_nr, soll_menge FROM fahrer_stopp_position')) return [db.stoppPos];
   if (s.startsWith('SELECT bestell_id, vermerk FROM fahrer_bestell_vermerk')) return [db.vermerke || []];
+  if (s.startsWith('SELECT bestell_id, ls_nummer FROM fahrer_beleg WHERE bestell_id IS NOT NULL AND storniert_am IS NULL')) return [db.pcBelege || []];
   if (s.startsWith('SELECT COALESCE(s.bestell_sperre, s.bestell_id) AS bestell_sperre FROM fahrer_stopp')) return [db.belegt.map((b) => ({ bestell_sperre: b }))];
   if (s.startsWith('SELECT s.id, s.status, t.status AS tour_status')) return [db.stoppStand];
   if (s.startsWith("SELECT wert FROM fahrer_einstellung WHERE schluessel = 'bestellungen_ab'")) return [db.bestellungenAb ? [{ wert: db.bestellungenAb }] : []];
@@ -148,4 +149,19 @@ test('Von Hand „ausgeliefert“ in der Disposition: keine Reservierung mehr', 
   db.vermerke = shop.map((r) => ({ bestell_id: r.quelle_ref, vermerk: 'ausgeliefert' }));
   await res.lauf({ jetzt: new Date('2026-12-14T08:01:00') });
   assert.equal(db.res.filter((r) => r.quelle === 'shop' && r.status === 'offen').length, 0);
+});
+
+test('#724: Bestellung mit Beleg vom PC ist nicht mehr reserviert, nach dem Storno wieder', async () => {
+  db.stopps = []; db.belegt = [];
+  await res.lauf({ jetzt: new Date('2026-12-14T10:00:00Z') });
+  const offene = () => db.res.filter((r) => r.quelle === 'shop' && r.status === 'offen').map((r) => r.quelle_ref);
+  const id = offene()[0];
+  assert.ok(id);
+  db.pcBelege = [{ bestell_id: id, ls_nummer: 'LS-BUERO-0001' }];
+  await res.lauf({ jetzt: new Date('2026-12-14T10:01:00Z') });
+  assert.ok(!offene().includes(id));
+  assert.equal(db.res.find((r) => r.quelle_ref === id).status, 'erfuellt');
+  db.pcBelege = [];
+  await res.lauf({ jetzt: new Date('2026-12-14T10:02:00Z') });
+  assert.ok(offene().includes(id));
 });

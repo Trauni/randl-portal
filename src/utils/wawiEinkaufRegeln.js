@@ -75,6 +75,7 @@ function loeschHindernis(ort, zahlen, nach) {
   if (zahlen.buchungen > 0) return `${ort.name} hat ${zahlen.buchungen} Buchungen und lässt sich nur deaktivieren, damit das Journal stimmt`;
   if (zahlen.inventuren > 0) return `${ort.name} hat Inventuren und lässt sich nur deaktivieren`;
   if (zahlen.reservierungen > 0) return `${ort.name} hat Reservierungen und lässt sich nur deaktivieren`;
+  if (zahlen.belege > 0) return `${ort.name} steht auf ${zahlen.belege} Belegen vom PC und lässt sich nur deaktivieren`;
   if (zahlen.standardLager) return `${ort.name} ist das Standard-Lager; zuerst unter Schalter ein anderes wählen`;
   if (zahlen.schwellen > 0 && !nach) return `${ort.name} hat ${zahlen.schwellen} Mindestbestände: Lager wählen, auf das sie umziehen, oder „verwerfen“`;
   if (nach && nach !== 'verwerfen') {

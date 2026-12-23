@@ -47,9 +47,11 @@ function OrderStatusBadge({ order }) {
 function DispoStand({ stand, busy, onSetze }) {
   if (!stand) return <span className="ui-table-sub">—</span>;
   const datum = iso => new Date(iso).toLocaleDateString('de-DE', { day:'2-digit', month:'2-digit' });
-  if (stand.status === 'tour') return <span title={`Tour vom ${datum(stand.tour.datum + 'T12:00:00')}`}>in Tour „{stand.tour.bezeichnung}“</span>;
+  if (stand.status === 'tour') return <span title={`Tour vom ${datum(stand.tour.datum + 'T12:00:00')}`}>in Tour „{stand.tour.bezeichnung}“{stand.beleg && <Tag tone="warn">auch Beleg {stand.beleg}</Tag>}</span>;
   const offen = stand.status === 'offen';
   const text = offen ? 'offen' : stand.status === 'ausgeliefert' ? 'ausgeliefert' : stand.grund;
+  // #724: Beleg am PC erfasst. Wieder offen wird die Bestellung nur über den Storno des Belegs.
+  if (stand.beleg) return <span title={stand.am ? `erfasst am ${datum(stand.am)}${stand.von ? ` von ${stand.von}` : ''}` : undefined}><Tag tone="mute">Beleg {stand.beleg}</Tag></span>;
   return (
     <span className="ui-aktionen" style={{ gap: 8, flexWrap: 'nowrap' }}>
       <span title={stand.am ? `vermerkt am ${datum(stand.am)}${stand.von ? ` von ${stand.von}` : ''}` : undefined}><Tag tone={offen ? 'warn' : 'mute'}>{text}</Tag></span>

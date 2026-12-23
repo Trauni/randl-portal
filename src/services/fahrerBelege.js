@@ -32,7 +32,8 @@ const G = 'COALESCE(p.geliefert_korr, p.geliefert)';
 const L = 'COALESCE(p.leergut_korr, p.leergut)';
 
 const BELEG_FELDER = `b.ls_nummer, b.belegart, b.geraet_id, g.kennung AS geraet_kennung, g.rolle AS geraet_rolle, b.employee_id,
-  e.full_name AS fahrer_name, b.tour_id, t.bezeichnung AS tour_name, b.stopp_id, s.auftrag_ref, s.bestell_id, b.kunde_nr, b.manuell,
+  e.full_name AS fahrer_name, b.tour_id, t.bezeichnung AS tour_name, b.stopp_id, s.auftrag_ref, COALESCE(s.bestell_id, b.bestell_id) AS bestell_id, b.kunde_nr, b.manuell,
+  b.lager_ort_id, lo.name AS lager_ort_name,
   COALESCE(s.kunde_name, b.kunde_name) AS kunde_name, COALESCE(s.kunde_adresse, b.kunde_adresse) AS kunde_adresse,
   b.erstellt_am, b.eingegangen_am, b.unterzeichner, b.verkaeufer, b.zahlart, b.summe_netto_cent, b.summe_brutto_cent,
   b.markierung, b.storniert_am, b.storno_grund, b.storno_verkaeufer,
@@ -45,6 +46,7 @@ const BELEG_JOIN = `fahrer_beleg b
   LEFT JOIN employees e ON e.id = b.employee_id
   LEFT JOIN fahrer_tour t ON t.id = b.tour_id
   LEFT JOIN fahrer_stopp s ON s.id = b.stopp_id
+  LEFT JOIN lager_ort lo ON lo.id = b.lager_ort_id
   LEFT JOIN fahrer_ereignis ev0 ON ev0.id = b.ereignis_id`;
 
 /**
@@ -138,7 +140,7 @@ async function lagerTag({ von, bis, stornoSeit }) {
 /**
  * Belege zu Kunden oder Bestellungen, ohne Zeitraum, neueste zuerst (Kunden- und Bestellansicht).
  * kundenNr: Kundennummern (Lexware und SER, der Beleg trägt die Nummer, die beim Stopp stand),
- * bestellIds: webshop_orders.id, verknüpft über den Stopp der Tourplanung (fahrer_stopp.bestell_id).
+ * bestellIds: webshop_orders.id, verknüpft über den Stopp der Tourplanung (fahrer_stopp.bestell_id) oder am Beleg selbst (PC, #724).
  */
 async function zuordnung({ kundenNr = [], bestellIds = [], tourIds = [], limit = 200 }) {
   const kn = [...new Set(kundenNr.map((x) => String(x).trim()).filter(Boolean))];
@@ -148,7 +150,7 @@ async function zuordnung({ kundenNr = [], bestellIds = [], tourIds = [], limit =
   const oder = [];
   const werte = [];
   if (kn.length) { oder.push('b.kunde_nr IN (?)'); werte.push(kn); }
-  if (bi.length) { oder.push('s.bestell_id IN (?)'); werte.push(bi); }
+  if (bi.length) { oder.push('(s.bestell_id IN (?) OR b.bestell_id IN (?))'); werte.push(bi, bi); }
   if (ti.length) { oder.push('b.tour_id IN (?)'); werte.push(ti); }
   const [rows] = await getPool().query(
     `SELECT ${BELEG_FELDER},
@@ -182,6 +184,22 @@ async function belegFuerLexware(nummer) {
 async function bestelltePositionen(stoppId) {
   const [rows] = await getPool().execute('SELECT artikel_nr, soll_menge, soll_leergut FROM fahrer_stopp_position WHERE stopp_id = ? ORDER BY id', [stoppId]);
   return rows;
+}
+
+/** Bestellte Mengen eines Belegs vom PC (#724), wie beim Erfassen aus der Bestellung übernommen. Leer ohne Bestellung. */
+async function bestellteAusBeleg(nummer) {
+  const [rows] = await getPool().execute('SELECT ev.payload FROM fahrer_beleg b JOIN fahrer_ereignis ev ON ev.id = b.ereignis_id WHERE b.ls_nummer = ?', [nummer]);
+  const e = JSON.parse(rows[0]?.payload || '{}');
+  if (!e.bestell_id) return [];
+  return (e.positionen || []).filter((p) => p.soll != null).map((p) => ({ artikel_nr: p.artikelNr, soll_menge: p.soll, soll_leergut: p.sollLeergut ?? null }));
+}
+
+/** Weitere gültige Belege zur selben Bestellung, wenn einer davon vom PC ist (#724): Lieferung womöglich doppelt erfasst. */
+async function belegeNebenPc(bestellId, nummer) {
+  const [rows] = await getPool().execute(
+    `SELECT b.ls_nummer, g.rolle, b.lexware_id FROM fahrer_beleg b JOIN fahrer_geraet g ON g.id = b.geraet_id LEFT JOIN fahrer_stopp s ON s.id = b.stopp_id
+      WHERE (b.bestell_id = ? OR s.bestell_id = ?) AND b.storniert_am IS NULL ORDER BY b.erstellt_am`, [bestellId, bestellId]);
+  return rows.some((r) => r.rolle === 'buero') ? rows.filter((r) => r.ls_nummer !== nummer) : [];
 }
 
 /** Artikel mit Lexware-ID und Flaschenbezug, dazu die Pfand- und Nutzungsflaschen-Artikel. { [artikel_nr]: Zeile } */
@@ -226,7 +244,8 @@ async function bestellungSpeichern(nummer, { am = null, fehler = null }) {
 async function belegFuerKorrektur(nummer) {
   const pool = getPool();
   const [rows] = await pool.execute(
-    'SELECT ls_nummer, belegart, storniert_am, lexware_id, lexware_sperre FROM fahrer_beleg WHERE ls_nummer = ?', [nummer]);
+    `SELECT b.ls_nummer, b.belegart, b.erstellt_am, b.storniert_am, b.lexware_id, b.lexware_sperre, g.rolle AS geraet_rolle
+       FROM fahrer_beleg b LEFT JOIN fahrer_geraet g ON g.id = b.geraet_id WHERE b.ls_nummer = ?`, [nummer]);
   if (!rows[0]) return null;
   const [positionen] = await pool.execute(
     'SELECT id, artikel_nr, bezeichnung, geliefert, leergut, geliefert_korr, leergut_korr FROM fahrer_beleg_position WHERE ls_nummer = ? ORDER BY id', [nummer]);
@@ -236,14 +255,16 @@ async function belegFuerKorrektur(nummer) {
 /**
  * Eine Transaktion mit gesperrter Belegzeile. Die Bedingungen gelten noch einmal unter der Sperre: Lieferschein, nicht
  * storniert, nicht in Lexware, keine laufende Übergabe (2 Minuten). Sonst false, ohne etwas zu ändern.
+ * auchPcBarverkauf: beim Storno auch ein Barverkauf vom PC (#724); Barverkäufe der Tablets nie.
  */
-async function aenderbar(nummer, jetzt, fn) {
+async function aenderbar(nummer, jetzt, fn, { auchPcBarverkauf = false } = {}) {
+  const art = auchPcBarverkauf ? "(belegart = 'LS' OR geraet_id IN (SELECT id FROM fahrer_geraet WHERE rolle = 'buero'))" : "belegart = 'LS'";
   const conn = await getPool().getConnection();
   try {
     await conn.beginTransaction();
     const [[b]] = await conn.execute(
       `SELECT ls_nummer FROM fahrer_beleg
-        WHERE ls_nummer = ? AND belegart = 'LS' AND storniert_am IS NULL AND lexware_id IS NULL
+        WHERE ls_nummer = ? AND ${art} AND storniert_am IS NULL AND lexware_id IS NULL
           AND (lexware_sperre IS NULL OR lexware_sperre < DATE_SUB(?, INTERVAL 2 MINUTE)) FOR UPDATE`, [nummer, jetzt]);
     if (!b) { await conn.rollback(); return false; }
     await fn(conn);
@@ -275,11 +296,11 @@ async function stornoSpeichern(nummer, { am, von, grund }) {
   return aenderbar(nummer, am, async (conn) => {
     await conn.execute('UPDATE fahrer_beleg SET storniert_am = ?, storno_grund = ?, storno_von = ? WHERE ls_nummer = ?', [am, grund, von, nummer]);
     await conn.execute('INSERT INTO fahrer_beleg_korrektur (ls_nummer, art, am, von, grund) VALUES (?, ?, ?, ?, ?)', [nummer, 'storno', am, von, grund]);
-  });
+  }, { auchPcBarverkauf: true });
 }
 
 module.exports = {
   berlinTagesbeginn, berlinTag, naechsterTag, liste, detail, positionenZu, vorgaenge, lagerTag, zuordnung, geraete,
-  belegFuerLexware, bestelltePositionen, artikelZu, sperreSetzen, sperreLoesen, uebergabeSpeichern, fehlerSpeichern, bestellungSpeichern,
+  belegFuerLexware, bestelltePositionen, bestellteAusBeleg, belegeNebenPc, artikelZu, sperreSetzen, sperreLoesen, uebergabeSpeichern, fehlerSpeichern, bestellungSpeichern,
   belegFuerKorrektur, korrekturSpeichern, stornoSpeichern,
 };
