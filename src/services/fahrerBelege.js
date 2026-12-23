@@ -37,7 +37,7 @@ const BELEG_FELDER = `b.ls_nummer, b.belegart, b.geraet_id, g.kennung AS geraet_
   COALESCE(s.kunde_name, b.kunde_name) AS kunde_name, COALESCE(s.kunde_adresse, b.kunde_adresse) AS kunde_adresse,
   b.erstellt_am, b.eingegangen_am, b.unterzeichner, b.verkaeufer, b.zahlart, b.summe_netto_cent, b.summe_brutto_cent,
   b.markierung, b.storniert_am, b.storno_grund, b.storno_verkaeufer,
-  b.lexware_id, b.lexware_am, b.lexware_von, b.lexware_fehler, b.lexware_fehler_am, b.bestellung_fertig_am, b.bestellung_fehler,
+  b.lexware_id, b.lexware_am, b.lexware_von, b.lexware_barzahler, b.lexware_fehler, b.lexware_fehler_am, b.bestellung_fertig_am, b.bestellung_fehler,
   t.status AS tour_status, t.buero_check_am, b.korrigiert_am, b.korrigiert_von, b.korrektur_grund, b.storno_von,
   NULLIF(JSON_UNQUOTE(JSON_EXTRACT(ev0.payload, '$.art')), 'null') AS art,
   NULLIF(JSON_UNQUOTE(JSON_EXTRACT(ev0.payload, '$.abstellort')), 'null') AS abstellort`;
@@ -226,10 +226,10 @@ async function sperreSetzen(nummer, jetzt) {
 async function sperreLoesen(nummer) {
   await getPool().execute('UPDATE fahrer_beleg SET lexware_sperre = NULL WHERE ls_nummer = ?', [nummer]);
 }
-async function uebergabeSpeichern(nummer, { id, am, von }) {
+async function uebergabeSpeichern(nummer, { id, am, von, barzahler = null }) {
   await getPool().execute(
-    'UPDATE fahrer_beleg SET lexware_id = ?, lexware_am = ?, lexware_von = ?, lexware_fehler = NULL, lexware_fehler_am = NULL, lexware_sperre = NULL WHERE ls_nummer = ?',
-    [id, am, von || null, nummer]);
+    'UPDATE fahrer_beleg SET lexware_id = ?, lexware_am = ?, lexware_von = ?, lexware_barzahler = ?, lexware_fehler = NULL, lexware_fehler_am = NULL, lexware_sperre = NULL WHERE ls_nummer = ?',
+    [id, am, von || null, barzahler, nummer]);
 }
 async function fehlerSpeichern(nummer, text, am) {
   await getPool().execute('UPDATE fahrer_beleg SET lexware_fehler = ?, lexware_fehler_am = ? WHERE ls_nummer = ?', [text, am, nummer]);

@@ -176,7 +176,7 @@ beforeEach(() => {
 before(async () => {
   const app = express();
   app.use(express.json());
-  app.use('/api/fahrer-touren', erstellePlanungRouter({ store: ramStore, holeBestellungen: async () => bestellungen, holeKunde: async (id) => kundenStamm[id] || null, holeKundenstamm: async () => [{ id: '10001', name: 'Gasthof Rosenheim', telefon: '08031-12345', barzahler: true }], sucheKunden: async (q) => kundenTreffer.filter((c) => (c.name || '').toLowerCase().includes(q.toLowerCase())), einstellungen: ramEinstellungen, holeLagerorte: async () => lagerorte, uhr: () => Date.parse('2026-11-18T10:00:00Z') }));
+  app.use('/api/fahrer-touren', erstellePlanungRouter({ store: ramStore, holeBestellungen: async () => bestellungen, holeKunde: async (id) => kundenStamm[id] || null, holeKundenstamm: async () => [{ id: '10001', name: 'Gasthof Rosenheim', telefon: '08031-12345', barzahler: true }], holeBarzahler: async () => new Map([['10001', true]]), sucheKunden: async (q) => kundenTreffer.filter((c) => (c.name || '').toLowerCase().includes(q.toLowerCase())), einstellungen: ramEinstellungen, holeLagerorte: async () => lagerorte, uhr: () => Date.parse('2026-11-18T10:00:00Z') }));
   await new Promise((r) => { server = app.listen(0, '127.0.0.1', r); });
   basis = `http://127.0.0.1:${server.address().port}/api/fahrer-touren`;
 });
@@ -695,4 +695,12 @@ test('Fahrzeug nachtragen (#727): Ladebasis nach dem Tourstart gezählt: erst Wa
   assert.equal(protokollZeilen.length, 0);
   assert.equal((await rufe('POST', `/${t.id}/fahrzeug`, { fahrzeug: 'RO-DR 101', bestaetigt: true })).daten.fahrzeug, 'RO-DR 101');
   assert.match(protokollZeilen[0].grund, /^RO-DR 101, trotz Warnung: Hemhof/);
+});
+
+test('#735: Stopp zeigt Barzahler laut Kundenstamm, unbekannte Kunden null', async () => {
+  bestellungen = [bestellung(B1), bestellung(B2, { lexware_customer_number: '20002' })];
+  const t = await neueTour();
+  await rufe('POST', `/${t.id}/bestellungen`, { bestellIds: [B1, B2] });
+  const d = (await rufe('GET', `/${t.id}`)).daten;
+  assert.deepEqual(d.stoppListe.map((s) => [s.kundeNr, s.barzahler]), [['10001', true], ['20002', null]]);
 });

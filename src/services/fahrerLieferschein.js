@@ -253,6 +253,9 @@ function belegSperren(beleg, jetzt = Date.now()) {
   return gruende;
 }
 
+/** Welche Rückfrage braucht die Übergabe (#735)? 'ja' = Barzahler, 'unbekannt' = nicht feststellbar, null = keine. */
+const barzahlerFrage = (barzahler) => (barzahler === true ? 'ja' : barzahler === false ? null : 'unbekannt');
+
 /** Shop-Kunde → Lexware-Kontakt-ID, oder null. */
 const kontaktVon = (kunde) => (kunde && kunde.lexware_id ? String(kunde.lexware_id) : null);
 
@@ -263,9 +266,10 @@ const kontaktVon = (kunde) => (kunde && kunde.lexware_id ? String(kunde.lexware_
  *             bestellungSpeichern(nummer, { am, fehler })
  * deps.lexware: { createVoucher(typ, payload, { vorgaenger }) }
  * deps.ladeLexArtikel: () => Promise<Lexware-Artikel[]>
+ * deps.istBarzahler: ({ kunde, kundeNr }) => true|false|null (#735, null = nicht feststellbar)
  * deps.shop: { bestellung(id), kunde(id), sucheKunden(q), bestellungFertig(id) → { done } }
  */
-function erstelleLieferscheinDienst({ store, lexware, ladeLexArtikel, shop, uhr = Date.now }) {
+function erstelleLieferscheinDienst({ store, lexware, ladeLexArtikel, shop, istBarzahler, uhr = Date.now }) {
   async function kundeZu(beleg, bestellung) {
     if (bestellung?.customer_id) {
       const k = await shop.kunde(bestellung.customer_id);
@@ -284,7 +288,7 @@ function erstelleLieferscheinDienst({ store, lexware, ladeLexArtikel, shop, uhr 
     const beleg = await store.belegFuerLexware(nummer);
     if (!beleg) return null;
     const status = {
-      lexwareId: beleg.lexware_id || null, am: beleg.lexware_am || null, von: beleg.lexware_von || null,
+      lexwareId: beleg.lexware_id || null, am: beleg.lexware_am || null, von: beleg.lexware_von || null, barzahler: beleg.lexware_barzahler || null,
       fehler: beleg.lexware_fehler || null, fehlerAm: beleg.lexware_fehler_am || null,
       bestellungFertigAm: beleg.bestellung_fertig_am || null, bestellungFehler: beleg.bestellung_fehler || null,
     };
@@ -312,6 +316,14 @@ function erstelleLieferscheinDienst({ store, lexware, ladeLexArtikel, shop, uhr 
     if (kunde?.mehrdeutig) ergebnis.sperren.push(`Kundennummer ${beleg.kunde_nr} passt auf ${kunde.anzahl} Shop-Kunden mit verschiedenen Lexware-Kontakten`);
     else if (!kontaktVon(kunde)) ergebnis.sperren.push('Kunde erst in Lexware anlegen bzw. verknüpfen');
 
+    // #735: Barzahler haben schon bezahlt; ein Lieferschein in Lexware führt zu einer zweiten Rechnung
+    try {
+      ergebnis.barzahler = await istBarzahler({ kunde: kunde?.mehrdeutig ? null : kunde, kundeNr: beleg.kunde_nr });
+    } catch (err) {
+      console.error(`[Lieferschein] ${nummer}: Barzahler nicht feststellbar (${err.message})`);
+      ergebnis.barzahler = null;
+    }
+
     let lexArtikel = new Map();
     try { lexArtikel = new Map((await ladeLexArtikel()).map((a) => [String(a.id), a])); } catch (err) { ergebnis.sperren.push(`Lexware nicht erreichbar: ${err.message}`); }
     const z = baueZeilen({ positionen: beleg.positionen, artikel, lexArtikel });
@@ -325,15 +337,22 @@ function erstelleLieferscheinDienst({ store, lexware, ladeLexArtikel, shop, uhr 
   }
 
   /**
-   * Lieferschein anlegen. Ergebnis: { lexwareId, bestellung: 'fertig'|'war_fertig'|'keine'|'fehler', hinweis? }
+   * Lieferschein anlegen. bestaetigt: Antwort auf die Rückfrage bei Barzahlern (#735), 'ja' oder 'unbekannt', passend zum
+   * Kennzeichen; ohne sie wird bei Barzahlern und bei unklarem Kennzeichen nichts übergeben. Ergebnis: { lexwareId, bestellung: 'fertig'|'war_fertig'|'keine'|'fehler', hinweis? }
    * Wirft { status, code, message } bei Sperre; Lexware-Fehler werden am Beleg gespeichert und weitergeworfen.
    */
-  async function uebergeben(nummer, von) {
+  async function uebergeben(nummer, von, { bestaetigt = null } = {}) {
     const v = await vorbereiten(nummer);
     if (!v) throw Object.assign(new Error('Beleg nicht gefunden'), { status: 404, code: 'nicht_gefunden' });
     if (!v.moeglich) throw Object.assign(new Error('Für diesen Beleg gibt es keinen Lieferschein'), { status: 409, code: 'nicht_vorgesehen' });
     if (v.status.lexwareId) throw Object.assign(new Error('Der Lieferschein ist schon in Lexware angelegt'), { status: 409, code: 'schon_uebergeben' });
     if (v.sperren.length) throw Object.assign(new Error(v.sperren.join(' · ')), { status: 409, code: 'gesperrt', sperren: v.sperren });
+    const frage = barzahlerFrage(v.barzahler);
+    if (frage && bestaetigt !== 'ja' && bestaetigt !== frage) {
+      throw Object.assign(new Error(frage === 'ja'
+        ? 'Der Kunde ist Barzahler. Die Übergabe an Lexware muss ausdrücklich bestätigt werden.'
+        : 'Ob der Kunde Barzahler ist, ist gerade nicht feststellbar. Die Übergabe an Lexware muss ausdrücklich bestätigt werden.'), { status: 409, code: 'barzahler_bestaetigen' });
+    }
 
     const jetzt = new Date(uhr());
     if (!(await store.sperreSetzen(nummer, jetzt))) throw Object.assign(new Error('Die Übergabe läuft gerade oder ist schon erfolgt'), { status: 409, code: 'laeuft' });
@@ -350,7 +369,7 @@ function erstelleLieferscheinDienst({ store, lexware, ladeLexArtikel, shop, uhr 
       }
       lexwareId = neu?.id;
       if (!lexwareId) throw new Error('Lexware hat keine ID zurückgegeben');
-      await store.uebergabeSpeichern(nummer, { id: lexwareId, am: new Date(uhr()), von });
+      await store.uebergabeSpeichern(nummer, { id: lexwareId, am: new Date(uhr()), von, barzahler: frage });
     } catch (err) {
       await store.fehlerSpeichern(nummer, String(err.message || err).slice(0, 500), new Date(uhr())).catch(() => {});
       await store.sperreLoesen(nummer).catch(() => {});

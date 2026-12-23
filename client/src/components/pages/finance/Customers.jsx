@@ -385,7 +385,7 @@ function CustomerDetail({ customer: init, onClose, onRefresh }) {
           )}
           {orders.length > 10 && <p className="ui-hint" style={{ marginTop: 6 }}>Gezeigt werden die ersten 10.</p>}
         </div>
-        <BelegeZu kundenNr={[customer.lexware_customer_number, customer.customer_number]} titel="Lieferscheine und Barverkäufe" />
+        <BelegeZu key={String(customer.barzahler)} kundenNr={[customer.lexware_customer_number, customer.customer_number]} titel="Lieferscheine und Barverkäufe" />
         <Flaschenkonto kundenNr={[customer.lexware_customer_number, customer.customer_number]} />
       </>) : (<>
         <div style={ZWEI}>

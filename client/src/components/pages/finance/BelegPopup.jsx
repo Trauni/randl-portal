@@ -45,6 +45,13 @@ export function Abgestellt({ b }) {
   return <Tag tone="warn">abgestellt{b.abstellort ? `: ${b.abstellort}` : ''}</Tag>;
 }
 
+/** #735: Barzahler laut Kundenstamm. Unbekannt nur am Lieferschein, dort zählt es vor der Übergabe an Lexware. */
+export function Barzahler({ b }) {
+  if (b.barzahler === true) return <Tag tone="warn">Barzahler</Tag>;
+  if (b.barzahler == null && b.belegart === 'LS' && b.kundeNr) return <Tag>Barzahler unbekannt</Tag>;
+  return null;
+}
+
 /** #669: im Büro korrigiert */
 export function Korrigiert({ b }) {
   return b.korrigiert ? <Tag tone="warn">korrigiert</Tag> : null;
@@ -87,11 +94,15 @@ function LexwareLieferschein({ nummer, stand, onGeaendert }) {
   if (!v) return <div style={{ color: 'var(--text3)' }}>Lexware-Abgleich lädt …</div>;
   if (!v.moeglich) return null;
 
+  // #735: Barzahler nur nach ausdrücklicher Rückfrage; der Server verlangt die Bestätigung auch
+  const barFrage = v.barzahler === true ? 'ja' : v.barzahler === false ? null : 'unbekannt';
   const erstellen = async () => {
-    if (!window.confirm('Lieferschein als Entwurf in Lexware anlegen? Danach wird die Shop-Bestellung auf fertig gesetzt.')) return;
+    const vorweg = barFrage === 'ja' ? 'ACHTUNG, BARZAHLER: Hat der Kunde schon bar bezahlt, bekommt er so zusätzlich eine Rechnung.\n\nTrotzdem '
+      : barFrage ? 'ACHTUNG: Ob der Kunde Barzahler ist, ist gerade nicht feststellbar. Bitte im Kundenmodul prüfen.\n\nTrotzdem ' : '';
+    if (!window.confirm(`${vorweg}Lieferschein als Entwurf in Lexware anlegen? Danach wird die Shop-Bestellung auf fertig gesetzt.`)) return;
     setLaeuft(true); setMeldung(null);
     try {
-      const r = await api(`/api/fahrer-belege/${encodeURIComponent(nummer)}/lexware`, 'POST');
+      const r = await api(`/api/fahrer-belege/${encodeURIComponent(nummer)}/lexware`, 'POST', { barzahlerBestaetigt: barFrage });
       const best = { fertig: ' Die Shop-Bestellung ist jetzt fertig.', war_fertig: ' Die Shop-Bestellung war schon fertig.', keine: '', fehler: ` ${r.hinweis || ''}` }[r.bestellung] || '';
       setMeldung({ fehler: r.bestellung === 'fehler', text: `Entwurf in Lexware angelegt. Bitte dort prüfen (Sonderpreise des Kunden) und abschließen.${best}` });
     } catch (e) { setMeldung({ fehler: true, text: e.message }); }
@@ -127,6 +138,7 @@ function LexwareLieferschein({ nummer, stand, onGeaendert }) {
       {s.lexwareId ? (
         <div className="alert alert-info" role="status">
           ✓ An Lexware übergeben am {zeit(s.am)}{s.von ? ` von ${s.von}` : ''} (Entwurf). Sonderpreise des Kunden prüfen und in Lexware abschließen.
+          {s.barzahler && <div>{s.barzahler === 'ja' ? 'Der Kunde war Barzahler' : 'Barzahler war nicht feststellbar'}, die Übergabe wurde{s.von ? ` von ${s.von}` : ''} bestätigt.</div>}
           {s.bestellungFertigAm && <div>Shop-Bestellung auf fertig gesetzt am {zeit(s.bestellungFertigAm)}.</div>}
           {s.bestellungFehler && <div style={{ color: 'var(--err-fg)' }}>{s.bestellungFehler}</div>}
         </div>
@@ -152,6 +164,8 @@ function LexwareLieferschein({ nummer, stand, onGeaendert }) {
           {v.hinweise?.map((x) => <div key={x} className="alert alert-info">{x}</div>)}
           {v.sperren.length > 0 && <div className="alert alert-error">{v.sperren.map((x, i) => <div key={i}>{x}</div>)}</div>}
           {s.fehler && <div className="alert alert-error">Letzter Versuch am {zeit(s.fehlerAm)} gescheitert: {s.fehler}</div>}
+          {barFrage === 'ja' && <div className="alert alert-error"><b>Barzahler.</b> Hat der Kunde bar bezahlt, gehört dieser Lieferschein nicht an Lexware: Er bekäme zusätzlich eine Rechnung.</div>}
+          {barFrage === 'unbekannt' && <div className="alert alert-info">Ob der Kunde Barzahler ist, ist gerade nicht feststellbar. Bitte vor der Übergabe im Kundenmodul prüfen.</div>}
           <div><button className="btn btn-primary" disabled={!v.kannErstellen || laeuft} onClick={erstellen}>{laeuft ? 'Wird angelegt …' : 'Lieferschein in Lexware erstellen'}</button></div>
         </>
       )}
@@ -217,7 +231,7 @@ function BelegInhalt({ nummer, onZu, onGeaendert }) {
         <div style={{ fontWeight: 600, fontSize: 17, color: 'var(--text1)', paddingRight: 40 }}>{belegName(b)} {b.nummer}</div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 14, color: 'var(--text2)' }}>
           <span>{zeit(b.erstelltAm)} · Gerät {b.geraet}{vomPc ? ` · erfasst von ${b.verkaeufer || '?'}` : b.verkaeufer ? ` · Verkäufer ${b.verkaeufer}` : b.fahrer ? ` · Fahrer ${b.fahrer}` : ''}{b.lagerort ? ` · Lager ${b.lagerort}` : ''}{b.tour ? ` · Tour ${b.tour.name}` : ''}{b.bestellung ? ` · Bestellung ${b.bestellung.ref || `#${String(b.bestellung.id).slice(-8).toUpperCase()}`}` : ''}</span>
-          {b.storniertAm && <Tag tone="err">storniert</Tag>}<OhneBestellung b={b} /><Abgestellt b={b} /><Markierung b={b} /><Korrigiert b={b} /><LexwareStatus b={b} />
+          {b.storniertAm && <Tag tone="err">storniert</Tag>}<OhneBestellung b={b} /><Abgestellt b={b} /><Markierung b={b} /><Korrigiert b={b} /><Barzahler b={b} /><LexwareStatus b={b} />
           <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
             {!bearbeiten && <>
               {aenderbar && <button className="btn btn-secondary btn-sm" disabled={laeuft} onClick={korrigierenStarten}>Korrigieren</button>}
@@ -374,7 +388,7 @@ export function BelegeZu({ kundenNr = [], bestellIds = [], tourIds = [], titel =
                   <span>{zahl(b.menge)} / {zahl(b.leergut)} leer</span>
                   {b.belegart === 'BV' && <span style={{ textDecoration: b.storniertAm ? 'line-through' : undefined }}>{euro(b.bruttoCent)}</span>}
                   {b.storniertAm && <Tag tone="err">storniert</Tag>}
-                  <Abgestellt b={b} /><Korrigiert b={b} /><LexwareStatus b={b} />
+                  <Abgestellt b={b} /><Korrigiert b={b} /><Barzahler b={b} /><LexwareStatus b={b} />
                 </div>
               </div>
             ))}

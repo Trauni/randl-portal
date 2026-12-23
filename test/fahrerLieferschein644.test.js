@@ -182,7 +182,7 @@ test('Lexware-Datum: Tag in Berlin mit Winter- und Sommerzeit', () => {
 // ── Ablauf mit Attrappen ──
 
 function aufbau({ beleg = BELEG, bestellung = { id: BELEG.bestell_id, customer_id: 55, done: false, status: 'new', lexware_voucher_id: null, kunden_bestellnr: null },
-  kunde = { id: 55, name: 'Gasthof Maier', lexware_id: 'lx-kontakt-55', lexware_customer_number: '10042' }, lexFehler = null, sperreFrei = true, shopFertigFehler = null } = {}) {
+  kunde = { id: 55, name: 'Gasthof Maier', lexware_id: 'lx-kontakt-55', lexware_customer_number: '10042' }, barzahler = false, lexFehler = null, sperreFrei = true, shopFertigFehler = null } = {}) {
   const log = { lexware: [], done: 0, gespeichert: null, fehler: null, bestellung: null, sperreGeloest: false };
   let b = { ...beleg };
   let order = bestellung ? { ...bestellung } : null;
@@ -210,7 +210,7 @@ function aufbau({ beleg = BELEG, bestellung = { id: BELEG.bestell_id, customer_i
     async sucheKunden() { return kunde ? [kunde] : []; },
     async bestellungFertig() { if (shopFertigFehler) throw shopFertigFehler; log.done++; order.done = !order.done; return { done: order.done }; },
   };
-  const dienst = L.erstelleLieferscheinDienst({ store, lexware, ladeLexArtikel: async () => [...LEX.values()], shop, uhr: () => Date.parse('2026-12-17T17:00:00Z') });
+  const dienst = L.erstelleLieferscheinDienst({ store, lexware, ladeLexArtikel: async () => [...LEX.values()], shop, istBarzahler: async () => { if (barzahler instanceof Error) throw barzahler; return barzahler; }, uhr: () => Date.parse('2026-12-17T17:00:00Z') });
   return { dienst, log };
 }
 
@@ -368,5 +368,45 @@ test('Route: GET zeigt Abgleich und kannErstellen, POST legt an und meldet Sperr
     const nochmal = await fetch(basis, { method: 'POST' });
     assert.equal(nochmal.status, 409);
     assert.equal((await nochmal.json()).code, 'schon_uebergeben');
+  } finally { server.close(); }
+});
+
+// ── #735: Barzahler nur nach Rückfrage ──
+test('#735: Barzahler oder unklar → ohne passende Bestätigung geht nichts an Lexware', async () => {
+  const faelle = [
+    [true, null, /ist Barzahler/], [true, 'unbekannt', /ist Barzahler/], [true, true, /ist Barzahler/],
+    [null, null, /nicht feststellbar/], [new Error('DB weg'), null, /nicht feststellbar/],
+  ];
+  for (const [barzahler, bestaetigt, text] of faelle) {
+    const { dienst, log } = aufbau({ barzahler });
+    await assert.rejects(dienst.uebergeben('LS-T1-0031', 'Klaus', { bestaetigt }), (e) => e.status === 409 && e.code === 'barzahler_bestaetigen' && text.test(e.message));
+    assert.equal(log.lexware.length, 0); assert.equal(log.done, 0); assert.equal(log.gespeichert, null);
+  }
+});
+
+test('#735: bestätigt → Übergabe läuft, die Bestätigung steht am Beleg; Rechnungskunde ohne Rückfrage', async () => {
+  for (const [barzahler, bestaetigt, gemerkt] of [[true, 'ja', 'ja'], [null, 'unbekannt', 'unbekannt'], [null, 'ja', 'unbekannt'], [false, null, null]]) {
+    const { dienst, log } = aufbau({ barzahler });
+    assert.equal((await dienst.vorbereiten('LS-T1-0031')).barzahler, barzahler);
+    await dienst.uebergeben('LS-T1-0031', 'Klaus', { bestaetigt });
+    assert.equal(log.lexware.length, 1);
+    assert.equal(log.gespeichert.barzahler, gemerkt); assert.equal(log.gespeichert.von, 'Klaus');
+  }
+});
+
+test('#735 Route: GET sagt Barzahler, POST ohne Bestätigung 409, mit Bestätigung 201', async () => {
+  const { dienst, log } = aufbau({ barzahler: true });
+  const app = express();
+  app.use(express.json());
+  app.use('/b', erstelleBelegeRouter({ store: {}, lieferschein: dienst }));
+  const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+  const basis = `http://127.0.0.1:${server.address().port}/b/LS-T1-0031/lexware`;
+  const post = (body) => fetch(basis, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  try {
+    const g = await (await fetch(basis)).json();
+    assert.deepEqual([g.barzahler, g.kannErstellen], [true, true]);
+    const nein = await post({});
+    assert.equal(nein.status, 409); assert.equal((await nein.json()).code, 'barzahler_bestaetigen'); assert.equal(log.lexware.length, 0);
+    assert.equal((await post({ barzahlerBestaetigt: 'ja' })).status, 201);
   } finally { server.close(); }
 });
