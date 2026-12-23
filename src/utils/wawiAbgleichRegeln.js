@@ -7,7 +7,8 @@
  *
  * Soll je Beleg (Mengen: geliefert_korr vor geliefert, leergut_korr vor leergut; storniert = alles null):
  *   LS  voll minus am Fahrzeug der Tour, Leergut plus am Fahrzeug, „Beim Kunden“ plus geliefert und minus Leergut
- *   BV  voll minus am Lagerort des Lager-Tablets (sonst Standard-Lager), Leergut plus dort, nichts beim Kunden
+ *   BV  Barverkauf am Lager: voll minus am Lagerort des Lager-Tablets (sonst Standard-Lager), Leergut plus dort, nichts beim Kunden
+ *   BV  Quittung von der Tour (#736): wie LS am Fahrzeug der Tour, aber nichts beim Kunden
  *   Beleg vom PC (#724): wie LS und BV, aber am Lagerort, der beim Erfassen gewählt wurde
  *
  * „Beim Kunden“ zählt Flaschen: am Leergut-Artikel (Pfandartikel, ohne Pfandartikel die Füllung selbst), Zustand „leer“,
@@ -22,18 +23,37 @@ const zahl = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? 0 : 
 const fahrzeugSchluessel = (t) => String(t || '').toUpperCase().replace(/[^A-Z0-9ÄÖÜ]/g, '');
 const schluessel = (z) => `${z.artikelId}|${z.lagerOrtId}|${z.zustand}|${z.kundeNr || ''}`;
 
+/** Quittung von der Tour (#558): BV mit Tour oder von einem Fahrer-Gerät. Alle anderen BV sind Barverkäufe am Lager oder PC. */
+const istTourQuittung = (b) => b.belegart === 'BV' && Boolean(b.tour_id || (b.geraet_rolle && !['lager', 'buero'].includes(b.geraet_rolle)));
+
+/**
+ * Bis #736 wurden Quittungen von der Tour am Lagerort des Tablets oder am Standard-Lager abgebucht. Steht eine noch dort,
+ * bleibt sie dort: Beide Lager können seither gezählt sein, ein Umbuchen verfälschte die Zählung. Die Rückladung lässt
+ * genau diese Quittungen aus (wawiTourRegeln.js), so gehen Beleg und Tour immer vom selben Ort aus.
+ * ist: Journalzeilen des Belegs [{ lager_ort_id, menge }]
+ * @returns der alte Lagerort, sonst null
+ */
+function alterOrtDerQuittung(beleg, ist, kontext) {
+  if (!istTourQuittung(beleg)) return null;
+  for (const r of ist || []) {
+    const ort = zahl(r.menge) ? kontext.orteNachId?.get(Number(r.lager_ort_id)) : null;
+    if (ort && ort.art !== 'fahrzeug') return ort;
+  }
+  return null;
+}
+
 /** Lagerort eines Belegs, oder ein Grund, warum es keinen gibt. */
 function ortVonBeleg(beleg, kontext) {
   if (beleg.lager_ort_id) {                               // Beleg vom PC (#724): Lagerort beim Erfassen gewählt
     const ort = kontext.orteNachId?.get(Number(beleg.lager_ort_id));
     return ort ? { ort } : { grund: 'Der gewählte Lagerort existiert nicht mehr' };
   }
-  if (beleg.belegart === 'BV') {
+  if (beleg.belegart === 'BV' && !istTourQuittung(beleg)) {
     const ort = kontext.geraetOrte.get(Number(beleg.geraet_id)) || kontext.standardOrt || null;
     if (!ort) return { grund: 'Lager-Tablet keinem Lagerort zugeordnet und kein Standard-Lager gesetzt' };
     return { ort };
   }
-  if (!beleg.tour_id) return { grund: 'Lieferschein ohne Tour, also ohne Fahrzeug' };
+  if (!beleg.tour_id) return { grund: `${beleg.belegart === 'BV' ? 'Quittung' : 'Lieferschein'} ohne Tour, also ohne Fahrzeug` };
   if (!String(beleg.fahrzeug || '').trim()) return { grund: 'Tour ohne Fahrzeug' };
   const ort = kontext.fahrzeugOrte.get(fahrzeugSchluessel(beleg.fahrzeug));
   if (!ort) return { grund: `Fahrzeug „${beleg.fahrzeug}“ ist keinem Lagerort zugeordnet` };
@@ -42,7 +62,7 @@ function ortVonBeleg(beleg, kontext) {
 
 /**
  * Soll eines Belegs.
- * beleg:      { ls_nummer, belegart, geraet_id, tour_id, fahrzeug, lager_ort_id, kunde_nr, storniert_am }
+ * beleg:      { ls_nummer, belegart, geraet_id, geraet_rolle, tour_id, fahrzeug, lager_ort_id, kunde_nr, storniert_am }
  * positionen: [{ artikel_nr, geliefert, leergut, geliefert_korr, leergut_korr }]
  * artikel:    { [artikel_nr]: Zeile aus gas_artikel mit id, typ, pfand_artikel_nr, kaufflasche_artikel_nr, bestand_fuehren }
  * kontext:    { fahrzeugOrte: Map(Fahrzeugschlüssel → Ort), geraetOrte: Map(geraet_id → Ort), orteNachId: Map(id → Ort), standardOrt, kundenOrt }
@@ -119,7 +139,8 @@ function differenz(soll, ist) {
  * @returns { zeilen, stand: 'gebucht'|'teilweise'|'uebersprungen', grund, art, wirksamAm }
  */
 function abgleichBeleg({ beleg, positionen, artikel, kontext, ist, jetzt = new Date() }) {
-  const s = sollAusBeleg(beleg, positionen, artikel, kontext);
+  const alt = alterOrtDerQuittung(beleg, ist, kontext);
+  const s = sollAusBeleg(alt ? { ...beleg, lager_ort_id: alt.id } : beleg, positionen, artikel, kontext);
   if (s.grund) return { zeilen: [], stand: 'uebersprungen', grund: s.grund, art: null, wirksamAm: null };
 
   const hinweise = [...s.offen];
@@ -156,4 +177,4 @@ function kontextAus(orte, { standardLagerId = '' } = {}) {
   return { fahrzeugOrte, geraetOrte, orteNachId, standardOrt, kundenOrt };
 }
 
-module.exports = { sollAusBeleg, differenz, abgleichBeleg, kontextAus, fahrzeugSchluessel };
+module.exports = { alterOrtDerQuittung, sollAusBeleg, differenz, abgleichBeleg, kontextAus, fahrzeugSchluessel };
