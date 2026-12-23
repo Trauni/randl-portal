@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Panel } from '../../ui';
+import FahrzeugAuswahl from '../finance/FahrzeugAuswahl';
 
 // Tourvorlagen pflegen (#518, hierher verschoben mit #608): umbenennen, löschen, Kunden suchen, hinzufügen, entfernen, Reihenfolge.
 // Neue Vorlagen entstehen in der Disposition über "Als Vorlage speichern".
@@ -38,9 +39,9 @@ function KundeHinzu({ vorhanden, onWahl }) {
   );
 }
 
-function Vorlagen({ vorlagen, onGeaendert, onFehler }) {
-  const speichern = async (v, kunden, name = v.name) => {
-    try { await api(`/api/fahrer-touren/vorlagen/${v.id}`, 'PUT', { name, employeeId: v.employeeId, fahrzeug: v.fahrzeug, ladebasisId: v.ladebasisId, kunden }); await onGeaendert(); } catch (e) { onFehler(e.message); }
+function Vorlagen({ vorlagen, fahrzeuge, onGeaendert, onFehler }) {
+  const speichern = async (v, kunden, name = v.name, fahrzeug = v.fahrzeug) => {
+    try { await api(`/api/fahrer-touren/vorlagen/${v.id}`, 'PUT', { name, employeeId: v.employeeId, fahrzeug, ladebasisId: v.ladebasisId, kunden }); await onGeaendert(); } catch (e) { onFehler(e.message); }
   };
   const verschiebe = (v, i, r) => { const k = [...v.kunden]; [k[i], k[i + r]] = [k[i + r], k[i]]; return speichern(v, k); };
   const umbenennen = (v) => { const n = window.prompt('Neuer Name der Vorlage', v.name); if (n && n.trim()) speichern(v, v.kunden, n.trim()); };
@@ -55,7 +56,8 @@ function Vorlagen({ vorlagen, onGeaendert, onFehler }) {
         {vorlagen.map((v) => (
           <div key={v.id} style={{ borderTop: '1px solid var(--border)', padding: '10px 0' }}>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <div style={{ flex: 1 }}><b>{v.name}</b> <span className="ui-table-sub">{v.fahrerName} · {v.fahrzeug || 'kein Fahrzeug'} · {v.ladebasisName || 'keine Ladebasis'}</span></div>
+              <div style={{ flex: 1 }}><b>{v.name}</b> <span className="ui-table-sub">{v.fahrerName} · {v.ladebasisName || 'keine Ladebasis'}</span></div>
+              <FahrzeugAuswahl fahrzeuge={fahrzeuge} wert={v.fahrzeug || ''} onWahl={(f) => speichern(v, v.kunden, v.name, f)} leer="kein Fahrzeug" aria-label={`Fahrzeug der Vorlage ${v.name}`} style={{ width: 'auto', padding: '3px 6px', fontSize: 13 }} />
               <button className="btn btn-secondary btn-sm" onClick={() => umbenennen(v)}>Umbenennen</button>
               <button className="btn btn-secondary btn-sm" style={{ color: 'var(--err-fg)' }} onClick={() => loeschen(v)}>Löschen</button>
             </div>
@@ -83,14 +85,17 @@ function Vorlagen({ vorlagen, onGeaendert, onFehler }) {
 
 export default function TourvorlagenTab() {
   const [vorlagen, setVorlagen] = useState(null);
+  const [fahrzeuge, setFahrzeuge] = useState(null);
   const [fehler, setFehler] = useState('');
   const laden = useCallback(async () => { try { setVorlagen(await api('/api/fahrer-touren/vorlagen')); } catch (e) { setFehler(e.message); } }, []);
   useEffect(() => { laden(); }, [laden]);
+  // #727: Fahrzeug der Vorlage aus den Lagerorten
+  useEffect(() => { api('/api/fahrer-touren/fahrzeuge').then(setFahrzeuge).catch((e) => setFehler(e.message)); }, []);
   if (!vorlagen) return <div style={{ color: 'var(--text3)', padding: 20 }}>{fehler || 'Lade …'}</div>;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       {fehler && <div className="alert alert-error" role="alert">✗ {fehler}</div>}
-      <Vorlagen vorlagen={vorlagen} onFehler={setFehler} onGeaendert={laden} />
+      <Vorlagen vorlagen={vorlagen} fahrzeuge={fahrzeuge} onFehler={setFehler} onGeaendert={laden} />
     </div>
   );
 }

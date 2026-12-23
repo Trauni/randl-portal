@@ -278,6 +278,8 @@ Soll je Tour (`quelle = 'tour'`, `quelle_ref = Tour-ID`), gleiche Differenz-Logi
 | Ereignisse `tour.zugeladen` | Zuladung: voll von der Ladebasis aufs Fahrzeug, abgegebenes Leergut vom Fahrzeug zur Ladebasis |
 | `buero_check_am` gesetzt („Fahrzeug abgeladen“) | Rest laut `rechneBestand()`: voll und Leergut vom Fahrzeug zurück zur Ladebasis. Wird der Büro-Check gelöscht, bucht die Differenz das zurück |
 
+Seit #727 geht eine Tour nur mit Fahrzeug und Ladebasis in die Freigabe. Das Fahrzeug kommt aus den aktiven Lagerorten der Art `fahrzeug` (gespeichert wird weiter deren Text). Fehlt es an einer Tour, die schon unterwegs oder beendet ist, trägt das Büro es nach; der Fingerabdruck ändert sich, und der Abgleich bucht nach. Wurde die Ladebasis nach dem Tourstart gezählt, warnt die Disposition vorher (`src/utils/tourFahrzeug.js`).
+
 Dazu reine Funktionen `sollAusBeleg(beleg, positionen, artikel, orte)`, `sollAusTour(…)`, `differenz(soll, ist)` mit Tests. Artikel der Typen `D` und `V` und Positionen ohne `artikel_nr` erzeugen keine Bewegung. Fehlt eine Zuordnung (Fahrzeug, Lagerort), wird der Beleg übersprungen, gezählt und unter „Zu erledigen“ genannt; der Lauf läuft weiter.
 
 Bevor an einem Lagerort automatisch gebucht wird, braucht er eine **Anfangsinventur**. Bis dahin zeigt die Bestandsseite „noch nicht gezählt“ statt einer Zahl.

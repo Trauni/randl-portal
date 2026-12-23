@@ -21,6 +21,21 @@ function wechsel(aktion, tour) {
   return w.nach;
 }
 
+/** Freigeben nur mit Fahrzeug und Ladebasis (#727): Ohne sie bucht die Warenwirtschaft Ladung und Lieferscheine der Tour nicht. */
+function pruefeFreigabe(tour) {
+  const fahrzeug = !!String(tour.fahrzeug || '').trim();
+  const ladebasis = tour.ladebasis_id != null;
+  if (fahrzeug && ladebasis) return;
+  const fehlt = !fahrzeug && !ladebasis ? 'Fahrzeug und Ladebasis fehlen' : fahrzeug ? 'Ladebasis fehlt' : 'Fahrzeug fehlt';
+  throw new FahrerFehler(422, fahrzeug ? 'ladebasis_fehlt' : 'fahrzeug_fehlt', `Tour kann nicht freigegeben werden: ${fehlt}. Bitte im Tourkopf auswählen und speichern`);
+}
+
+/** Fahrzeug nachtragen (#727): nur an einer gestarteten Tour, die noch keins hat. Davor geht es im Tourkopf. */
+function pruefeFahrzeugNachtrag(tour) {
+  if (!['unterwegs', 'beendet'].includes(tour.status)) throw new FahrerFehler(409, 'status_unpassend', `Tour ist „${tour.status}“, ein Fahrzeug nachtragen geht nur unterwegs oder beendet`);
+  if (String(tour.fahrzeug || '').trim()) throw new FahrerFehler(409, 'fahrzeug_vorhanden', `Die Tour hat schon das Fahrzeug „${tour.fahrzeug}“`);
+}
+
 /** Stopps ändern, hinzufügen, entfernen und sortieren geht nur im Entwurf; danach ist die Tour gesperrt. */
 function pruefeBearbeitbar(tour) {
   if (tour.status !== 'entwurf') throw new FahrerFehler(409, 'tour_gesperrt', `Tour ist „${tour.status}“ und nicht mehr änderbar (erst zurück in den Entwurf)`);
@@ -332,4 +347,4 @@ function abMs(wert) {
 
 module.exports = {
   AB_FORMAT, abMs, stoppNachAenderung, stoppAbweichung,
-  stornoGrund, lieferadresse, kundeAnsicht, vorlageKundenAusStopps, stoppsAusVorlage, wechsel, pruefeBearbeitbar, pruefeLoeschbar, istOffen, dispoStatus, artikelNr, bestellAnsicht, stoppAusBestellung };
+  stornoGrund, lieferadresse, kundeAnsicht, vorlageKundenAusStopps, stoppsAusVorlage, wechsel, pruefeFreigabe, pruefeFahrzeugNachtrag, pruefeBearbeitbar, pruefeLoeschbar, istOffen, dispoStatus, artikelNr, bestellAnsicht, stoppAusBestellung };

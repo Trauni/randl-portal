@@ -19,7 +19,7 @@ const ramStore = {
   async aendere(id, w) { return Object.assign(basen.find((b) => b.id === id), { ...w, aktiv: w.aktiv ? 1 : 0 }); },
   async setzeFuerTour(tourId, ladebasisId) {
     const t = touren.find((x) => x.id === tourId);
-    if (!t || ['beendet', 'storniert'].includes(t.status)) return false;
+    if (!t || ['beendet', 'storniert'].includes(t.status) || (ladebasisId == null && t.status !== 'entwurf')) return false;
     Object.assign(t, { ladebasis_id: ladebasisId, version: t.version + 1 });
     return true;
   },
@@ -69,9 +69,12 @@ test('Ändern und Deaktivieren: nur gesendete Felder ändern sich', async () => 
   assert.equal((await rufe('PATCH', '/99', { aktiv: false })).status, 404);
 });
 
-test('Tour zuordnen: erhöht die Version, null löst, inaktive Ladebasis und beendete Tour werden abgelehnt', async () => {
+test('Tour zuordnen: erhöht die Version, null löst nur im Entwurf (#727), inaktive Ladebasis und beendete Tour werden abgelehnt', async () => {
   assert.equal((await rufe('PUT', '/touren/1', { ladebasisId: 1 })).status, 200);
   assert.deepEqual(touren[0], { id: 1, status: 'freigegeben', version: 2, ladebasis_id: 1 });
+  const ohne = await rufe('PUT', '/touren/1', { ladebasisId: null });
+  assert.deepEqual([ohne.status, ohne.daten.code, touren[0].ladebasis_id], [409, 'ladebasis_noetig', 1]);
+  touren[0].status = 'entwurf';
   assert.equal((await rufe('PUT', '/touren/1', { ladebasisId: null })).status, 200);
   assert.equal(touren[0].ladebasis_id, null);
   assert.equal((await rufe('PUT', '/touren/1', { ladebasisId: 2 })).status, 400, 'deaktiviert');

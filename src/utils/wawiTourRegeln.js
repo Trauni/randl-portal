@@ -30,6 +30,11 @@ const istGeladen = (t) => t.status === 'unterwegs' || t.status === 'beendet' || 
 /** Ist die Rückladung fällig? Büro-Check, oder nach dem Start storniert (dann gibt es keinen Büro-Check). */
 const istAbgeladen = (t) => !!t.buero_check_am || (t.status === 'storniert' && !!t.gestartet_am);
 
+/** Beginn der Tour für den Abgleich: der Start am Tablet, sonst das Tourdatum. */
+const tourStart = (t) => t.gestartet_am || t.datum;
+/** Wurde der Lagerort erst nach dem Tourstart gezählt? Dann steckt die Wirkung der Ladung schon in der Zählung. */
+const nachStartGezaehlt = (ort, tour) => !!(ort?.gezaehlt_am && tourStart(tour) && new Date(tourStart(tour)) < new Date(ort.gezaehlt_am));
+
 /** Lagerorte der Tour, oder ein Grund, warum es sie nicht gibt. */
 function orteVonTour(tour, kontext) {
   if (!String(tour.fahrzeug || '').trim()) return { grund: 'Tour ohne Fahrzeug' };
@@ -200,10 +205,10 @@ function vergleicheMitFahrzeugansicht({ stopps, zuladungen, belege }, artikel, r
  */
 function abgleichTour(daten, artikel, kontext, ist, jetzt = new Date()) {
   const { tour } = daten;
-  const start = tour.gestartet_am || tour.datum;
+  const start = tourStart(tour);
   // Ein Fahrzeug, das erst nach dem Tourstart gezählt wurde, hat die Tour schon in der Zählung
   const fz = String(tour.fahrzeug || '').trim() ? kontext.fahrzeugOrte.get(fahrzeugSchluessel(tour.fahrzeug)) : null;
-  if (fz?.gezaehlt_am && start && new Date(start) < new Date(fz.gezaehlt_am) && !ist.some((r) => zahl(r.menge))) {
+  if (nachStartGezaehlt(fz, tour) && !ist.some((r) => zahl(r.menge))) {
     return { zeilen: [], stand: 'gebucht', grund: `vor der Zählung von ${fz.name} gestartet, nicht gebucht`, art: null, wirksam: {} };
   }
   const s = sollAusTour(daten, artikel, kontext);
@@ -236,4 +241,4 @@ function ladebasisOrte(orte) {
   return m;
 }
 
-module.exports = { sollAusTour, differenzTour, abgleichTour, vergleicheMitFahrzeugansicht, ladebasisOrte, istGeladen, istAbgeladen, TEILE };
+module.exports = { sollAusTour, differenzTour, abgleichTour, vergleicheMitFahrzeugansicht, ladebasisOrte, nachStartGezaehlt, orteVonTour, istGeladen, istAbgeladen, TEILE };
