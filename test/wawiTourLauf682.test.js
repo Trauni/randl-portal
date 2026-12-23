@@ -134,7 +134,7 @@ test('Tausch (#734): kommt er erst nach dem Büro-Check an, liegen die Defekten 
   const summe = (ort, zustand) => db.journal.filter((z) => z.lager_ort_id === ort && z.artikel_nr === '7801100' && z.zustand === zustand).reduce((n, z) => n + z.menge, 0);
   assert.deepEqual([summe(10, 'defekt'), summe(20, 'defekt')], [2, 0]);
   assert.deepEqual([summe(10, 'voll'), summe(20, 'voll')], [-4, 3], '5 geladen, 3 geliefert (bucht der Beleg), 1 getauscht, 1 zurück');
-  assert.deepEqual(db.journal.filter((z) => z.art === 'tausch').map((z) => [z.grund, z.zustand, z.menge]), [['Tausch defekt', 'voll', -1], ['Tausch defekt', 'defekt', 2]]);
+  assert.deepEqual(db.journal.filter((z) => z.art === 'tausch').map((z) => [z.grund, z.zustand, z.menge]), [['Tausch defekt x1', 'voll', -1], ['Tausch defekt x1', 'defekt', 2]]);
   const n = db.journal.length;
   await abgleich.laufAlles();
   assert.equal(db.journal.length, n);

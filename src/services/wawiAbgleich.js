@@ -145,7 +145,8 @@ async function kandidatenTouren(pool, ab, jetzt, limit) {
        FROM fahrer_tour t
        LEFT JOIN lager_abgleich a ON a.quelle = 'tour' AND a.quelle_ref = CAST(t.id AS CHAR)
       WHERE COALESCE(t.gestartet_am, t.datum) >= ?
-        AND (t.status IN ('unterwegs', 'beendet') OR (t.status = 'storniert' AND t.gestartet_am IS NOT NULL) OR a.quelle_ref IS NOT NULL)
+        AND (t.status IN ('unterwegs', 'beendet') OR (t.status = 'storniert' AND t.gestartet_am IS NOT NULL) OR a.quelle_ref IS NOT NULL
+             OR (t.status = 'storniert' AND EXISTS (SELECT 1 FROM fahrer_ereignis x WHERE x.tour_id = t.id AND x.typ = 'stopp.tausch' AND x.status = 'ok')))
         AND (a.quelle_ref IS NULL OR a.fingerabdruck <> ${FINGERABDRUCK_TOUR}
              OR (a.stand <> 'gebucht' AND a.geprueft_am < ?))
       ORDER BY COALESCE(t.gestartet_am, t.datum), t.id
@@ -188,7 +189,7 @@ async function tourDaten(conn, ids) {
   const zuJeTour = gruppiere(zuladungen, 'tour_id');
   const tauschJeTour = gruppiere(tauschZeilen, 'tour_id');
   const tauscheVon = (id) => tauscheAnsicht(tauschJeTour.get(id) || []).tausche.map((t) => ({
-    zeit: t.zeit ? new Date(t.zeit) : null, positionen: t.positionen.map((p) => ({ artikel_nr: p.artikelNr, voll: p.voll, defekt: p.defekt })) }));
+    id: t.id, zeit: t.zeit ? new Date(t.zeit) : null, positionen: t.positionen.map((p) => ({ artikel_nr: p.artikelNr, voll: p.voll, defekt: p.defekt })) }));
   const belegeJeTour = gruppiere(belege.map((b) => ({ ...b, positionen: posJeBeleg.get(b.ls_nummer) || [], ist: istJeBeleg.get(b.ls_nummer) || [], grund: grundJeBeleg.get(b.ls_nummer) || null })), 'tour_id');
   return (id) => ({ stopps: stoppsJeTour.get(id) || [], zuladungen: zuJeTour.get(id) || [], tausche: tauscheVon(id), belege: belegeJeTour.get(id) || [] });
 }

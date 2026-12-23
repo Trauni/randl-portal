@@ -24,7 +24,7 @@ const runde = (n) => Math.round(n * 10) / 10;
 
 /**
  * @param {object} d
- * @param {object[]} d.stopps      [{ status, belege?, positionen: [{ artikelNr, soll, leergut? }] }]; belege = Zahl der Belege, fehlt = unbekannt
+ * @param {object[]} d.stopps      [{ status, belege?, nurTausch?, positionen: [{ artikelNr, soll, leergut? }] }]; belege = Zahl der Belege, fehlt = unbekannt
  * @param {object[]} d.zugeladen   Summe je Artikel aus zuladungenAnsicht: [{ artikelNr, bezeichnung, zugeladen, leergutAb }]
  * @param {object[]} d.geliefert   Summe je Artikel aus den Belegen: [{ artikelNr, bezeichnung, geliefert, leergut }]
  * @param {object[]} d.getauscht   Summe je Artikel aus tauscheAnsicht: [{ artikelNr, bezeichnung, voll, defekt }]
@@ -68,7 +68,7 @@ function rechneBestand({ stopps = [], zugeladen = [], geliefert = [], getauscht 
 
   let belegeFehlen = 0;
   for (const s of stopps) {
-    if (s.status !== 'beliefert' || s.belege == null || Number(s.belege) > 0 || Number(s.tausche) > 0) continue;
+    if (s.status !== 'beliefert' || s.belege == null || Number(s.belege) > 0 || s.nurTausch) continue;
     belegeFehlen++;
     for (const p of s.positionen || []) {
       const soll = anzahl(p.soll), leer = OHNE_LEERGUT.has(artikel[p.artikelNr]?.typ) ? 0 : p.leergut == null ? soll : anzahl(p.leergut);

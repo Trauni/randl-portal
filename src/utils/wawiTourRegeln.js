@@ -5,7 +5,8 @@
  *   Ladung      Tour unterwegs oder beendet (oder nach dem Start storniert): Soll-Mengen der nicht stornierten Stopps
  *               von der Ladebasis aufs Fahrzeug
  *   Zuladung    Ereignisse tour.zugeladen: Ware von der Ladebasis aufs Fahrzeug, abgegebenes Leergut vom Fahrzeug zur Ladebasis
- *   Tausch      Ereignisse stopp.tausch (#734): volle Flaschen gehen vom Fahrzeug ab, defekte kommen dazu
+ *   Tausch      Ereignisse stopp.tausch (#734): volle Flaschen gehen vom Fahrzeug ab, defekte kommen dazu. Je Ereignis ein
+ *               eigener Teil, damit die Regel „vor der Zählung, dort schon enthalten“ je Tausch gilt, wie beim Lieferschein
  *   Rückladung  Büro-Check gesetzt („Fahrzeug abgeladen“) oder Tour nach dem Start storniert: was nach Ladung, Zuladung, Tausch und
  *               Belegen der Tour (Lieferscheine und Quittungen, #736) noch auf dem Fahrzeug ist, zurück zur Ladebasis. Damit ist die Summe der Tour am
  *               Fahrzeug danach null. Büro-Check gelöscht = Soll ohne Rückladung, die Differenz bucht sie zurück.
@@ -24,7 +25,13 @@ const { rechneBestand } = require('../services/fahrerBestand');
 const runde = (n) => Math.round(n * 100) / 100;
 const zahl = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? 0 : Number(v));
 const schluessel = (z) => `${z.teil}|${z.artikelId}|${z.lagerOrtId}|${z.zustand}`;
-const TEILE = { ladung: 'Ladung', zuladung: 'Zuladung', tausch: 'Tausch defekt', rueckladung: 'Rückladung' };
+const TEILE = { ladung: 'Ladung', zuladung: 'Zuladung', rueckladung: 'Rückladung' };
+const TAUSCH = 'Tausch defekt';
+const istTausch = (teil) => teil.startsWith('tausch:');
+const tauschTeil = (t) => `tausch:${String(t.id).slice(0, 8)}`;
+/** Teil → Grund im Journal und zurück; beim Tausch mit dem Anfang der Ereignis-ID. */
+const nameVon = (teil) => (istTausch(teil) ? `${TAUSCH} ${teil.slice(7)}` : TEILE[teil]);
+const teilVon = (name) => (String(name).startsWith(`${TAUSCH} `) ? `tausch:${name.slice(TAUSCH.length + 1)}` : Object.keys(TEILE).find((k) => TEILE[k] === name) || name);
 
 /** Wurde die Tour geladen? Unterwegs oder beendet; storniert nur, wenn sie vorher gestartet war. */
 const istGeladen = (t) => t.status === 'unterwegs' || t.status === 'beendet' || (t.status === 'storniert' && !!t.gestartet_am);
@@ -51,6 +58,35 @@ function orteVonTour(tour, kontext) {
   return { fahrzeug, basis };
 }
 
+/** Tausche als Zeilen am Fahrzeug: volle bleiben beim Kunden, defekte kommen aufs Fahrzeug; die Mengen sind unabhängig. */
+function tauschZeilen(tausche, artikel, fahrzeugId) {
+  const zeilen = []; const offen = [];
+  for (const t of tausche || []) {
+    for (const p of t.positionen || []) {
+      const nr = p.artikel_nr == null ? '' : String(p.artikel_nr).trim();
+      const a = artikel[nr];
+      if (!a) { offen.push(`Artikel ${nr || '?'} nicht im Stamm`); continue; }
+      if (!fuehrtBestand(a)) continue;
+      if (!kannDefekt(a)) { offen.push(`Tausch: ${a.artikel_nr} ist keine Füllung`); continue; }
+      for (const [zustand, menge] of tauschMengen(zahl(p.voll), zahl(p.defekt))) {
+        zeilen.push({ teil: tauschTeil(t), artikelId: a.id, artikelNr: a.artikel_nr, lagerOrtId: fahrzeugId, zustand, menge, inZaehlung: !!t.inZaehlung });
+      }
+    }
+  }
+  return { zeilen, offen };
+}
+
+/**
+ * Steckt der Tausch schon in der Zählung des Fahrzeugs? Ja, wenn danach gezählt wurde und er dort noch nicht gebucht ist.
+ * Nach dem Büro-Check war das Fahrzeug leer: Eine Zählung danach enthält ihn nicht, er wird mit der Rückladung ausgeglichen.
+ */
+function stecktInZaehlung(t, fahrzeug, tour, ist) {
+  if (!fahrzeug?.gezaehlt_am || !t.zeit) return false;
+  const gezaehlt = new Date(fahrzeug.gezaehlt_am);
+  if (new Date(t.zeit) >= gezaehlt || (tour.buero_check_am && gezaehlt >= new Date(tour.buero_check_am))) return false;
+  return !ist.some((r) => zahl(r.menge) && Number(r.lager_ort_id) === Number(fahrzeug.id) && teilVon(r.grund) === tauschTeil(t));
+}
+
 /** Belege, die am Fahrzeug abgehen: alle außer Quittungen, die vor #736 schon an einem Lager gebucht wurden. */
 const amFahrzeugGebucht = (belege, kontext) => (belege || []).filter((b) => !alterOrtDerQuittung(b, b.ist, kontext, b.grund));
 
@@ -60,7 +96,8 @@ const amFahrzeugGebucht = (belege, kontext) => (belege || []).filter((b) => !alt
  * stopps:     [{ status, positionen: [{ artikel_nr, soll_menge }] }]
  * zuladungen: Zeilen aus fahrer_ereignis (tour.zugeladen, status ok): [{ uuid, geraet_zeit, payload }]
  * belege:     Belege der Tour mit Positionen: [{ ...beleg, positionen: [...], ist, grund: Journalzeilen und Vermerk des Beleg-Abgleichs (nur Quittungen) }]
- * tausche:    getauschte Defekte der Tour (#734): [{ zeit, positionen: [{ artikel_nr, voll, defekt }] }]
+ * tausche:    getauschte Defekte der Tour (#734): [{ id, zeit, inZaehlung?, positionen: [{ artikel_nr, voll, defekt }] }];
+ *             inZaehlung: steckt schon in der Zählung des Fahrzeugs, zählt nur noch für die Rückladung
  * artikel, kontext wie in wawiAbgleichRegeln (kontext zusätzlich ladebasisOrte: Map(ladebasis_id → Ort))
  * @returns { zeilen: [{ teil, artikelId, artikelNr, lagerOrtId, zustand, menge }], grund, offen, orte }
  */
@@ -118,15 +155,10 @@ function sollAusTour({ tour, stopps, zuladungen, belege, tausche }, artikel, kon
     ware('zuladung', a, basis.id, fahrzeug.id, z.zugeladen);
     leergut('zuladung', a, fahrzeug.id, basis.id, z.leergutAb);
   }
-  // Tausch: volle bleiben beim Kunden, defekte kommen aufs Fahrzeug; die Mengen sind unabhängig
-  for (const t of tausche || []) {
-    for (const p of t.positionen || []) {
-      const a = artikelVon(p.artikel_nr);
-      if (!a) continue;
-      if (!kannDefekt(a)) { offen.add(`Tausch: ${a.artikel_nr} ist keine Füllung`); continue; }
-      for (const [zustand, m] of tauschMengen(zahl(p.voll), zahl(p.defekt))) plus('tausch', a, fahrzeug.id, zustand, m);
-    }
-  }
+  // Tausch am Fahrzeug
+  const getauscht = tauschZeilen(tausche, artikel, fahrzeug.id);
+  getauscht.offen.forEach((o) => offen.add(o));
+  for (const z of getauscht.zeilen) if (!z.inZaehlung) plus(z.teil, { id: z.artikelId, artikel_nr: z.artikelNr }, z.lagerOrtId, z.zustand, z.menge);
   // Rückladung: Rest der Tour am Fahrzeug (Ladung + Zuladung + Tausch + Belege) zurück zur Ladebasis
   if (istAbgeladen(tour)) {
     const rest = new Map();
@@ -137,6 +169,7 @@ function sollAusTour({ tour, stopps, zuladungen, belege, tausche }, artikel, kon
       rest.set(k, r);
     };
     for (const z of summe.values()) if (z.lagerOrtId === fahrzeug.id) dazu(z.artikelId, z.artikelNr, z.zustand, z.menge);
+    for (const z of getauscht.zeilen) if (z.inZaehlung) dazu(z.artikelId, z.artikelNr, z.zustand, z.menge);
     const ktx = { ...kontext, fahrzeugOrte: new Map([[fahrzeugSchluessel(tour.fahrzeug), fahrzeug]]) };
     for (const b of amFahrzeugGebucht(belege, kontext)) {
       const s = sollAusBeleg({ ...b, tour_id: tour.id, fahrzeug: tour.fahrzeug }, b.positionen || [], artikel, ktx);
@@ -154,11 +187,10 @@ function sollAusTour({ tour, stopps, zuladungen, belege, tausche }, artikel, kon
 
 /** Differenz Soll minus Ist je Teil, Artikel, Ort, Zustand. ist: [{ grund (= Teil-Name), artikel_id, artikel_nr, lager_ort_id, zustand, menge }] */
 function differenzTour(soll, ist) {
-  const teilVonName = Object.fromEntries(Object.entries(TEILE).map(([k, v]) => [v, k]));
   const m = new Map();
   for (const z of soll) m.set(schluessel(z), { ...z });
   for (const r of ist) {
-    const z = { teil: teilVonName[r.grund] || r.grund, artikelId: Number(r.artikel_id), artikelNr: r.artikel_nr, lagerOrtId: Number(r.lager_ort_id), zustand: r.zustand };
+    const z = { teil: teilVon(r.grund), artikelId: Number(r.artikel_id), artikelNr: r.artikel_nr, lagerOrtId: Number(r.lager_ort_id), zustand: r.zustand };
     const k = schluessel(z);
     const alt = m.get(k) || { ...z, menge: 0 };
     alt.menge = runde(alt.menge - zahl(r.menge));
@@ -215,9 +247,12 @@ function vergleicheMitFahrzeugansicht({ stopps, zuladungen, belege, tausche }, a
 
 /** Art im Journal. Ein weiterer Tausch auf derselben Tour ist wieder ein Tausch, nur die Gegenrichtung ist eine Korrektur. */
 function artVon(z, schonGebucht) {
-  if (z.teil === 'tausch') return (z.zustand === 'defekt') === (z.menge > 0) ? 'tausch' : 'korrektur';
+  if (istTausch(z.teil)) return (z.zustand === 'defekt') === (z.menge > 0) ? 'tausch' : 'korrektur';
   return schonGebucht.has(TEILE[z.teil]) ? 'korrektur' : 'umlagerung';
 }
+
+/** Zeitpunkt je Tausch: wann er am Stopp erfasst wurde. */
+const wirksamTausch = (tausche) => Object.fromEntries(tausche.filter((t) => t.zeit).map((t) => [tauschTeil(t), new Date(t.zeit)]));
 
 /**
  * Eine Tour komplett: Soll, Differenz, Zeitpunkte, Stand.
@@ -228,13 +263,28 @@ function abgleichTour(daten, artikel, kontext, ist, jetzt = new Date()) {
   const start = tourStart(tour);
   // Ein Fahrzeug, das erst nach dem Tourstart gezählt wurde, hat die Tour schon in der Zählung
   const fz = String(tour.fahrzeug || '').trim() ? kontext.fahrzeugOrte.get(fahrzeugSchluessel(tour.fahrzeug)) : null;
-  if (nachStartGezaehlt(fz, tour) && !ist.some((r) => zahl(r.menge))) {
-    return { zeilen: [], stand: 'gebucht', grund: `vor der Zählung von ${fz.name} gestartet, nicht gebucht`, art: null, wirksam: {} };
+  const alle = daten.tausche || [];
+  if (tour.status === 'storniert' && !tour.gestartet_am && alle.length) {
+    return { zeilen: [], stand: 'gebucht', grund: 'Tour vor dem Start storniert, ihr Tausch ist nicht gebucht: von Hand als „Tausch defekt“ buchen', art: null, wirksam: {} };
   }
-  const s = sollAusTour(daten, artikel, kontext);
+  if (nachStartGezaehlt(fz, tour) && !ist.some((r) => zahl(r.menge) && !istTausch(teilVon(r.grund)))) {
+    // Ein Tausch nach der Zählung steckt nicht darin und wird gebucht, wie ein Lieferschein
+    const spaeter = fz.aktiv ? alle.filter((t) => t.zeit && new Date(t.zeit) >= new Date(fz.gezaehlt_am)) : [];
+    const schonDa = alle.filter((t) => !spaeter.includes(t) && ist.some((r) => zahl(r.menge) && teilVon(r.grund) === tauschTeil(t)));
+    const x = tauschZeilen([...spaeter, ...schonDa], artikel, fz.id);
+    const zeilen = differenzTour(x.zeilen, ist);
+    return {
+      zeilen: zeilen.map((z) => ({ ...z, art: artVon(z, new Set()), grundText: nameVon(z.teil) })), art: null, wirksam: wirksamTausch(alle),
+      stand: x.offen.length ? 'teilweise' : 'gebucht',
+      grund: [...x.offen, `vor der Zählung von ${fz.name} gestartet, ${x.zeilen.length ? 'nur der Tausch danach ist gebucht' : 'nicht gebucht'}`].join('; ').slice(0, 500),
+    };
+  }
+  const tausche = alle.map((t) => ({ ...t, inZaehlung: stecktInZaehlung(t, fz, tour, ist) }));
+  const s = sollAusTour({ ...daten, tausche }, artikel, kontext);
   if (s.grund) return { zeilen: [], stand: 'uebersprungen', grund: s.grund, art: null, wirksam: {} };
   const zeilen = differenzTour(s.zeilen, ist);
   const hinweise = [...s.offen];
+  if (s.orte && tausche.some((t) => t.inZaehlung)) hinweise.push(`Tausch vor der Zählung von ${fz.name}, dort schon enthalten`);
   if (s.orte && istAbgeladen(tour) && !s.offen.length) {
     const rueck = s.zeilen.filter((z) => z.teil === 'rueckladung');
     const belege = amFahrzeugGebucht(daten.belege, kontext);
@@ -247,15 +297,14 @@ function abgleichTour(daten, artikel, kontext, ist, jetzt = new Date()) {
   }
   const schonGebucht = new Set(ist.filter((r) => zahl(r.menge)).map((r) => r.grund));
   const letzteZuladung = (daten.zuladungen || []).map((z) => z.geraet_zeit).filter(Boolean).sort().pop();
-  const letzterTausch = Math.max(0, ...(daten.tausche || []).map((t) => new Date(t.zeit || 0).getTime()));
   const wirksam = {
     ladung: schonGebucht.has(TEILE.ladung) ? jetzt : start,
     zuladung: schonGebucht.has(TEILE.zuladung) ? (letzteZuladung || jetzt) : (letzteZuladung || start),
-    tausch: letzterTausch ? new Date(letzterTausch) : jetzt,
+    ...wirksamTausch(alle),
     rueckladung: schonGebucht.has(TEILE.rueckladung) || !tour.buero_check_am ? jetzt : tour.buero_check_am,
   };
   return {
-    zeilen: zeilen.map((z) => ({ ...z, art: artVon(z, schonGebucht), grundText: TEILE[z.teil] })),
+    zeilen: zeilen.map((z) => ({ ...z, art: artVon(z, schonGebucht), grundText: nameVon(z.teil) })),
     stand: s.offen.length ? 'teilweise' : 'gebucht',
     grund: hinweise.length ? hinweise.join('; ').slice(0, 500) : null,
     wirksam,

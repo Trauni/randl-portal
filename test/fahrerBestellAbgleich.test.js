@@ -104,6 +104,15 @@ test('Tour unterwegs oder ausgeliefert: Stopp bleibt, wie er geladen wurde, das 
   assert.equal(protokoll.length, 0);
 });
 
+test('Am Stopp wurde nur getauscht (#734): der Hinweis behauptet keine Lieferung', async () => {
+  Object.assign(stopp, { tour_status: 'unterwegs', status: 'beliefert', nurTausch: true });
+  let r = await speichere(mitMenge(6));
+  assert.match(r.text, /nur defekte Flaschen getauscht.*nicht ausgeliefert.*anrufen/);
+  stopp.tour_status = 'beendet';
+  r = await speichere(mitMenge(7));
+  assert.doesNotMatch(r.text, /anrufen|Lieferschein/);
+});
+
 test('Tour fährt genau während des Speicherns los: Hinweis statt Fehler', async () => {
   fehlschlag = () => { stopp.tour_status = 'unterwegs'; throw new FahrerFehler(409, 'tour_gesperrt', 'Tour ist „unterwegs“'); };
   const r = await speichere(mitMenge(6));

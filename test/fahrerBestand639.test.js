@@ -82,7 +82,7 @@ test('schon erledigt (#544): ohne Beleg zählt die Bestellung als geliefert, mit
 
 test('Tausch (#734): volle gehen ab, Defekte sind eigener Bestand und zählen Punkte wie volle, Leergut bleibt', () => {
   const b = rechneBestand({ artikel,
-    stopps: [{ ...stopp([{ artikelNr: '7801200', soll: 5 }], 'beliefert'), belege: 0, tausche: 1 }],
+    stopps: [{ ...stopp([{ artikelNr: '7801200', soll: 5 }], 'beliefert'), belege: 0, nurTausch: true }],
     zugeladen: [{ artikelNr: '7801200', bezeichnung: 'Propan 11 kg', zugeladen: 1, leergutAb: 0 }],
     getauscht: [{ artikelNr: '7801200', bezeichnung: 'Propan 11 kg', voll: 2, defekt: 3 }],
   });

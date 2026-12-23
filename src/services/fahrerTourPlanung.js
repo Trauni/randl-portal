@@ -40,13 +40,17 @@ async function stopps(tourId) {
     `SELECT s.id, s.reihenfolge, s.auftrag_ref, s.bestell_id, s.kunde_nr, s.kunde_name, s.kunde_adresse, s.hinweise, s.lieferzeit, s.status,
             (SELECT COUNT(*) FROM fahrer_beleg b WHERE b.stopp_id = s.id) AS belege,
             (SELECT COUNT(*) FROM fahrer_ereignis ev WHERE ev.tour_id = s.tour_id AND ev.stopp_id = s.id AND ev.typ = 'stopp.tausch' AND ev.status = 'ok') AS tausche,
+            (SELECT ev.typ FROM fahrer_ereignis ev WHERE ev.tour_id = s.tour_id AND ev.stopp_id = s.id AND ev.status = 'ok'
+               AND ev.typ IN ('stopp.schon_erledigt', 'stopp.nicht_angetroffen') ORDER BY ev.id DESC LIMIT 1) AS gemeldet,
             IF(s.status = 'offen', (SELECT MAX(a.tour_id) FROM fahrer_stopp a JOIN fahrer_tour t ON t.id = a.tour_id
                WHERE a.bestell_id = s.bestell_id AND a.id <> s.id AND a.status = 'beliefert' AND t.status <> 'storniert'), NULL) AS geliefert_tour
        FROM fahrer_stopp s WHERE s.tour_id = ? ORDER BY s.reihenfolge, s.id`, [tourId]);
   if (!rows.length) return [];
   const [pos] = await getPool().query(
     'SELECT stopp_id, artikel_nr, soll_menge, soll_leergut FROM fahrer_stopp_position WHERE stopp_id IN (?) ORDER BY id', [rows.map((r) => r.id)]);
-  return rows.map((r) => ({ ...r, positionen: pos.filter((p) => p.stopp_id === r.id).map((p) => ({ artikelNr: p.artikel_nr, soll: Number(p.soll_menge), leergut: p.soll_leergut == null ? null : Number(p.soll_leergut) })) }));
+  // Nur getauscht (#734): erledigt ohne Beleg. Hat der Fahrer „schon erledigt“ gemeldet (#544), fehlt trotz Tausch noch ein Beleg
+  const nurTausch = (r) => r.status === 'beliefert' && !Number(r.belege) && Number(r.tausche) > 0 && r.gemeldet !== 'stopp.schon_erledigt';
+  return rows.map((r) => ({ ...r, nurTausch: nurTausch(r), positionen: pos.filter((p) => p.stopp_id === r.id).map((p) => ({ artikelNr: p.artikel_nr, soll: Number(p.soll_menge), leergut: p.soll_leergut == null ? null : Number(p.soll_leergut) })) }));
 }
 
 async function legeAn({ datum, bezeichnung, employeeId, fahrzeug, ladebasisId, erstelltVon }) {
@@ -254,7 +258,8 @@ async function stoppZuBestellung(bestellId) {
             t.status AS tour_status, t.bezeichnung, DATE_FORMAT(t.datum, '%Y-%m-%d') AS datum
        FROM fahrer_stopp s JOIN fahrer_tour t ON t.id = s.tour_id WHERE s.bestell_sperre = ?`, [String(bestellId)]);
   if (!s) return null;
-  return { ...s, positionen: (await stopps(s.tour_id)).find((x) => x.id === s.id)?.positionen || [] };
+  const x = (await stopps(s.tour_id)).find((y) => y.id === s.id);
+  return { ...s, nurTausch: !!x?.nurTausch, positionen: x?.positionen || [] };
 }
 
 /** Nummer des gültigen Belegs vom PC (#724) zu einer Bestellung, oder null. */

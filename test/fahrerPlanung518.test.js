@@ -408,7 +408,7 @@ test('Tausch (#734): eigene Liste mit Tauschbeleg, Stopp „nur Tausch“ statt 
   const t = await neueTour();
   assert.deepEqual((await rufe('GET', `/${t.id}/tausche`)).daten, { tausche: [], summe: [], vollGesamt: 0, defektGesamt: 0 });
   const s = stopps.find((x) => x.tour_id === t.id) || (stopps.push({ id: 9001, tour_id: t.id, reihenfolge: 1, kunde_nr: '10001', kunde_name: 'Mekan 61', positionen: [] }), stopps.at(-1));
-  Object.assign(s, { status: 'beliefert', belege: 0, tausche: 1 });
+  Object.assign(s, { status: 'beliefert', belege: 0, nurTausch: true });
   const payload = JSON.stringify({ getauscht_am: '2026-11-18T09:30:00.000Z', tb_nummer: 'TB-T1-0001', unterzeichner: 'Mekan', unterschrift_png: 'iVBO', positionen: [{ artikelId: '7801200', bezeichnung: 'Propan 11 kg', voll: 1, defekt: 2 }] });
   ereignisse = [
     { uuid: 'x1', tour_id: t.id, stopp_id: s.id, typ: 'stopp.tausch', status: 'ok', geraet_kennung: 'T1', payload },

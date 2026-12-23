@@ -33,6 +33,10 @@ function erstelleBestellAbgleich({ store, holeBestellung, holeKunde = async () =
   const eintrag = (s, aenderungen, von) => ({ von, am: new Date(uhr()), grund: `${s.kunde_name}: ${aenderungen.join('; ')}`.slice(0, 500) });
 
   function zuSpaet(s, was) {
+    if (s.nurTausch) { // #734: erledigt, aber nichts geliefert
+      const text = `Die ${tourName(s)} hat bei diesem Kunden nur defekte Flaschen getauscht, die Bestellung ist nicht ausgeliefert.${s.tour_status === 'beendet' ? '' : ` ${was} kommt nicht mehr beim Fahrer an: bitte anrufen.`}`;
+      return { status: 'nicht_uebernommen', achtung: true, text };
+    }
     const text = s.status === 'beliefert' || s.tour_status === 'beendet'
       ? `Die ${tourName(s)} hat die Bestellung schon ausgeliefert. Stopp und Lieferschein bleiben unverändert.`
       : `Die ${tourName(s)} ist schon unterwegs. ${was} kommt nicht mehr beim Fahrer an: bitte anrufen.`;

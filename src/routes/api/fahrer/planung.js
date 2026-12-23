@@ -94,8 +94,8 @@ const stoppAnsicht = (s, tourStatus, bar) => ({
   barzahler: bar.get(String(s.kunde_nr)) ?? null, // #735: laut Kundenstamm, null = unbekannt
   // #544: „schon erledigt“ gemeldet, der Beleg ist aber noch nicht da (liegt ungesendet auf dem ausgefallenen Gerät)
   // #734: Mit einem Tausch ist der Stopp auch ohne Beleg erledigt
-  belegFehlt: s.status === 'beliefert' && s.belege != null && Number(s.belege) === 0 && !Number(s.tausche),
-  nurTausch: s.status === 'beliefert' && Number(s.belege) === 0 && Number(s.tausche) > 0,
+  belegFehlt: s.status === 'beliefert' && s.belege != null && Number(s.belege) === 0 && !s.nurTausch,
+  nurTausch: !!s.nurTausch,
   // #544: dieselbe Bestellung ist in einer anderen Tour schon beliefert (Beleg kam erst nach dem Neueinplanen)
   // Nur an offenen Stopps laufender Planung: Eine alte Tour, deren Rest später normal geliefert wurde, braucht keinen Hinweis.
   schonGeliefertTour: s.status === 'offen' && ['entwurf', 'freigegeben', 'unterwegs'].includes(tourStatus) && s.geliefert_tour ? s.geliefert_tour : null,

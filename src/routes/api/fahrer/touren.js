@@ -55,6 +55,8 @@
  * bleibt im Ereignis (wie tour.zugeladen), es entsteht kein Beleg und nichts für Lexware. Der Stopp gilt als „beliefert“,
  * auch wenn sonst nichts geliefert wurde. Der Tauschbeleg ist wahlweise: Nummer TB-<Kennung>-<lfd. Nr.> aus einem eigenen
  * Nummernkreis des Geräts, ohne Betrag. Den höchsten Stand bekommt das Fahrer-Gerät als tbStand (/heute, Antwort auf Ereignisse).
+ * Reihenfolge beim Ausliefern: Ein Gerät mit Fahrer-App bis 0.14.0 liest „beliefert ohne Beleg“ als „schon erledigt“ und rechnet
+ * die Bestellung als geliefert. Darum bekommen zuerst alle Notfall-Handys die App, die tausche kennt, dann die Tablets.
  * /heute nennt je Tour in gebucht auch tausche: [{ id, zeit, stoppId, kennung, tbNummer, positionen }].
  */
 const crypto = require('crypto');
