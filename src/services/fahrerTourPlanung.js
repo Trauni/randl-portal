@@ -166,15 +166,15 @@ async function geliefertJeArtikel(tourId) {
   return rows.map((r) => ({ artikelNr: r.artikel_nr, bezeichnung: r.bezeichnung, geliefert: Number(r.geliefert) || 0, leergut: Number(r.leergut) || 0 }));
 }
 
-/** Eine Transaktion mit gesperrter Tourzeile; fn bekommt die Verbindung. */
-async function imEntwurf(tourId, fn) {
+/** Eine Transaktion mit gesperrter Tourzeile, nur in den erlaubten Zuständen; fn bekommt die Verbindung und den Status. */
+async function inTour(tourId, erlaubt, fn) {
   const conn = await getPool().getConnection();
   try {
     await conn.beginTransaction();
     const [[t]] = await conn.execute('SELECT status FROM fahrer_tour WHERE id = ? FOR UPDATE', [tourId]);
     if (!t) throw new FahrerFehler(404, 'tour_nicht_gefunden', 'Tour nicht gefunden');
-    if (t.status !== 'entwurf') throw new FahrerFehler(409, 'tour_gesperrt', `Tour ist „${t.status}“ und nicht mehr änderbar`);
-    const ergebnis = await fn(conn);
+    if (!erlaubt.includes(t.status)) throw new FahrerFehler(409, 'tour_gesperrt', `Tour ist „${t.status}“ und nicht mehr änderbar`);
+    const ergebnis = await fn(conn, t.status);
     await conn.execute('UPDATE fahrer_tour SET version = version + 1 WHERE id = ?', [tourId]);
     await conn.commit();
     return ergebnis;
@@ -183,6 +183,59 @@ async function imEntwurf(tourId, fn) {
     throw err;
   } finally {
     conn.release();
+  }
+}
+
+const imEntwurf = (tourId, fn) => inTour(tourId, ['entwurf'], fn);
+
+// ── Bestellung nach dem Einplanen geändert (fahrerBestellAbgleich.js) ──
+
+/** Stopp, der eine Bestellung gerade belegt, mit Tour und Positionen; null = in keiner aktiven Tour. */
+async function stoppZuBestellung(bestellId) {
+  const [[s]] = await getPool().execute(
+    `SELECT s.id, s.tour_id, s.bestell_id, s.kunde_name, s.kunde_adresse, s.hinweise, s.lieferzeit, s.status,
+            t.status AS tour_status, t.bezeichnung, DATE_FORMAT(t.datum, '%Y-%m-%d') AS datum
+       FROM fahrer_stopp s JOIN fahrer_tour t ON t.id = s.tour_id WHERE s.bestell_sperre = ?`, [String(bestellId)]);
+  if (!s) return null;
+  return { ...s, positionen: (await stopps(s.tour_id)).find((x) => x.id === s.id)?.positionen || [] };
+}
+
+/** Tour geplant und Stopp offen: nur dann darf eine geänderte Bestellung den Stopp noch ändern. */
+async function amOffenenStopp(tourId, stoppId, fn) {
+  return inTour(tourId, ['entwurf', 'freigegeben'], async (conn, status) => {
+    const [[s]] = await conn.execute('SELECT status FROM fahrer_stopp WHERE id = ? AND tour_id = ? FOR UPDATE', [stoppId, tourId]);
+    if (!s) throw new FahrerFehler(404, 'stopp_nicht_gefunden', 'Stopp gehört nicht zu dieser Tour');
+    if (s.status !== 'offen') throw new FahrerFehler(409, 'tour_gesperrt', `Stopp ist „${s.status}“ und nicht mehr änderbar`);
+    return fn(conn, status);
+  });
+}
+
+/** Geänderte Bestellung in den Stopp übernehmen, mit Eintrag im Protokoll der Tour. */
+async function uebernimmBestellung(tourId, stoppId, w, protokoll) {
+  return amOffenenStopp(tourId, stoppId, async (conn) => {
+    await conn.execute('UPDATE fahrer_stopp SET lieferzeit = ?, hinweise = ?, kunde_adresse = ? WHERE id = ?',
+      [w.lieferzeit ?? null, w.hinweise ?? null, w.kundeAdresse ?? null, stoppId]);
+    await conn.execute('DELETE FROM fahrer_stopp_position WHERE stopp_id = ?', [stoppId]);
+    await schreibePositionen(conn, stoppId, w.positionen);
+    await schreibeProtokoll(conn, tourId, { aktion: 'bestellung_geaendert', ...protokoll });
+  });
+}
+
+/**
+ * Bestellung storniert: im Entwurf den Stopp entfernen. In der freigegebenen Tour bleibt er als „storniert“ stehen, denn
+ * ein Tablet kann sie schon geladen haben; es zeigt ihn nach dem Neuladen als storniert, und ein Beleg dazu ginge nicht verloren.
+ */
+async function storniereStopp(tourId, stoppId, protokoll) {
+  return amOffenenStopp(tourId, stoppId, async (conn, status) => {
+    if (status === 'entwurf') await conn.execute('DELETE FROM fahrer_stopp WHERE id = ?', [stoppId]);
+    else await conn.execute("UPDATE fahrer_stopp SET status = 'storniert', bestell_sperre = NULL WHERE id = ?", [stoppId]);
+    await schreibeProtokoll(conn, tourId, { aktion: 'bestellung_storniert', ...protokoll });
+  });
+}
+
+async function schreibePositionen(conn, stoppId, positionen) {
+  for (const p of positionen) {
+    await conn.execute('INSERT INTO fahrer_stopp_position (stopp_id, artikel_nr, soll_menge, soll_leergut) VALUES (?, ?, ?, ?)', [stoppId, p.artikelNr, p.soll, p.leergut ?? null]);
   }
 }
 
@@ -201,9 +254,7 @@ async function fuegeStoppHinzu(tourId, s) {
       if (err.code === 'ER_DUP_ENTRY') throw new FahrerFehler(409, 'bestellung_belegt', `Bestellung ${s.auftragRef} steckt schon in einer Tour`);
       throw err;
     }
-    for (const p of s.positionen) {
-      await conn.execute('INSERT INTO fahrer_stopp_position (stopp_id, artikel_nr, soll_menge, soll_leergut) VALUES (?, ?, ?, ?)', [stoppId, p.artikelNr, p.soll, p.leergut ?? null]);
-    }
+    await schreibePositionen(conn, stoppId, s.positionen);
     return stoppId;
   });
 }
@@ -356,7 +407,7 @@ async function protokoll(tourId) {
 }
 
 module.exports = {
-  lexwareBelege, protokolliere, protokoll,
+  lexwareBelege, protokolliere, protokoll, stoppZuBestellung, uebernimmBestellung, storniereStopp,
   vorlagen, vorlageNachId, speichereVorlage, loescheVorlage,
   fahrer, touren, tourNachId, stopps, legeAn, aendereKopf, belegteBestellungen, tourenZuBestellungen, bestellVermerke, setzeBestellVermerke, unbekannteArtikel, artikelFuerLadeliste, zuladungen, geliefertJeArtikel, setzeBueroCheck, loescheBueroCheck,
   fuegeStoppHinzu, entferneStopp, aendereStopp, sortiere, setzeStatus, loesche,

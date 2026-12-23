@@ -144,7 +144,8 @@ function lieferzeit(b) {
 }
 
 /**
- * Bestellung → Stopp samt Positionen. Kundendaten werden kopiert (die Tour bleibt, wie sie freigegeben wurde).
+ * Bestellung → Stopp samt Positionen. Kundendaten werden kopiert. Ändert sich die Bestellung danach, gleicht
+ * fahrerBestellAbgleich.js den Stopp ab, solange die Tour noch nicht unterwegs ist.
  * Wirft, wenn Kunde oder Position keine Nummer hat; das Büro soll das sehen, statt dass etwas still fehlt.
  */
 function stoppAusBestellung(b) {
@@ -174,6 +175,94 @@ function leergutAus(p) {
   if (roh == null || roh === '') return null;
   const n = Number(roh);
   return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+// ── Bestellung nach dem Einplanen geändert ──
+// Der Stopp ist eine Kopie der Bestellung. Diese Funktionen rechnen aus, was sich am Stopp ändern muss, damit er wieder passt.
+
+const gleich = (a, b) => String(a ?? '').trim() === String(b ?? '').trim();
+const zahlOderNull = (v) => (v == null || v === '' ? null : Number(v));
+
+/** Mengen je Artikel: Map(artikelNr → { soll, leergut }); leergut null = nicht angegeben. */
+function mengenJeArtikel(positionen) {
+  const m = new Map();
+  for (const p of positionen || []) {
+    const x = m.get(p.artikelNr) || { soll: 0, leergut: null };
+    x.soll += Number(p.soll) || 0;
+    const l = zahlOderNull(p.leergut);
+    if (l != null) x.leergut = (x.leergut || 0) + l;
+    m.set(p.artikelNr, x);
+  }
+  return m;
+}
+
+/** Artikelnamen aus den Positionen einer Bestellung: { [artikelNr]: Name }. */
+function namenAusBestellung(b) {
+  return Object.fromEntries((Array.isArray(b?.items) ? b.items : []).map((p) => [artikelNr(p), p.productName || p.name || p.title]).filter(([nr, name]) => nr && name));
+}
+
+/** Unterschiede der Mengen als Text, z. B. „Propan 11 kg: 4 → 6“. Leer = gleich. */
+function mengenUnterschiede(alt, neu, namen = {}) {
+  const a = mengenJeArtikel(alt); const n = mengenJeArtikel(neu);
+  const texte = [];
+  for (const nr of new Set([...a.keys(), ...n.keys()])) {
+    const name = namen[nr] || nr;
+    const x = a.get(nr); const y = n.get(nr);
+    if (!x) { texte.push(`neu: ${y.soll} ${name}${y.leergut ? `, Leergut ${y.leergut}` : ''}`); continue; }
+    if (!y) { texte.push(`entfällt: ${name}`); continue; }
+    const teile = [];
+    if (x.soll !== y.soll) teile.push(`${x.soll} → ${y.soll}`);
+    if (x.leergut !== y.leergut) teile.push(`Leergut ${x.leergut ?? 'offen'} → ${y.leergut ?? 'offen'}`);
+    if (teile.length) texte.push(`${name}: ${teile.join(', ')}`);
+  }
+  return texte;
+}
+
+const TEXTFELDER = [
+  { feld: 'lieferzeit', spalte: 'lieferzeit', name: 'Lieferzeit' },
+  { feld: 'hinweise', spalte: 'hinweise', name: 'Hinweis' },
+  { feld: 'kundeAdresse', spalte: 'kunde_adresse', name: 'Adresse' },
+];
+
+/** Neue Werte des Stopps samt Liste der Unterschiede. nimm(feld) sagt, ob das Textfeld aus der Bestellung kommt. */
+function stoppWerte(stopp, neu, namen, nimm) {
+  if (!neu.positionen.length) throw new FahrerFehler(422, 'bestellung_leer', 'Bestellung hat keine Mengen mehr');
+  const werte = { positionen: neu.positionen };
+  const aenderungen = mengenUnterschiede(stopp.positionen, neu.positionen, namen);
+  for (const { feld, spalte, name } of TEXTFELDER) {
+    werte[feld] = nimm(feld) ? neu[feld] : stopp[spalte] ?? null;
+    if (!gleich(werte[feld], stopp[spalte])) aenderungen.push(werte[feld] ? `${name}: ${werte[feld]}` : `${name} entfernt`);
+  }
+  return { werte, aenderungen };
+}
+
+/**
+ * Bestellung wurde gespeichert: Was ändert sich am Stopp?
+ * Mengen kommen immer aus der Bestellung (im Stopp lassen sie sich nicht ändern). Lieferzeit, Hinweis und Adresse nur,
+ * wenn sie sich in der Bestellung geändert haben: Von Hand im Stopp Nachgetragenes (#579) bleibt sonst stehen.
+ */
+function stoppNachAenderung(stopp, vorher, nachher) {
+  const neu = stoppAusBestellung(nachher);
+  let alt = neu;
+  try { if (vorher) alt = stoppAusBestellung(vorher); } catch (err) { if (!(err instanceof FahrerFehler)) throw err; }
+  return stoppWerte(stopp, neu, { ...namenAusBestellung(vorher), ...namenAusBestellung(nachher) }, (feld) => !gleich(alt[feld], neu[feld]));
+}
+
+/**
+ * Passt ein Stopp noch zu seiner Bestellung? Für Bestellungen, deren früherer Stand nicht bekannt ist.
+ * Texte zählen nur, wenn die Bestellung einen hat (Standardwerte aus Vorlagen bleiben), die Adresse nur bei eigener
+ * Lieferadresse der Bestellung. null = passt, sonst { storniert } oder { werte, aenderungen }.
+ */
+function stoppAbweichung(stopp, bestellung) {
+  if (bestellung.status === 'cancelled') return { storniert: true, aenderungen: ['Bestellung ist storniert'] };
+  try {
+    const neu = stoppAusBestellung(bestellung);
+    const r = stoppWerte(stopp, neu, namenAusBestellung(bestellung), (feld) => !!neu[feld] && (feld !== 'kundeAdresse' || !!bestellung.delivery_strasse));
+    return r.aenderungen.length ? r : null;
+  } catch (err) {
+    if (err instanceof FahrerFehler) return null;
+    throw err;
+  }
 }
 
 /** Kunde aus dem Shop für die Suche in Vorlagen. Ohne Kundennummer ist er nicht wählbar (Stopps brauchen sie). */
@@ -244,5 +333,5 @@ function abMs(wert) {
 }
 
 module.exports = {
-  AB_FORMAT, abMs,
+  AB_FORMAT, abMs, stoppNachAenderung, stoppAbweichung,
   stornoGrund, lieferadresse, kundeAnsicht, vorlageKundenAusStopps, stoppsAusVorlage, wechsel, pruefeBearbeitbar, pruefeLoeschbar, istOffen, dispoStatus, artikelNr, bestellAnsicht, stoppAusBestellung };

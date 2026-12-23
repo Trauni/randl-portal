@@ -60,6 +60,17 @@ function DispoStand({ stand, busy, onSetze }) {
   );
 }
 
+// Was mit der Tour passiert ist, in der die Bestellung steckt (Feld „dispo“ aus PUT und DELETE)
+function DispoHinweis({ dispo }) {
+  if (!dispo?.achtung) return null;
+  return (
+    <div className="ui-meldung" role="alert" style={{ ...WARNUNG, display: 'block' }}>
+      <b>Tour beachten:</b> {dispo.text}
+      {dispo.aenderungen?.length > 0 && <ul style={{ margin: '6px 0 0', paddingLeft: 20 }}>{dispo.aenderungen.map(t => <li key={t}>{t}</li>)}</ul>}
+    </div>
+  );
+}
+
 function EditOrderModal({ order, onClose, onSaved }) {
   const [items, setItems] = useState(() => {
     const it = typeof order.items === 'string' ? JSON.parse(order.items) : order.items;
@@ -72,6 +83,7 @@ function EditOrderModal({ order, onClose, onSaved }) {
   const [addresses, setAddresses] = useState([]);
   const [busy, setBusy] = useState(false);
   const [msg,  setMsg]  = useState('');
+  const [dispo, setDispo] = useState(null); // Hinweis zur Tour, den das Büro lesen muss: dann nicht von selbst schließen
 
   useEffect(() => {
     if (!order.customer_id) return;
@@ -99,11 +111,19 @@ function EditOrderModal({ order, onClose, onSaved }) {
       });
       const d = await r.json();
       if (d.error) throw new Error(d.error);
-      setMsg('✓ Gespeichert');
-      setTimeout(onSaved, 600);
+      setMsg('✓ Gespeichert.' + (d.dispo && !d.dispo.achtung ? ' ' + d.dispo.text : ''));
+      if (d.dispo?.achtung) setDispo(d.dispo);
+      else setTimeout(onSaved, d.dispo ? 1800 : 600);
     } catch(e) { setMsg('✗ ' + e.message); }
     finally { setBusy(false); }
   };
+
+  if (dispo) return (
+    <Modal title={'Bestellung #' + nr(order) + ' gespeichert'} onClose={onSaved}>
+      <DispoHinweis dispo={dispo} />
+      <div className="ui-aktionen"><button type="button" className="btn btn-primary" onClick={onSaved}>Verstanden</button></div>
+    </Modal>
+  );
 
   return (
     <Modal title={'Bestellung bearbeiten #' + nr(order)} onClose={onClose} breite={880}>
@@ -196,10 +216,11 @@ function OrderDetail({ order: initOrder, onClose, onRefresh, onReorder }) {
   const [order,   setOrder]   = useState(initOrder);
   const [busy,    setBusy]    = useState('');
   const [message, setMessage] = useState('');
+  const [dispo,   setDispo]   = useState(null);
   const [editing, setEditing] = useState(false);
 
   const action = async (url, method = 'POST', label = '') => {
-    setBusy(label); setMessage('');
+    setBusy(label); setMessage(''); setDispo(null);
     try {
       const r = await fetch(url, { method, headers:{ 'Content-Type':'application/json' } });
       const d = await r.json();
@@ -211,7 +232,8 @@ function OrderDetail({ order: initOrder, onClose, onRefresh, onReorder }) {
         }
         return;
       }
-      setMessage(d.error ? `✗ ${d.error}` : '✓ Erfolgreich');
+      setMessage(d.error ? `✗ ${d.error}` : '✓ Erfolgreich' + (d.dispo && !d.dispo.achtung ? `. ${d.dispo.text}` : ''));
+      setDispo(d.dispo || null);
       if (!d.error) { onRefresh(); if (label === 'done') setOrder(p => ({ ...p, done: !p.done })); }
     } catch(e) { setMessage(`✗ ${e.message}`); }
     finally { setBusy(''); }
@@ -265,6 +287,7 @@ function OrderDetail({ order: initOrder, onClose, onRefresh, onReorder }) {
       </div>
       <BelegeZu bestellIds={[order.id]} titel="Lieferschein aus der Tour" />
       <Meldung msg={alsMeldung(message)} />
+      <DispoHinweis dispo={dispo} />
       {order.status !== 'cancelled' && (
         <div className="ui-aktionen" style={{ borderTop: '1px solid var(--border)', paddingTop: 14 }}>
           <button type="button" className="btn btn-primary" onClick={() => setEditing(true)}>Bearbeiten</button>
