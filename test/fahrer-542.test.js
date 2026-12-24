@@ -39,6 +39,7 @@ function ramSpeicher() {
           positionen: s.belegPositionen.filter((p) => p.lsNummer === b.lsNummer).map((p) => ({ artikel_nr: p.artikelNr, bezeichnung: p.bezeichnung, geliefert: String(p.geliefert), leergut: String(p.leergut) })),
         })),
         zuladungen: s.ereignisse.filter((e) => ids.includes(e.tourId) && e.typ === 'tour.zugeladen' && e.status === 'ok').map((e) => ({ uuid: e.uuid, tour_id: e.tourId, payload: e.payload })),
+        tausche: s.ereignisse.filter((e) => ids.includes(e.tourId) && e.typ === 'stopp.tausch' && e.status === 'ok').map((e) => ({ uuid: e.uuid, tour_id: e.tourId, stopp_id: e.stoppId, geraet_zeit: e.geraetZeit, geraet_kennung: geraet(e.geraetId).kennung, payload: e.payload })),
       };
     },
     async setzeGeraet({ tourId, vonGeraetId, nachGeraetId, jetzt, von, grund }) {
@@ -60,6 +61,10 @@ function ramSpeicher() {
     async ereignisStatus(uuid) { return s.ereignisse.find((e) => e.uuid === uuid)?.status || null; },
     async lsStand(geraetId) { return s.geraete.find((g) => g.id === geraetId).ls_stand; },
     async staende(geraetId) { const g = s.geraete.find((x) => x.id === geraetId); return { lsStand: g.ls_stand, bvStand: g.bv_stand }; },
+    async tbStand(geraetId) {
+      if (s.tbFehler) throw new Error('kaputt');
+      return Math.max(0, ...s.ereignisse.filter((e) => e.geraetId === geraetId && e.typ === 'stopp.tausch').map((e) => Number(/^TB-.+-(\d+)$/.exec(JSON.parse(e.payload).tb_nummer || '')?.[1] || 0)));
+    },
     async belegNachNummer(nr) {
       const b = s.belege.find((x) => x.lsNummer === nr);
       return b ? { ls_nummer: b.lsNummer, belegart: b.belegart, geraet_id: b.geraetId, erstellt_am: b.erstelltAm, storniert_am: b.storniertAm || null } : null;
@@ -83,7 +88,8 @@ function ramSpeicher() {
           if (t.status === 'unterwegs' && t.geraet_id === a.geraetId) Object.assign(t, { status: 'beendet', beendet_durch: 'fahrer' });
         } else if (a.art === 'stoppStatus') {
           const x = s.stopps.find((y) => y.id === a.stoppId);
-          const ohneBeleg = a.auchOhneBeleg && x.status === 'beliefert' && !s.belege.some((b) => b.stoppId === x.id);
+          const ohneBeleg = a.auchOhneBeleg && x.status === 'beliefert' && !s.belege.some((b) => b.stoppId === x.id)
+            && !s.ereignisse.some((e) => e.stoppId === x.id && e.typ === 'stopp.tausch' && e.status === 'ok');
           if (a.nurAus.includes(x.status) || ohneBeleg) x.status = a.status;
         } else if (a.art === 'beleg') {
           s.belege.push({ ...a.beleg, ereignisId: id });
@@ -201,7 +207,7 @@ test('heute: nur freigegebene/laufende Touren des Fahrers von heute, mit Stopps,
   const { status, daten } = await rufe('/heute');
   assert.equal(status, 200);
   assert.equal(daten.datum, '2026-11-13');
-  assert.deepEqual(daten.geraet, { kennung: 'T1', lsStand: 3, bvStand: 0 });
+  assert.deepEqual(daten.geraet, { kennung: 'T1', lsStand: 3, bvStand: 0, tbStand: 0 });
   assert.deepEqual(daten.touren.map((t) => t.id), ['1']);
   const t = daten.touren[0];
   assert.equal(t.version, '2');
@@ -838,7 +844,7 @@ test('quittung (#558): BV-Stand geht an Fahrer-Geräte – /heute und Antwort au
   const { daten } = await senden([quittung('BV-T1-0007'), quittung('BV-T1-0005', { stopp_id: '12' })]);
   assert.deepEqual(daten.ergebnisse.map((r) => r.status), ['ok', 'ok'], JSON.stringify(daten.ergebnisse));
   assert.equal(daten.bvStand, 7);
-  assert.deepEqual((await rufe('/heute')).daten.geraet, { kennung: 'T1', lsStand: 3, bvStand: 7 }, 'ein neu installiertes Tablet macht bei 8 weiter');
+  assert.deepEqual((await rufe('/heute')).daten.geraet, { kennung: 'T1', lsStand: 3, bvStand: 7, tbStand: 0 }, 'ein neu installiertes Tablet macht bei 8 weiter');
   // Eigener Nummernkreis je Gerät: Das Notfall-Handy zählt für sich.
   assert.equal((await rufe('/heute', { fahrer: 'sepp-handy' })).daten.geraet.bvStand, 0);
   const doppelt = await senden([quittung('BV-T1-0007', { stopp_id: '13' })]);
@@ -1010,4 +1016,83 @@ test('übernehmen (#544): nach zwei Übergaben nennt /heute alle früheren Gerä
   await uebernehmen(1, 'sepp');
   t = (await rufe('/heute')).daten.touren.find((x) => x.id === '1');
   assert.equal(t.uebernommen.von, 'HSEPP, T2', 'zurück auf T1: T1 selbst zählt nicht mit');
+});
+
+// ── Defekte tauschen (#734) ──────────────────────────────────────────────────
+const tausch = (nutzdaten = {}, opt) => ev('stopp.tausch', {
+  tour_id: '1', stopp_id: '11', getauscht_am: new Date(uhrMs).toISOString(),
+  positionen: [{ artikelId: '7801200', bezeichnung: 'Propan 11 kg', voll: 1, defekt: 2 }], ...nutzdaten,
+}, opt);
+const stoppStatus = (nr) => store.stopps.find((s) => s.id === nr).status;
+
+test('tausch (#734): ohne Beleg ist der Stopp erledigt, das Original bleibt, es entsteht kein Beleg', async () => {
+  const x = tausch({ tb_nummer: 'TB-T1-0001', unterzeichner: 'Mekan', unterschrift_png: 'iVBORw0KGgo=' });
+  const { daten } = await senden([ev('tour.gestartet', { tour_id: '1' }), x]);
+  assert.deepEqual(daten.ergebnisse[1], { id: x.id, status: 'ok' });
+  assert.equal(stoppStatus(11), 'beliefert');
+  assert.equal(store.belege.length, 0, 'kein Beleg, also nichts für Lexware');
+  assert.deepEqual(JSON.parse(store.ereignisse.find((e) => e.uuid === x.id).payload), x);
+  assert.deepEqual([daten.lsStand, daten.bvStand, daten.tbStand], [3, 0, 1], 'nur der Stand der Tauschbelege steigt');
+  assert.deepEqual((await senden([x])).daten.ergebnisse, [{ id: x.id, status: 'doppelt' }]);
+});
+
+test('tausch (#734): „nicht ausgeliefert“ danach ändert nichts, vorher gilt der Tausch', async () => {
+  await senden([ev('tour.gestartet', { tour_id: '1' }), tausch(), ev('stopp.nicht_angetroffen', { tour_id: '1', stopp_id: '11' })]);
+  assert.equal(stoppStatus(11), 'beliefert');
+  await senden([ev('stopp.nicht_angetroffen', { tour_id: '1', stopp_id: '12' }), tausch({ stopp_id: '12' })]);
+  assert.equal(stoppStatus(12), 'beliefert');
+});
+
+test('tausch (#734): neben Lieferschein am selben Stopp, stornierter Stopp bleibt storniert', async () => {
+  await senden([ev('tour.gestartet', { tour_id: '1' }), tausch(), beleg('LS-T1-0004')]);
+  assert.equal(store.belege.length, 1);
+  assert.equal(stoppStatus(11), 'beliefert');
+  store.stopps.find((s) => s.id === 12).status = 'storniert';
+  const x = tausch({ stopp_id: '12' });
+  assert.equal((await senden([x])).daten.ergebnisse[0].status, 'ok');
+  assert.equal(stoppStatus(12), 'storniert');
+});
+
+test('tausch (#734): nur voll oder nur defekt geht, formale Fehler und fremde Touren werden abgelehnt', async () => {
+  const pos = (p) => tausch({ positionen: [{ artikelId: '7801200', bezeichnung: 'Propan 11 kg', ...p }] });
+  assert.deepEqual((await senden([pos({ voll: 1 }), pos({ voll: 0, defekt: 1 })])).daten.ergebnisse.map((r) => r.status), ['ok', 'ok']);
+  const { daten } = await senden([
+    tausch({ tour_id: '4' }), tausch({ tour_id: '999' }), tausch({ positionen: [] }), pos({ voll: 0, defekt: 0 }), pos({ voll: -1 }), pos({ voll: 1.5 }), pos({ voll: '2' }),
+    tausch({ positionen: [{ bezeichnung: 'ohne Artikel', voll: 1 }] }), tausch({ positionen: [null] }),
+    tausch({ tb_nummer: 'LS-T1-0001' }), tausch({ tb_nummer: 'TB-T9-0001' }),
+  ]);
+  assert.deepEqual(daten.ergebnisse.map((r) => r.code), ['fremde_tour', 'tour_unbekannt', ...Array(7).fill('ungueltig'), 'tb_ungueltig', 'ls_fremde_kennung']);
+});
+
+test('tausch (#734): nach Übergabe und Büro-Ende angenommen und markiert, unbekannter Stopp gilt für die Tour', async () => {
+  await senden([ev('tour.gestartet', { tour_id: '1' })]);
+  const fremderStopp = tausch({ stopp_id: '51' });
+  assert.deepEqual((await senden([fremderStopp])).daten.ergebnisse, [{ id: fremderStopp.id, status: 'ok' }]);
+  assert.equal(stoppStatus(51), 'offen');
+  store.touren[0].geraet_id = 2;
+  assert.equal((await senden([tausch()])).daten.ergebnisse[0].markierung, 'nach_uebergabe');
+  assert.equal(stoppStatus(11), 'beliefert');
+  Object.assign(store.touren[0], { geraet_id: 1, status: 'beendet', beendet_durch: 'buero' });
+  assert.equal((await senden([tausch({ stopp_id: '12' })])).daten.ergebnisse[0].markierung, 'nach_buero_ende');
+});
+
+test('tausch (#734): Übernahme – das Handy bekommt die Tausche, der TB-Stand gilt je Gerät, am Lager fehlt er', async () => {
+  const x = tausch({ tb_nummer: 'TB-T1-0007' });
+  await senden([ev('tour.gestartet', { tour_id: '1' }), x]);
+  assert.equal((await rufe('/heute')).daten.geraet.tbStand, 7);
+  await uebernehmen(1);
+  const h = (await rufe('/heute', { fahrer: 'sepp-handy' })).daten;
+  assert.equal(h.geraet.tbStand, 0);
+  assert.deepEqual(h.touren.find((t) => t.id === '1').gebucht.tausche, [{ id: x.id, zeit: '2026-11-13T05:00:00.000Z', stoppId: '11', kennung: 'T1', tbNummer: 'TB-T1-0007',
+    positionen: [{ artikelId: '7801200', bezeichnung: 'Propan 11 kg', voll: 1, defekt: 2 }] }]);
+  assert.equal('tbStand' in (await rufe('/heute', { fahrer: 'lager' })).daten.geraet, false);
+});
+
+test('tausch (#734): scheitert das Lesen des TB-Stands, laden Touren und Belege trotzdem', async () => {
+  store.tbFehler = true;
+  const h = await rufe('/heute');
+  assert.equal(h.status, 200);
+  assert.equal('tbStand' in h.daten.geraet, false);
+  assert.equal(h.daten.touren.length, 1);
+  assert.equal((await senden([ev('tour.gestartet', { tour_id: '1' }), beleg('LS-T1-0004')])).status, 200);
 });

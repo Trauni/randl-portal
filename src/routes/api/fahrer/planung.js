@@ -21,6 +21,7 @@
  *   GET    /api/fahrer-touren/:id/ladeliste         Ladeliste: Flaschen, Menge, Punkte nach ADR 1.1.3.6, erwartetes Leergut (#607)
  *   GET    /api/fahrer-touren/:id/druck             Ausdruck DIN A4 quer (HTML): Ladeliste und Tourliste wie SER (#686)
  *   GET    /api/fahrer-touren/:id/zuladungen       Vom Fahrer unterwegs zugeladene Ware (tour.zugeladen, #639)
+ *   GET    /api/fahrer-touren/:id/tausche          Am Stopp getauschte Defekte (stopp.tausch, #734), mit Tauschbeleg und Unterschrift
  *   GET    /api/fahrer-touren/:id/bestand           Fahrzeugbestand: geladen, zugeladen, geliefert, voll und Leergut an Bord, ADR-Punkte (#639)
  *   POST   /api/fahrer-touren/:id/buero-check       Büro-Check an der beendeten Tour: Fahrzeug abgeladen, Tour erledigt (#639)
  *   GET    /api/fahrer-touren/:id/protokoll         Vorgangsprotokoll der Tour: Büro-Aktionen mit wer, wann, Begründung (#625)
@@ -43,6 +44,7 @@ const { FahrerFehler } = require('../../../services/fahrerKrypto');
 const plan = require('../../../services/fahrerPlanung');
 const { rechneLadeliste, adrLuecken } = require('../../../services/fahrerLadeliste');
 const { zuladungenAnsicht } = require('../../../services/fahrerZuladungen');
+const { tauscheAnsicht } = require('../../../services/fahrerTausche');
 const { rechneBestand } = require('../../../services/fahrerBestand');
 const { druckDaten, druckHtml } = require('../../../services/fahrerTourDruck');
 const { erstelleBestellAbgleich } = require('../../../services/fahrerBestellAbgleich');
@@ -63,6 +65,7 @@ const tourAnsicht = (t) => ({
   fahrzeug: t.fahrzeug || null, ladebasisId: t.ladebasis_id ?? null, ladebasisName: t.ladebasis_name || null,
   status: t.status, version: t.version, beendetDurch: t.beendet_durch || null, stopps: Number(t.stopps) || 0,
   belege: Number(t.belege) || 0, // #625: mit Belegen nur stornieren, nicht löschen
+  tausche: Number(t.tausche) || 0, // #734: dasselbe gilt mit getauschten Defekten
   // #639: Das Büro hat bestätigt, dass das Fahrzeug abgeladen ist. Die Tour gilt damit als erledigt.
   // #544: auf welchem Gerät die Tour läuft und von welchem sie zuletzt übernommen wurde
   geraet: t.geraet_id ? { id: t.geraet_id, kennung: t.geraet_kennung || null, letzterKontakt: isoZeit(t.geraet_gesehen) } : null,
@@ -90,7 +93,9 @@ const stoppAnsicht = (s, tourStatus, bar) => ({
   status: s.status, positionen: s.positionen,
   barzahler: bar.get(String(s.kunde_nr)) ?? null, // #735: laut Kundenstamm, null = unbekannt
   // #544: „schon erledigt“ gemeldet, der Beleg ist aber noch nicht da (liegt ungesendet auf dem ausgefallenen Gerät)
-  belegFehlt: s.status === 'beliefert' && s.belege != null && Number(s.belege) === 0,
+  // #734: Mit einem Tausch ist der Stopp auch ohne Beleg erledigt
+  belegFehlt: s.status === 'beliefert' && s.belege != null && Number(s.belege) === 0 && !s.nurTausch,
+  nurTausch: !!s.nurTausch,
   // #544: dieselbe Bestellung ist in einer anderen Tour schon beliefert (Beleg kam erst nach dem Neueinplanen)
   // Nur an offenen Stopps laufender Planung: Eine alte Tour, deren Rest später normal geliefert wurde, braucht keinen Hinweis.
   schonGeliefertTour: s.status === 'offen' && ['entwurf', 'freigegeben', 'unterwegs'].includes(tourStatus) && s.geliefert_tour ? s.geliefert_tour : null,
@@ -367,13 +372,19 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
     res.json(zuladungenAnsicht(await store.zuladungen(t.id)));
   }));
 
+  router.get('/:id/tausche', sicher(async (req, res) => {
+    const t = await oder404(req.params.id);
+    res.json(tauscheAnsicht(await store.tausche(t.id)));
+  }));
+
   router.get('/:id/bestand', sicher(async (req, res) => {
     const t = await oder404(req.params.id);
-    const [stoppListe, ereignisse, geliefert] = await Promise.all([store.stopps(t.id), store.zuladungen(t.id), store.geliefertJeArtikel(t.id)]);
+    const [stoppListe, ereignisse, geliefert, tausche] = await Promise.all([store.stopps(t.id), store.zuladungen(t.id), store.geliefertJeArtikel(t.id), store.tausche(t.id)]);
+    const getauscht = tauscheAnsicht(tausche).summe;
     const zugeladen = zuladungenAnsicht(ereignisse).summe;
-    const nummern = [...stoppListe.flatMap((s) => s.positionen.map((p) => p.artikelNr)), ...zugeladen.map((z) => z.artikelNr), ...geliefert.map((g) => g.artikelNr)];
+    const nummern = [...stoppListe.flatMap((s) => s.positionen.map((p) => p.artikelNr)), ...zugeladen.map((z) => z.artikelNr), ...geliefert.map((g) => g.artikelNr), ...getauscht.map((x) => x.artikelNr)];
     const artikel = await store.artikelFuerLadeliste(nummern);
-    res.json(rechneBestand({ stopps: stoppListe, zugeladen, geliefert, artikel }));
+    res.json(rechneBestand({ stopps: stoppListe, zugeladen, geliefert, getauscht, artikel }));
   }));
 
   router.get('/:id/protokoll', sicher(async (req, res) => {
@@ -415,9 +426,9 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
 
   router.delete('/:id', sicher(async (req, res) => {
     const t = await oder404(req.params.id);
-    plan.pruefeLoeschbar(t, Number(t.stopps) || 0, Number(t.belege) || 0);
+    plan.pruefeLoeschbar(t, Number(t.stopps) || 0, Number(t.belege) || 0, Number(t.tausche) || 0);
     if (!(await store.loesche(t.id, { von: wer(req), am: new Date(uhr()) }))) {
-      throw new FahrerFehler(409, 'tour_hat_belege', 'Zur Tour ist inzwischen ein Beleg eingegangen, sie lässt sich nur stornieren');
+      throw new FahrerFehler(409, 'tour_hat_belege', 'Zur Tour ist inzwischen ein Beleg oder Tausch eingegangen, sie lässt sich nur stornieren');
     }
     res.json({ id: t.id });
   }));

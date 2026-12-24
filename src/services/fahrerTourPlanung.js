@@ -11,7 +11,8 @@ const TOUR = `t.id, DATE_FORMAT(t.datum, '%Y-%m-%d') AS datum, t.bezeichnung, t.
   t.version, t.geraet_id, t.gestartet_am, t.beendet_am, t.beendet_durch, t.buero_check_am, t.buero_check_von, e.full_name AS fahrer_name, l.name AS ladebasis_name,
   g.kennung AS geraet_kennung, g.zuletzt_gesehen AS geraet_gesehen, t.uebergeben_am, v.kennung AS uebergeben_von_kennung, v.zuletzt_gesehen AS uebergeben_von_gesehen,
   (SELECT COUNT(*) FROM fahrer_stopp s WHERE s.tour_id = t.id) AS stopps,
-  (SELECT COUNT(*) FROM fahrer_beleg b WHERE b.tour_id = t.id) AS belege`;
+  (SELECT COUNT(*) FROM fahrer_beleg b WHERE b.tour_id = t.id) AS belege,
+  (SELECT COUNT(*) FROM fahrer_ereignis ev WHERE ev.tour_id = t.id AND ev.typ = 'stopp.tausch' AND ev.status = 'ok') AS tausche`;
 const TOUR_VON = `fahrer_tour t LEFT JOIN employees e ON e.id = t.employee_id LEFT JOIN fahrer_ladebasis l ON l.id = t.ladebasis_id
   LEFT JOIN fahrer_geraet g ON g.id = t.geraet_id LEFT JOIN fahrer_geraet v ON v.id = t.uebergeben_von`;
 
@@ -38,13 +39,18 @@ async function stopps(tourId) {
   const [rows] = await getPool().execute(
     `SELECT s.id, s.reihenfolge, s.auftrag_ref, s.bestell_id, s.kunde_nr, s.kunde_name, s.kunde_adresse, s.hinweise, s.lieferzeit, s.status,
             (SELECT COUNT(*) FROM fahrer_beleg b WHERE b.stopp_id = s.id) AS belege,
+            (SELECT COUNT(*) FROM fahrer_ereignis ev WHERE ev.tour_id = s.tour_id AND ev.stopp_id = s.id AND ev.typ = 'stopp.tausch' AND ev.status = 'ok') AS tausche,
+            (SELECT ev.typ FROM fahrer_ereignis ev WHERE ev.tour_id = s.tour_id AND ev.stopp_id = s.id AND ev.status = 'ok'
+               AND ev.typ IN ('stopp.schon_erledigt', 'stopp.nicht_angetroffen') ORDER BY ev.id DESC LIMIT 1) AS gemeldet,
             IF(s.status = 'offen', (SELECT MAX(a.tour_id) FROM fahrer_stopp a JOIN fahrer_tour t ON t.id = a.tour_id
                WHERE a.bestell_id = s.bestell_id AND a.id <> s.id AND a.status = 'beliefert' AND t.status <> 'storniert'), NULL) AS geliefert_tour
        FROM fahrer_stopp s WHERE s.tour_id = ? ORDER BY s.reihenfolge, s.id`, [tourId]);
   if (!rows.length) return [];
   const [pos] = await getPool().query(
     'SELECT stopp_id, artikel_nr, soll_menge, soll_leergut FROM fahrer_stopp_position WHERE stopp_id IN (?) ORDER BY id', [rows.map((r) => r.id)]);
-  return rows.map((r) => ({ ...r, positionen: pos.filter((p) => p.stopp_id === r.id).map((p) => ({ artikelNr: p.artikel_nr, soll: Number(p.soll_menge), leergut: p.soll_leergut == null ? null : Number(p.soll_leergut) })) }));
+  // Nur getauscht (#734): erledigt ohne Beleg. Hat der Fahrer „schon erledigt“ gemeldet (#544), fehlt trotz Tausch noch ein Beleg
+  const nurTausch = (r) => r.status === 'beliefert' && !Number(r.belege) && Number(r.tausche) > 0 && r.gemeldet !== 'stopp.schon_erledigt';
+  return rows.map((r) => ({ ...r, nurTausch: nurTausch(r), positionen: pos.filter((p) => p.stopp_id === r.id).map((p) => ({ artikelNr: p.artikel_nr, soll: Number(p.soll_menge), leergut: p.soll_leergut == null ? null : Number(p.soll_leergut) })) }));
 }
 
 async function legeAn({ datum, bezeichnung, employeeId, fahrzeug, ladebasisId, erstelltVon }) {
@@ -200,6 +206,16 @@ async function zuladungen(tourId) {
   return rows;
 }
 
+/** Getauschte Defekte einer Tour (#734), älteste zuerst. */
+async function tausche(tourId) {
+  const [rows] = await getPool().execute(
+    `SELECT ev.uuid, ev.stopp_id, ev.geraet_zeit, ev.markierung, ev.payload, g.kennung AS geraet_kennung
+       FROM fahrer_ereignis ev LEFT JOIN fahrer_geraet g ON g.id = ev.geraet_id
+      WHERE ev.tour_id = ? AND ev.typ = 'stopp.tausch' AND ev.status = 'ok'
+      ORDER BY ev.geraet_zeit, ev.id`, [tourId]);
+  return rows;
+}
+
 /** Geliefert und Leergut je Artikel aus den Belegen der Tour (#639). Stornierte Belege zählen nicht, Büro-Korrekturen schon (#669). */
 async function geliefertJeArtikel(tourId) {
   const [rows] = await getPool().execute(
@@ -242,7 +258,8 @@ async function stoppZuBestellung(bestellId) {
             t.status AS tour_status, t.bezeichnung, DATE_FORMAT(t.datum, '%Y-%m-%d') AS datum
        FROM fahrer_stopp s JOIN fahrer_tour t ON t.id = s.tour_id WHERE s.bestell_sperre = ?`, [String(bestellId)]);
   if (!s) return null;
-  return { ...s, positionen: (await stopps(s.tour_id)).find((x) => x.id === s.id)?.positionen || [] };
+  const x = (await stopps(s.tour_id)).find((y) => y.id === s.id);
+  return { ...s, nurTausch: !!x?.nurTausch, positionen: x?.positionen || [] };
 }
 
 /** Nummer des gültigen Belegs vom PC (#724) zu einer Bestellung, oder null. */
@@ -432,7 +449,7 @@ async function loescheVorlage(id) {
 }
 
 /**
- * Tour löschen (#625): nur ohne Belege. Die Bedingung steht im DELETE selbst, damit ein Beleg, der zwischen Prüfung und
+ * Tour löschen (#625): nur ohne Belege und ohne Tausch (#734). Die Bedingung steht im DELETE selbst, damit ein Beleg, der zwischen Prüfung und
  * Löschen eingeht, die Tour nicht verwaist zurücklässt. Liefert false, wenn die Tour (inzwischen) Belege hat.
  */
 async function loesche(tourId, protokoll = null) {
@@ -440,7 +457,8 @@ async function loesche(tourId, protokoll = null) {
   try {
     await conn.beginTransaction();
     const [r] = await conn.execute(
-      'DELETE FROM fahrer_tour WHERE id = ? AND NOT EXISTS (SELECT 1 FROM fahrer_beleg b WHERE b.tour_id = ?)', [tourId, tourId]);
+      'DELETE FROM fahrer_tour WHERE id = ? AND NOT EXISTS (SELECT 1 FROM fahrer_beleg b WHERE b.tour_id = ?)'
+      + " AND NOT EXISTS (SELECT 1 FROM fahrer_ereignis ev WHERE ev.tour_id = ? AND ev.typ = 'stopp.tausch' AND ev.status = 'ok')", [tourId, tourId, tourId]);
     if (!r.affectedRows) { await conn.rollback(); return false; }
     if (protokoll) await schreibeProtokoll(conn, tourId, { aktion: 'geloescht', ...protokoll });
     await conn.commit();
@@ -468,7 +486,7 @@ async function protokoll(tourId) {
 module.exports = {
   lexwareBelege, protokolliere, protokoll, stoppZuBestellung, pcBelegZuBestellung, uebernimmBestellung, storniereStopp,
   vorlagen, vorlageNachId, speichereVorlage, loescheVorlage,
-  fahrer, touren, tourNachId, stopps, legeAn, aendereKopf, belegteBestellungen, tourenZuBestellungen, bestellVermerke, setzeBestellVermerke, unbekannteArtikel, artikelFuerLadeliste, zuladungen, geliefertJeArtikel, setzeBueroCheck, loescheBueroCheck,
+  fahrer, touren, tourNachId, stopps, legeAn, aendereKopf, belegteBestellungen, tourenZuBestellungen, bestellVermerke, setzeBestellVermerke, unbekannteArtikel, artikelFuerLadeliste, zuladungen, tausche, geliefertJeArtikel, setzeBueroCheck, loescheBueroCheck,
   tourGeraete, setzeGeraet, trageFahrzeugNach,
   fuegeStoppHinzu, entferneStopp, aendereStopp, sortiere, setzeStatus, loesche,
 };

@@ -99,8 +99,8 @@ const stopps = [{ status: 'beliefert', positionen: [{ artikel_nr: 'P33', soll_me
 const beleg = { ls_nummer: 'BV-T1-0001', belegart: 'BV', tour_id: 29, geraet_rolle: 'tablet', erstellt_am: '2026-12-23 10:00:00', storniert_am: null, ist: [],
   positionen: [{ artikel_nr: 'P33', geliefert: '1.00', leergut: '1.00' }] };
 const tausche = [
-  { storniert_am: null, positionen: [{ artikel_nr: 'P33', voll: 1, defekt: 2 }] },
-  { storniert_am: null, positionen: [{ artikel_nr: 'P33', voll: 2, defekt: 2 }] },
+  { id: 'aaaaaaaa-1', positionen: [{ artikel_nr: 'P33', voll: 1, defekt: 2 }] },
+  { id: 'bbbbbbbb-2', positionen: [{ artikel_nr: 'P33', voll: 2, defekt: 2 }] },
 ];
 const rueck = (d) => kurz(sollAusTour({ tour, stopps, zuladungen: [], belege: [beleg], ...d }, artikel, kontext).zeilen.filter((z) => z.teil === 'rueckladung')).sort();
 
@@ -109,10 +109,31 @@ test('Rückladung: unbenutzte volle als voll, Defekte als defekt an die Ladebasi
   assert.deepEqual(rueck({ tausche }), ['P33@10 defekt 4', 'P33@10 voll 2', 'P33@20 defekt -4', 'P33@20 voll -2']);
 });
 
-test('Rückladung: stornierter Tausch zählt nicht, ohne Tausch wie bisher', () => {
-  const ohne = ['P33@10 voll 5', 'P33@20 voll -5'];
-  assert.deepEqual(rueck({}), ohne);
-  assert.deepEqual(rueck({ tausche: tausche.map((t) => ({ ...t, storniert_am: '2026-12-23 12:00:00' })) }), ohne);
+test('Rückladung ohne Tausch wie bisher', () => {
+  assert.deepEqual(rueck({}), ['P33@10 voll 5', 'P33@20 voll -5']);
+});
+
+test('Tausch am Fahrzeug: volle ab, Defekte dazu, mit der Rückladung bleibt vom Tausch nichts am Fahrzeug', () => {
+  const alle = sollAusTour({ tour, stopps, zuladungen: [], belege: [beleg], tausche }, artikel, kontext).zeilen;
+  assert.deepEqual(kurz(alle.filter((z) => z.teil.startsWith('tausch:'))).sort(), ['P33@20 defekt 2', 'P33@20 defekt 2', 'P33@20 voll -1', 'P33@20 voll -2']);
+  const amFahrzeug = (zustand) => alle.filter((z) => z.lagerOrtId === 20 && z.zustand === zustand).reduce((n, z) => n + z.menge, 0);
+  assert.equal(amFahrzeug('defekt'), 0);
+  assert.equal(amFahrzeug('voll'), 1, 'der Rest ist die verkaufte Flasche, die bucht die Quittung ab');
+});
+
+test('Tausch im Journal: eigene Art, ein zweiter Tausch ist wieder ein Tausch, Artikel ohne Füllung wird gemeldet', () => {
+  const unterwegs = { ...tour, status: 'unterwegs', buero_check_am: null };
+  const zeit = new Date('2026-12-23T10:30:00Z');
+  const lauf = (liste, ist) => abgleichTour({ tour: unterwegs, stopps, zuladungen: [], belege: [], tausche: liste.map((t) => ({ ...t, zeit })) }, artikel, kontext, ist);
+  const erst = lauf(tausche.slice(0, 1), []);
+  assert.deepEqual(erst.zeilen.filter((z) => z.art === 'tausch').map((z) => z.grundText), ['Tausch defekt aaaaaaaa', 'Tausch defekt aaaaaaaa']);
+  assert.equal(+erst.wirksam['tausch:aaaaaaaa'], +zeit);
+  const ist = erst.zeilen.map((z) => ({ grund: z.grundText, artikel_id: z.artikelId, artikel_nr: z.artikelNr, lager_ort_id: z.lagerOrtId, zustand: z.zustand, menge: z.menge }));
+  assert.deepEqual(lauf(tausche.slice(0, 1), ist).zeilen, [], 'zweiter Lauf bucht nichts');
+  assert.deepEqual(lauf(tausche, ist).zeilen.map((z) => [z.art, z.zustand, z.menge]), [['tausch', 'voll', -2], ['tausch', 'defekt', 2]]);
+  const falsch = lauf([{ id: 'cccccccc-3', positionen: [{ artikel_nr: 'Z1', voll: 1, defekt: 0 }] }], []);
+  assert.equal(falsch.stand, 'teilweise');
+  assert.match(falsch.grund, /Tausch: Z1 ist keine Füllung/);
 });
 
 test('Tour mit Tausch: kein falscher Hinweis gegen die Fahrzeugansicht', () => {
@@ -128,4 +149,64 @@ test('Migration hängt nur neue Werte ans Ende der Auswahllisten', () => {
   const altArt = /art\s+ENUM\(('eingang'[^)]*)\)/.exec(alt)[1].split(',');
   assert.deepEqual(liste(neu, 'art'), [...altArt, "'tausch'"]);
   assert.deepEqual(liste(neu, 'zustand'), [...liste(alt, 'zustand'), "'defekt'"]);
+});
+
+// Fahrzeug gezählt, während die Tour läuft: Bestand je Zustand aus Journal und Zählung nachgerechnet
+const zaehlFall = ({ gezaehlt, schritte }) => {
+  const fz = { ...kontext.fahrzeugOrte.get([...kontext.fahrzeugOrte.keys()][0]), gezaehlt_am: '2026-12-01 08:00:00' };
+  const ktx = { ...kontext, fahrzeugOrte: new Map([[[...kontext.fahrzeugOrte.keys()][0], fz]]) };
+  const journal = []; const hinweise = [];
+  const summe = (ort, zustand) => journal.filter((z) => z.lager_ort_id === ort && z.zustand === zustand).reduce((n, z) => n + z.menge, 0);
+  const t0 = { ...tour, status: 'unterwegs', buero_check_am: null };
+  for (const s of schritte) {
+    if (s === 'zaehlen') {
+      fz.gezaehlt_am = gezaehlt.am;
+      for (const [zustand, m] of Object.entries(gezaehlt.ist)) journal.push({ grund: 'Inventur', inventur: true, lager_ort_id: 20, zustand, menge: m - summe(20, zustand) });
+      continue;
+    }
+    if (s.check) Object.assign(t0, { status: 'beendet', buero_check_am: s.check });
+    for (let i = 0; i < 2; i++) { // der zweite Lauf darf nichts mehr buchen
+      const x = abgleichTour({ tour: t0, stopps, zuladungen: [], belege: [], tausche: s.tausche }, artikel, ktx, journal.filter((z) => !z.inventur));
+      if (i) assert.deepEqual(x.zeilen, []);
+      else hinweise.push(x.grund);
+      for (const z of x.zeilen) journal.push({ grund: z.grundText, artikel_id: z.artikelId, artikel_nr: z.artikelNr, lager_ort_id: z.lagerOrtId, zustand: z.zustand, menge: z.menge });
+    }
+  }
+  return { fz: [summe(20, 'voll'), summe(20, 'defekt')], basis: [summe(10, 'voll'), summe(10, 'defekt')], hinweise };
+};
+const um = (uhr, id = 'aaaaaaaa-1') => ({ id, zeit: new Date(`2026-12-23T${uhr}:00`), positionen: [{ artikel_nr: 'P33', voll: 2, defekt: 2 }] });
+
+test('Zählung unterwegs: ein Tausch davor, der erst danach ankommt, wird nicht doppelt gebucht; ein zweiter danach schon', () => {
+  const zaehlung = { am: '2026-12-23 11:00:00', ist: { voll: 4, defekt: 2 } }; // 6 geladen, 2 getauscht
+  const eins = zaehlFall({ gezaehlt: zaehlung, schritte: [{ tausche: [] }, 'zaehlen', { tausche: [um('10:00')] }] });
+  assert.deepEqual(eins.fz, [4, 2]);
+  assert.match(eins.hinweise.at(-1), /Tausch vor der Zählung/);
+  const zwei = [um('10:00'), um('14:00', 'bbbbbbbb-2')];
+  const r = zaehlFall({ gezaehlt: zaehlung, schritte: [{ tausche: [] }, 'zaehlen', { tausche: zwei.slice(0, 1) }, { tausche: zwei }, { tausche: zwei, check: '2026-12-23 17:00:00' }] });
+  assert.deepEqual([r.fz, r.basis], [[0, 0], [-4, 4]]);
+});
+
+test('Zählung unterwegs: ein Tausch, der vorher schon gebucht war, bleibt gebucht', () => {
+  const r = zaehlFall({ gezaehlt: { am: '2026-12-23 11:00:00', ist: { voll: 4, defekt: 2 } }, schritte: [{ tausche: [um('10:00')] }, 'zaehlen', { tausche: [um('10:00')] }, { tausche: [um('10:00')], check: '2026-12-23 17:00:00' }] });
+  assert.deepEqual([r.fz, r.basis], [[0, 0], [-2, 2]]);
+});
+
+test('Zählung nach dem Büro-Check: ein verspäteter Tausch lässt das leere Fahrzeug leer und liegt an der Ladebasis', () => {
+  const check = '2026-12-23 17:00:00';
+  const r = zaehlFall({ gezaehlt: { am: '2026-12-23 18:00:00', ist: { voll: 0, defekt: 0 } }, schritte: [{ tausche: [] }, { tausche: [], check }, 'zaehlen', { tausche: [um('10:00')], check }] });
+  assert.deepEqual([r.fz, r.basis], [[0, 0], [-2, 2]]);
+});
+
+test('Tour vor der Zählung gestartet und noch nicht gebucht: nur der Tausch danach wird gebucht, nicht die Ladung', () => {
+  const beide = [um('09:00'), um('14:00', 'bbbbbbbb-2')];
+  const r = zaehlFall({ gezaehlt: { am: '2026-12-23 11:00:00', ist: { voll: 4, defekt: 2 } }, schritte: ['zaehlen', { tausche: beide.slice(0, 1) }, { tausche: beide }] });
+  assert.deepEqual([r.fz, r.basis], [[2, 4], [0, 0]]);
+  assert.match(r.hinweise[0], /nicht gebucht/);
+  assert.match(r.hinweise[1], /nur der Tausch danach ist gebucht/);
+});
+
+test('Tour vor dem Start storniert: Tausch wird nicht gebucht, aber gemeldet', () => {
+  const x = abgleichTour({ tour: { ...tour, status: 'storniert', gestartet_am: null, buero_check_am: null }, stopps, zuladungen: [], belege: [], tausche }, artikel, kontext, []);
+  assert.deepEqual(x.zeilen, []);
+  assert.match(x.grund, /von Hand/);
 });

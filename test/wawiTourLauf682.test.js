@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 
 let db; let verbindungen;
-const fp = (t) => `${t.status}|${t.buero_check_am || '-'}|${t.fahrzeug || '-'}|${db.zuladungen.length}`;
+const fp = (t) => `${t.status}|${t.buero_check_am || '-'}|${t.fahrzeug || '-'}|${db.zuladungen.length}${db.tausche.length ? `|T${db.tausche.length}` : ''}`;
 
 function antwort(sql, werte) {
   const s = sql.replace(/\s+/g, ' ').trim();
@@ -25,6 +25,7 @@ function antwort(sql, werte) {
   if (s.startsWith('SELECT id, tour_id, status FROM fahrer_stopp')) return [db.stopps];
   if (s.includes('FROM fahrer_stopp_position p')) return [db.stoppPos];
   if (s.includes("typ = 'tour.zugeladen'")) return [db.zuladungen];
+  if (s.includes("typ = 'stopp.tausch'")) return [db.tausche];
   if (s.includes('FROM fahrer_beleg WHERE tour_id IN')) return [db.belege];
   if (s.includes('FROM fahrer_beleg_position')) return [db.belegPos];
   if (s.includes("FROM lager_bewegung WHERE quelle = 'tour'")) {
@@ -78,7 +79,7 @@ beforeEach(() => {
     touren: [{ id: 5, datum: '2026-12-11', status: 'unterwegs', fahrzeug: 'RO-DR 101', ladebasis_id: 3, gestartet_am: '2026-12-11 07:00:00', buero_check_am: null }],
     stopps: [{ id: 1, tour_id: 5, status: 'beliefert' }],
     stoppPos: [{ stopp_id: 1, artikel_nr: '7801100', soll_menge: '5.00' }],
-    zuladungen: [],
+    zuladungen: [], tausche: [],
     belege: [{ ls_nummer: 'LS-T1-1', belegart: 'LS', geraet_id: 1, tour_id: 5, kunde_nr: '100', erstellt_am: '2026-12-11 09:00:00', storniert_am: null, korrigiert_am: null }],
     belegPos: [{ ls_nummer: 'LS-T1-1', artikel_nr: '7801100', geliefert: '3.00', leergut: '3.00', geliefert_korr: null, leergut_korr: null }],
     journal: [], abgleich: new Map(),
@@ -123,4 +124,18 @@ test('Fahrzeug ohne Lagerort: Tour übersprungen, nichts gebucht', async () => {
 test('laufBelege fragt keine Touren ab', async () => {
   const r = await abgleich.laufBelege();
   assert.deepEqual({ ...r }, { geprueft: 0, gebucht: 0, zeilen: 0, uebersprungen: 0, teilweise: 0, fehler: 0 });
+});
+
+test('Tausch (#734): kommt er erst nach dem Büro-Check an, liegen die Defekten danach an der Ladebasis und das Fahrzeug ist leer', async () => {
+  db.touren[0] = { ...db.touren[0], status: 'beendet', buero_check_am: '2026-12-11 17:00:00' };
+  await abgleich.laufAlles();
+  db.tausche = [{ uuid: 'x1', tour_id: 5, stopp_id: 1, geraet_zeit: '2026-12-11 10:00:00', payload: JSON.stringify({ getauscht_am: '2026-12-11T09:00:00Z', positionen: [{ artikelId: '7801100', voll: 1, defekt: 2 }] }) }];
+  await abgleich.laufAlles();
+  const summe = (ort, zustand) => db.journal.filter((z) => z.lager_ort_id === ort && z.artikel_nr === '7801100' && z.zustand === zustand).reduce((n, z) => n + z.menge, 0);
+  assert.deepEqual([summe(10, 'defekt'), summe(20, 'defekt')], [2, 0]);
+  assert.deepEqual([summe(10, 'voll'), summe(20, 'voll')], [-4, 3], '5 geladen, 3 geliefert (bucht der Beleg), 1 getauscht, 1 zurück');
+  assert.deepEqual(db.journal.filter((z) => z.art === 'tausch').map((z) => [z.grund, z.zustand, z.menge]), [['Tausch defekt x1', 'voll', -1], ['Tausch defekt x1', 'defekt', 2]]);
+  const n = db.journal.length;
+  await abgleich.laufAlles();
+  assert.equal(db.journal.length, n);
 });

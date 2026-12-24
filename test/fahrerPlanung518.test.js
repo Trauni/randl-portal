@@ -94,8 +94,8 @@ const geraete = [ // #544; Mitarbeiter 7 ist der Fahrer der Testtour
 const vermerke = new Map();
 const aktive = () => new Set(stopps.filter((s) => s.sperre).map((s) => s.sperre));
 const ramStore = {
-  async touren() { return touren.map((t) => ({ ...t, stopps: stopps.filter((s) => s.tour_id === t.id).length, belege: belegeJeTour.get(t.id) || 0 })); },
-  async tourNachId(id) { const t = touren.find((x) => x.id === id); return t ? { ...t, stopps: stopps.filter((s) => s.tour_id === id).length, belege: belegeJeTour.get(id) || 0 } : null; },
+  async touren() { return touren.map((t) => ({ ...t, stopps: stopps.filter((s) => s.tour_id === t.id).length, belege: belegeJeTour.get(t.id) || 0, tausche: ereignisse.filter((e) => e.tour_id === t.id && e.typ === 'stopp.tausch').length })); },
+  async tourNachId(id) { const t = touren.find((x) => x.id === id); return t ? { ...t, stopps: stopps.filter((s) => s.tour_id === id).length, belege: belegeJeTour.get(id) || 0, tausche: ereignisse.filter((e) => e.tour_id === id && e.typ === 'stopp.tausch').length } : null; },
   async stopps(id) { return stopps.filter((s) => s.tour_id === id).sort((a, b) => a.reihenfolge - b.reihenfolge); },
   async legeAn(k) { const t = { id: naechsteId++, datum: k.datum, bezeichnung: k.bezeichnung, employee_id: k.employeeId, fahrzeug: k.fahrzeug, ladebasis_id: k.ladebasisId, status: 'entwurf', version: 1 }; touren.push(t); return t; },
   async aendereKopf(id, k) { const t = touren.find((x) => x.id === id); if (t.status !== 'entwurf') return false; Object.assign(t, { datum: k.datum, bezeichnung: k.bezeichnung, employee_id: k.employeeId, fahrzeug: k.fahrzeug, ladebasis_id: k.ladebasisId, version: t.version + 1 }); return true; },
@@ -121,6 +121,7 @@ const ramStore = {
   async setzeBestellVermerke(l, { von, jetzt }) { for (const e of l) { if (e.vermerk) vermerke.set(e.id, { vermerk: e.vermerk, von, am: jetzt }); else vermerke.delete(e.id); } },
   async geliefertJeArtikel() { return geliefert; },
   async zuladungen(id) { return ereignisse.filter((e) => e.tour_id === id && e.typ === 'tour.zugeladen' && e.status === 'ok'); },
+  async tausche(id) { return ereignisse.filter((e) => e.tour_id === id && e.typ === 'stopp.tausch' && e.status === 'ok'); },
   async unbekannteArtikel(nr) { return nr.filter((n) => n === 'XXX'); },
   // #607: ADR-Angaben nur für 7801200 (Propan 11 kg), 7801100 hat keine
   async artikelFuerLadeliste() { return { 7801200: { artikel_nr: '7801200', bezeichnung: 'Propan 11 kg', ggvs_faktor: 3, fuellmenge: 11, fuellmenge_einheit: 'kg', pfand_artikel_nr: 'P1' }, P1: { artikel_nr: 'P1', bezeichnung: 'Pfand 11 kg' }, 7801100: { artikel_nr: '7801100', bezeichnung: 'ohne ADR' } }; },
@@ -400,6 +401,29 @@ test('Zuladungen (#639): gebuchte Ereignisse der Tour, 404 bei unbekannter Tour'
     assert.equal(z.zugeladenGesamt, 6);
     assert.equal(z.leergutAbGesamt, 4);
     assert.equal((await rufe('GET', '/99999/zuladungen')).status, 404);
+  } finally { ereignisse = []; }
+});
+
+test('Tausch (#734): eigene Liste mit Tauschbeleg, Stopp „nur Tausch“ statt „Beleg fehlt“, Tour nicht löschbar', async () => {
+  const t = await neueTour();
+  assert.deepEqual((await rufe('GET', `/${t.id}/tausche`)).daten, { tausche: [], summe: [], vollGesamt: 0, defektGesamt: 0 });
+  const s = stopps.find((x) => x.tour_id === t.id) || (stopps.push({ id: 9001, tour_id: t.id, reihenfolge: 1, kunde_nr: '10001', kunde_name: 'Mekan 61', positionen: [] }), stopps.at(-1));
+  Object.assign(s, { status: 'beliefert', belege: 0, nurTausch: true });
+  const payload = JSON.stringify({ getauscht_am: '2026-11-18T09:30:00.000Z', tb_nummer: 'TB-T1-0001', unterzeichner: 'Mekan', unterschrift_png: 'iVBO', positionen: [{ artikelId: '7801200', bezeichnung: 'Propan 11 kg', voll: 1, defekt: 2 }] });
+  ereignisse = [
+    { uuid: 'x1', tour_id: t.id, stopp_id: s.id, typ: 'stopp.tausch', status: 'ok', geraet_kennung: 'T1', payload },
+    { uuid: 'x2', tour_id: t.id, stopp_id: s.id, typ: 'stopp.tausch', status: 'fehler', payload },
+  ];
+  try {
+    const d = (await rufe('GET', `/${t.id}/tausche`)).daten;
+    assert.deepEqual(d.tausche, [{ id: 'x1', zeit: '2026-11-18T09:30:00.000Z', stoppId: s.id, geraet: 'T1', markierung: null, tbNummer: 'TB-T1-0001', kundeNr: null, kundeName: null,
+      unterzeichner: 'Mekan', unterschriftPng: 'iVBO', positionen: [{ artikelNr: '7801200', bezeichnung: 'Propan 11 kg', voll: 1, defekt: 2 }] }]);
+    const st = (await rufe('GET', `/${t.id}`)).daten.stoppListe.find((x) => x.id === s.id);
+    assert.deepEqual([st.nurTausch, st.belegFehlt], [true, false]);
+    assert.equal((await rufe('GET', `/${t.id}/bestand`)).daten.defektGesamt, 2);
+    touren.find((x) => x.id === t.id).status = 'storniert';
+    const weg = await rufe('DELETE', `/${t.id}`);
+    assert.deepEqual([weg.status, weg.daten.code], [409, 'tour_hat_tausch']);
   } finally { ereignisse = []; }
 });
 

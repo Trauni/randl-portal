@@ -45,10 +45,11 @@ function pruefeBearbeitbar(tour) {
  * Löschen nur bei leerer oder stornierter Tour, und nie mit Belegen (#625, Entscheidung Klaus 09.12.2026):
  * Eine Tour mit Belegen lässt sich nur stornieren, sonst blieben Belege ohne Tour zurück.
  */
-function pruefeLoeschbar(tour, anzahlStopps, anzahlBelege = 0) {
+function pruefeLoeschbar(tour, anzahlStopps, anzahlBelege = 0, anzahlTausche = 0) {
   if (anzahlBelege > 0) {
     throw new FahrerFehler(409, 'tour_hat_belege', `Die Tour hat ${anzahlBelege === 1 ? 'einen Beleg' : `${anzahlBelege} Belege`} und lässt sich nur stornieren, nicht löschen`);
   }
+  if (anzahlTausche > 0) throw new FahrerFehler(409, 'tour_hat_tausch', 'Auf der Tour wurden Defekte getauscht, sie lässt sich nur stornieren, nicht löschen');
   if (tour.status === 'storniert' || anzahlStopps === 0) return;
   throw new FahrerFehler(409, 'tour_nicht_loeschbar', 'Nur leere oder stornierte Touren können entfernt werden');
 }

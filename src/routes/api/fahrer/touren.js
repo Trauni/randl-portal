@@ -48,18 +48,29 @@
  * Schon erledigt (#544, Konzept 6.1): stopp.schon_erledigt { tour_id, stopp_id } vom Gerät, auf dem die Tour jetzt läuft.
  * Der Kunde ist beliefert, der Beleg liegt noch ungesendet auf dem ausgefallenen Tablet. Der Stopp wird „beliefert“, damit
  * die Bestellung bei Tourende nicht wieder frei wird. Kommt der Beleg später, hängt er sich an denselben Stopp.
+ *
+ * Defekt getauscht (#734): stopp.tausch { tour_id, stopp_id, getauscht_am, positionen: [{ artikelId, bezeichnung, voll, defekt }],
+ * kunde_nr?, kunde_name?, tb_nummer?, unterzeichner?, unterschrift_png? }, ohne Stopp gehört er nur zur Tour. voll = volle Flaschen hingestellt,
+ * defekt = defekte mitgenommen, die Mengen sind unabhängig. Eigener Vorgang neben Lieferschein oder Quittung: Das Original
+ * bleibt im Ereignis (wie tour.zugeladen), es entsteht kein Beleg und nichts für Lexware. Der Stopp gilt als „beliefert“,
+ * auch wenn sonst nichts geliefert wurde. Der Tauschbeleg ist wahlweise: Nummer TB-<Kennung>-<lfd. Nr.> aus einem eigenen
+ * Nummernkreis des Geräts, ohne Betrag. Den höchsten Stand bekommt das Fahrer-Gerät als tbStand (/heute, Antwort auf Ereignisse).
+ * Reihenfolge beim Ausliefern: Ein Gerät mit Fahrer-App bis 0.14.0 liest „beliefert ohne Beleg“ als „schon erledigt“ und rechnet
+ * die Bestellung als geliefert. Darum bekommen zuerst alle Notfall-Handys die App, die tausche kennt, dann die Tablets.
+ * /heute nennt je Tour in gebucht auch tausche: [{ id, zeit, stoppId, kennung, tbNummer, positionen }].
  */
 const crypto = require('crypto');
 const express = require('express');
 const { FahrerFehler } = require('../../../services/fahrerKrypto');
 const { sicher } = require('./index');
 const { zuladungenAnsicht } = require('../../../services/fahrerZuladungen');
+const { tauscheAnsicht, TB_NUMMER } = require('../../../services/fahrerTausche');
 const { leergewichtFuer } = require('../../../utils/leergewicht');
 
 const MAX_EREIGNISSE = 200;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BELEG_NUMMER = /^(LS|BV)-([A-Z0-9]{2,5})-(\d{4,})$/;
-const TYPEN = ['tour.gestartet', 'beleg.erstellt', 'stopp.nicht_angetroffen', 'stopp.schon_erledigt', 'tour.beendet', 'beleg.storniert', 'tour.zugeladen'];
+const TYPEN = ['tour.gestartet', 'beleg.erstellt', 'stopp.nicht_angetroffen', 'stopp.schon_erledigt', 'tour.beendet', 'beleg.storniert', 'tour.zugeladen', 'stopp.tausch'];
 // Kundenstamm für Fahrer-Geräte (#612): So lange wartet /heute höchstens auf den Shop, danach geht die Antwort ohne Stamm raus.
 const KUNDENSTAMM_FRIST_MS = 8000;
 
@@ -190,10 +201,39 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
 
   async function stoppNichtAngetroffen(e, fahrer) {
     const { t, s, markierung } = await stoppDerTour(e, fahrer);
-    // Ein Stopp mit Beleg bleibt beliefert, der Beleg gewinnt. Ohne Beleg war es ein irrtümliches „schon erledigt“ (#544).
+    // Ein Stopp mit Beleg oder Tausch (#734) bleibt beliefert. Ohne beides war es ein irrtümliches „schon erledigt“ (#544).
     return {
       tourId: t.id, stoppId: s.id, markierung,
       aenderungen: [{ art: 'stoppStatus', stoppId: s.id, status: 'nicht_angetroffen', nurAus: ['offen'], auchOhneBeleg: true }],
+    };
+  }
+
+  /**
+   * Defekte Flaschen getauscht (#734). Wie ein Beleg angenommen, auch nach Tour-Ende oder Übergabe: Der Tausch ist passiert.
+   * Abgelehnt wird nur, was formal nicht stimmt oder zu keiner Tour des Fahrers gehört.
+   */
+  async function stoppTausch(e, fahrer) {
+    const t = await tourDesFahrers(e.tour_id, fahrer);
+    if (!Array.isArray(e.positionen) || !e.positionen.length) ablehnen('ungueltig', 'Tausch ohne Positionen');
+    e.positionen.forEach((p, i) => {
+      if (p?.artikelId == null || !String(p.artikelId).trim()) ablehnen('ungueltig', `Position ${i + 1}: Artikel fehlt`);
+      for (const feld of ['voll', 'defekt']) {
+        if (p[feld] != null && !(Number.isInteger(p[feld]) && p[feld] >= 0)) ablehnen('ungueltig', `Position ${i + 1}: Menge ist keine ganze Zahl ab 0`);
+      }
+      if (!p.voll && !p.defekt) ablehnen('ungueltig', `Position ${i + 1}: Menge fehlt`);
+    });
+    if (e.tb_nummer != null) {
+      const m = TB_NUMMER.exec(e.tb_nummer);
+      if (!m) ablehnen('tb_ungueltig', 'Nummer des Tauschbelegs hat das falsche Format');
+      if (m[1] !== fahrer.kennung) ablehnen('ls_fremde_kennung', `Tauschbeleg gehört nicht zu Gerät ${fahrer.kennung}`);
+    }
+    const stoppId = ganzzahl(e.stopp_id);
+    const s = stoppId != null ? await store.stoppNachId(stoppId) : null;
+    const stopp = s && s.tour_id === t.id ? s : null; // sonst wie beim Beleg: gilt für die Tour, ohne Stopp
+    return {
+      tourId: t.id, stoppId: stopp ? stopp.id : null, markierung: markierungFuer(t, fahrer.geraetId),
+      // Ein stornierter Stopp bleibt storniert: Der Tausch sagt nichts darüber, ob dessen Bestellung geladen war.
+      aenderungen: stopp ? [{ art: 'stoppStatus', stoppId: stopp.id, status: 'beliefert', nurAus: ['offen', 'nicht_angetroffen'] }] : [],
     };
   }
 
@@ -287,6 +327,7 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
     'tour.zugeladen': tourZugeladen,
     'stopp.nicht_angetroffen': stoppNichtAngetroffen,
     'stopp.schon_erledigt': stoppSchonErledigt,
+    'stopp.tausch': stoppTausch,
     'beleg.erstellt': belegErstellt,
     'beleg.storniert': belegStorniert,
   };
@@ -383,6 +424,20 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
     }
   }
 
+  /**
+   * Stand der Tauschbelege (#734) fürs Fahrer-Gerät. Am Lager wird nicht getauscht, dort fehlt das Feld. Es fehlt auch,
+   * wenn das Lesen scheitert: Touren und Belege hängen nie daran, die App behält dann ihren eigenen Stand.
+   */
+  async function tbStandFuer(fahrer) {
+    if (fahrer.rolle === 'lager') return {};
+    try {
+      return { tbStand: await store.tbStand(fahrer.geraetId) };
+    } catch (err) {
+      console.error(`[Fahrer] ${fahrer.kennung}: Stand der Tauschbelege nicht gelesen (${err.message})`);
+      return {};
+    }
+  }
+
   const router = express.Router();
 
   router.post('/ereignisse', requireFahrer, sicher(async (req, res) => {
@@ -405,7 +460,7 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
     const n = ergebnisse.reduce((z, r) => ({ ...z, [r.status]: (z[r.status] || 0) + 1 }), {});
     console.log(`[Fahrer] ${req.fahrer.kennung}: ${liste.length} Ereignisse (${Object.entries(n).map(([k, v]) => `${v} ${k}`).join(', ')})`);
     const staende = await store.staende(req.fahrer.geraetId);
-    res.json({ ergebnisse, lsStand: staende.lsStand, bvStand: staende.bvStand });
+    res.json({ ergebnisse, lsStand: staende.lsStand, bvStand: staende.bvStand, ...(await tbStandFuer(req.fahrer)) });
   }));
 
   router.get('/heute', requireFahrer, sicher(async (req, res) => {
@@ -440,7 +495,7 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
       datum,
       stand: new Date(jetztMs).toISOString(),
       // bvStand auch fürs Fahrer-Gerät (#558): Ein neu installiertes Tablet vergäbe sonst BV-Nummern doppelt.
-      geraet: { kennung: req.fahrer.kennung, lsStand: staende.lsStand, bvStand: staende.bvStand },
+      geraet: { kennung: req.fahrer.kennung, lsStand: staende.lsStand, bvStand: staende.bvStand, ...(await tbStandFuer(req.fahrer)) },
       touren: touren.map((t) => ({
         id: id(t.id), name: t.bezeichnung, datum: t.datum, fahrer: t.fahrer_name || null, fahrzeug: t.fahrzeug || null,
         status: t.status, version: id(t.version),
@@ -524,8 +579,8 @@ function uebernommenFuerApp(t, uebergaben) {
   };
 }
 
-/** Gebuchte Belege und Zuladungen einer Tour für die App (#544). Die App lässt weg, was sie selbst gespeichert hat. */
-function gebuchtFuerApp({ belege, zuladungen }, tourId) {
+/** Gebuchte Belege, Zuladungen und Tausche (#734) einer Tour für die App (#544). Die App lässt weg, was sie selbst gespeichert hat. */
+function gebuchtFuerApp({ belege, zuladungen, tausche }, tourId) {
   return {
     belege: belege.filter((b) => b.tour_id === tourId).map((b) => ({
       lsNummer: b.ls_nummer, stoppId: id(b.stopp_id), kennung: b.kennung || null,
@@ -534,6 +589,10 @@ function gebuchtFuerApp({ belege, zuladungen }, tourId) {
     zuladungen: zuladungenAnsicht(zuladungen.filter((z) => z.tour_id === tourId)).zuladungen.map((z) => ({
       id: z.id, zeit: z.zeit,
       positionen: z.positionen.map((p) => ({ artikelId: p.artikelNr, bezeichnung: p.bezeichnung, zugeladen: p.zugeladen, leergutAb: p.leergutAb })),
+    })),
+    tausche: tauscheAnsicht(tausche.filter((x) => x.tour_id === tourId)).tausche.map((x) => ({
+      id: x.id, zeit: x.zeit, stoppId: id(x.stoppId), kennung: x.geraet, tbNummer: x.tbNummer,
+      positionen: x.positionen.map((p) => ({ artikelId: p.artikelNr, bezeichnung: p.bezeichnung, voll: p.voll, defekt: p.defekt })),
     })),
   };
 }
