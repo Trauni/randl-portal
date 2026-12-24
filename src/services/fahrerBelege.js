@@ -255,10 +255,10 @@ async function belegFuerKorrektur(nummer) {
 /**
  * Eine Transaktion mit gesperrter Belegzeile. Die Bedingungen gelten noch einmal unter der Sperre: Lieferschein, nicht
  * storniert, nicht in Lexware, keine laufende Übergabe (2 Minuten). Sonst false, ohne etwas zu ändern.
- * auchPcBarverkauf: beim Storno auch ein Barverkauf vom PC (#724); Barverkäufe der Tablets nie.
+ * auchBar: beim Storno auch ein Barverkauf vom PC (#724) und eine Quittung von der Tour (#737), nie ein Barverkauf vom Lager-Tablet.
  */
-async function aenderbar(nummer, jetzt, fn, { auchPcBarverkauf = false } = {}) {
-  const art = auchPcBarverkauf ? "(belegart = 'LS' OR geraet_id IN (SELECT id FROM fahrer_geraet WHERE rolle = 'buero'))" : "belegart = 'LS'";
+async function aenderbar(nummer, jetzt, fn, { auchBar = false } = {}) {
+  const art = auchBar ? "(belegart = 'LS' OR geraet_id IN (SELECT id FROM fahrer_geraet WHERE rolle <> 'lager'))" : "belegart = 'LS'";
   const conn = await getPool().getConnection();
   try {
     await conn.beginTransaction();
@@ -296,7 +296,7 @@ async function stornoSpeichern(nummer, { am, von, grund }) {
   return aenderbar(nummer, am, async (conn) => {
     await conn.execute('UPDATE fahrer_beleg SET storniert_am = ?, storno_grund = ?, storno_von = ? WHERE ls_nummer = ?', [am, grund, von, nummer]);
     await conn.execute('INSERT INTO fahrer_beleg_korrektur (ls_nummer, art, am, von, grund) VALUES (?, ?, ?, ?, ?)', [nummer, 'storno', am, von, grund]);
-  }, { auchPcBarverkauf: true });
+  }, { auchBar: true });
 }
 
 module.exports = {

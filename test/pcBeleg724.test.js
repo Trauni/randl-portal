@@ -188,6 +188,16 @@ test('Storno: Barverkauf vom PC am selben Tag, vom Tablet nie im Büro', () => {
   assert.match(sperrgrund(bv, JETZT), /Nur Lieferscheine/, 'korrigieren bleibt gesperrt');
 });
 
+test('Storno (#737): Quittung von der Tour am selben Tag im Büro, auch vom Notfall-Handy; nicht zweimal, nicht korrigierbar', () => {
+  for (const rolle of ['tablet', 'notfall']) {
+    const q = { belegart: 'BV', geraet_rolle: rolle, tour_id: 29, erstellt_am: new Date(JETZT), storniert_am: null };
+    assert.equal(stornoSperrgrund(q, JETZT + 3600e3), null, rolle);
+    assert.match(stornoSperrgrund(q, JETZT + 24 * 3600e3), /Eine Quittung .* am Tag des Verkaufs/);
+    assert.match(stornoSperrgrund({ ...q, storniert_am: new Date(JETZT) }, JETZT), /ist storniert/);
+    assert.match(sperrgrund(q, JETZT), /Nur Lieferscheine/);
+  }
+});
+
 test('Lexware: Knopf sofort frei, Text ohne Unterschrift; Barverkauf heißt Barverkauf, auch in der Sammelmail', () => {
   const ls = { belegart: 'LS', geraet_rolle: 'buero', ls_nummer: 'LS-BUERO-0001', erstellt_am: new Date(JETZT), unterzeichner: 'Hr. Maier', verkaeufer: 'Klaus Parzinger' };
   assert.deepEqual(belegSperren(ls, JETZT), []);

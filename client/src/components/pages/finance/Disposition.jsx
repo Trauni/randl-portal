@@ -348,7 +348,7 @@ function Zugeladen({ z }) {
 }
 
 /** #734: Defekte, die der Fahrer am Stopp getauscht hat (Ereignis stopp.tausch), mit Tauschbeleg und Unterschrift, falls verlangt. */
-function Getauscht({ t, stopps }) {
+function Getauscht({ t, stopps, onStorno }) {
   if (!t?.tausche.length) return null;
   const kunde = (e) => { const s = stopps.find((x) => x.id === e.stoppId); return s ? s.kundeName : e.kundeName || (e.kundeNr ? `Kunde ${e.kundeNr}` : 'ohne Stopp'); };
   return (
@@ -361,8 +361,11 @@ function Getauscht({ t, stopps }) {
             {e.geraet && <span>Gerät {e.geraet}</span>}
             {e.tbNummer && <span>Tauschbeleg {e.tbNummer}</span>}
             {e.markierung && <Tag tone="warn">{MARKIERUNG[e.markierung] || e.markierung}</Tag>}
+            {e.storniert && <Tag tone="err">storniert</Tag>}
+            {e.stornierbar && <button type="button" className="btn btn-secondary btn-sm" style={{ marginLeft: 'auto', color: 'var(--err-fg)' }} aria-label={`Tausch bei ${kunde(e)} stornieren`} onClick={() => onStorno(e, kunde(e))}>Stornieren</button>}
           </div>
-          <div style={{ overflowX: 'auto', marginTop: 6 }}>
+          {e.storniert && <div className="ui-table-sub" style={{ padding: '4px 16px 0' }}>Storniert {uhrzeit(e.storniert.am)}{e.storniert.von ? ` von ${e.storniert.von}` : ''}: {e.storniert.grund || '–'}</div>}
+          <div style={{ overflowX: 'auto', marginTop: 6, ...(e.storniert ? { opacity: 0.55, textDecoration: 'line-through' } : {}) }}>
             <table className="ui-table" style={{ fontSize: 15 }}>
               <thead><tr><th>Artikel</th><th className="r">Voll hin</th><th className="r">Defekt zurück</th></tr></thead>
               <tbody>
@@ -392,7 +395,7 @@ function Getauscht({ t, stopps }) {
 const PROTOKOLL_AKTION = {
   freigeben: 'freigegeben', zurueck: 'zurück in Entwurf', stornieren: 'storniert', beenden: 'im Büro beendet',
   bestellung_geaendert: 'Bestellung geändert', bestellung_storniert: 'Bestellung storniert',
-  uebergabe: 'auf anderes Gerät umgesetzt', fahrzeug_nachgetragen: 'Fahrzeug nachgetragen',
+  tausch_storniert: 'Tausch storniert', uebergabe: 'auf anderes Gerät umgesetzt', fahrzeug_nachgetragen: 'Fahrzeug nachgetragen',
   buero_check: 'Büro-Check', buero_check_zurueck: 'Büro-Check zurückgenommen', geloescht: 'gelöscht',
 };
 
@@ -546,6 +549,14 @@ export default function Disposition() {
     if (bestaetigung && !window.confirm(bestaetigung)) return;
     await sicher(async () => { await api(`/api/fahrer-touren/${tour.id}/${name}`, 'POST'); await alles(tour.id); });
   };
+  // #737: falsch erfassten Tausch stornieren, mit Begründung
+  const tauschStornieren = async (e, kunde) => {
+    const grund = window.prompt(`Tausch bei ${kunde} stornieren? Er bleibt sichtbar, der Bestand geht zurück. Gibt es zum Stopp keinen Beleg (auch keinen stornierten), gilt er danach nicht mehr als erledigt.\n\nBegründung (Pflicht):`);
+    if (grund == null) return;
+    if (grund.trim().length < 3) { setFehler('Storno abgebrochen: Bitte eine Begründung angeben.'); return; }
+    await sicher(async () => { await api(`/api/fahrer-touren/${tour.id}/tausche/${encodeURIComponent(e.id)}/storno`, 'POST', { grund: grund.trim() }); await alles(tour.id); });
+  };
+
   // #625: Storno nur mit Begründung; sie steht im Protokoll der Tour
   const stornieren = async () => {
     const grund = window.prompt(`Tour stornieren? Die Bestellungen werden wieder frei.${tour.belege ? ` Die Tour hat ${tour.belege} Beleg${tour.belege === 1 ? '' : 'e'}, sie bleiben erhalten.` : ''}\n\nBegründung (Pflicht):`);
@@ -716,7 +727,7 @@ export default function Disposition() {
               {['unterwegs', 'beendet', 'storniert'].includes(tour.status) && (
                 // #644/#611: Belege der Tour; nach dem Büro-Check je Beleg „Lieferschein in Lexware erstellen“
                 <div style={{ padding: '0 16px 14px' }}>
-                  <BelegeZu tourIds={[tour.id]} titel="Belege der Tour" max={100}
+                  <BelegeZu tourIds={[tour.id]} titel="Belege der Tour" max={100} onGeaendert={() => alles(tour.id)}
                     hinweis={tour.bueroCheck || tour.status === 'storniert'
                       ? 'Beleg anklicken: Abgleich mit der Bestellung und „Lieferschein in Lexware erstellen“ (Entwurf).'
                       : 'Lieferscheine in Lexware gibt es nach dem Büro-Check (Tour abgeschlossen).'} />
@@ -728,7 +739,7 @@ export default function Disposition() {
             onAusgeliefert={() => vermerke(auswahl, 'ausgeliefert')} zuletztRaus={zuletztRaus} onZurueckholen={() => vermerke(zuletztRaus, 'offen')} />
         </section>
 
-        <aside style={{ alignSelf: 'start', display: 'flex', flexDirection: 'column', gap: 16 }}><Ladeliste l={ladeliste} />{bestandSichtbar && <Bestand b={bestand} check={tour?.bueroCheck} />}<Zugeladen z={zugeladen} /><Getauscht t={getauscht} stopps={stopps} /></aside>
+        <aside style={{ alignSelf: 'start', display: 'flex', flexDirection: 'column', gap: 16 }}><Ladeliste l={ladeliste} />{bestandSichtbar && <Bestand b={bestand} check={tour?.bueroCheck} />}<Zugeladen z={zugeladen} /><Getauscht t={getauscht} stopps={stopps} onStorno={tauschStornieren} /></aside>
       </div>
     </div>
   );

@@ -22,6 +22,7 @@
  *   GET    /api/fahrer-touren/:id/druck             Ausdruck DIN A4 quer (HTML): Ladeliste und Tourliste wie SER (#686)
  *   GET    /api/fahrer-touren/:id/zuladungen       Vom Fahrer unterwegs zugeladene Ware (tour.zugeladen, #639)
  *   GET    /api/fahrer-touren/:id/tausche          Am Stopp getauschte Defekte (stopp.tausch, #734), mit Tauschbeleg und Unterschrift
+ *   POST   /api/fahrer-touren/:id/tausche/:tauschId/storno  { grund } falsch erfassten Tausch am selben Tag stornieren (#737)
  *   GET    /api/fahrer-touren/:id/bestand           Fahrzeugbestand: geladen, zugeladen, geliefert, voll und Leergut an Bord, ADR-Punkte (#639)
  *   POST   /api/fahrer-touren/:id/buero-check       Büro-Check an der beendeten Tour: Fahrzeug abgeladen, Tour erledigt (#639)
  *   GET    /api/fahrer-touren/:id/protokoll         Vorgangsprotokoll der Tour: Büro-Aktionen mit wer, wann, Begründung (#625)
@@ -374,7 +375,29 @@ function erstellePlanungRouter({ store, holeBestellungen, sucheKunden = async ()
 
   router.get('/:id/tausche', sicher(async (req, res) => {
     const t = await oder404(req.params.id);
-    res.json(tauscheAnsicht(await store.tausche(t.id)));
+    const d = tauscheAnsicht(await store.tausche(t.id));
+    res.json({ ...d, tausche: d.tausche.map((x) => ({ ...x, stornierbar: !tauschStornoSperre(x) })) });
+  }));
+
+  /** Warum ein Tausch nicht (mehr) storniert werden kann (#737), oder null. Nur am selben Tag, wie bei Quittung und Barverkauf. */
+  function tauschStornoSperre(x) {
+    if (x.storniert) return 'Der Tausch ist schon storniert';
+    if (!x.zeit || heute(x.zeit) !== heute(uhr())) return 'Ein Tausch lässt sich nur am selben Tag stornieren. Danach bitte im Lager von Hand ausgleichen';
+    return null;
+  }
+
+  router.post('/:id/tausche/:tauschId/storno', sicher(async (req, res) => {
+    const t = await oder404(req.params.id);
+    const x = tauscheAnsicht(await store.tausche(t.id)).tausche.find((y) => y.id === req.params.tauschId);
+    if (!x) throw new FahrerFehler(404, 'tausch_nicht_gefunden', 'Diesen Tausch gibt es auf der Tour nicht');
+    const sperre = tauschStornoSperre(x);
+    if (sperre) throw new FahrerFehler(409, 'nicht_stornierbar', sperre);
+    const grund = plan.stornoGrund(req.body?.grund);
+    if (!(await store.storniereTausch(t.id, x.id, { am: new Date(uhr()), von: wer(req), grund }))) {
+      throw new FahrerFehler(409, 'nicht_stornierbar', 'Der Tausch ist inzwischen schon storniert');
+    }
+    console.log(`[Tourplanung] Tour ${t.id}: Tausch ${x.id} storniert von ${req.session?.user?.username}: ${grund}`);
+    res.json({ ok: true });
   }));
 
   router.get('/:id/bestand', sicher(async (req, res) => {

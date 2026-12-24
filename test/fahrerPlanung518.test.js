@@ -79,6 +79,7 @@ const lexwareBelegeJeTour = new Map(); // #644: Belege der Tour, die schon in Le
 const belegeJeTour = new Map(); // #625: Belege der Tour (dann nur stornieren)
 let protokollZeilen = [];
 let nachtragVerloren = false; // #727: jemand war schneller
+let tauschStornoVerloren = false; // #737
 let lagerorte = [];
 const LAGERORTE = [ // #727
   { id: 10, name: 'Hemhof', art: 'lager', ladebasis_id: 3, aktiv: 1, gezaehlt_am: '2026-11-01T08:00:00Z' },
@@ -122,6 +123,12 @@ const ramStore = {
   async geliefertJeArtikel() { return geliefert; },
   async zuladungen(id) { return ereignisse.filter((e) => e.tour_id === id && e.typ === 'tour.zugeladen' && e.status === 'ok'); },
   async tausche(id) { return ereignisse.filter((e) => e.tour_id === id && e.typ === 'stopp.tausch' && e.status === 'ok'); },
+  async storniereTausch(id, tauschId, { am, von, grund }) { // #737
+    const e = ereignisse.find((x) => x.tour_id === id && x.uuid === tauschId);
+    if (tauschStornoVerloren || !e || e.storno) return false;
+    e.storno = JSON.stringify({ zeit: am.toISOString(), tausch_id: tauschId, von, grund });
+    return true;
+  },
   async unbekannteArtikel(nr) { return nr.filter((n) => n === 'XXX'); },
   // #607: ADR-Angaben nur für 7801200 (Propan 11 kg), 7801100 hat keine
   async artikelFuerLadeliste() { return { 7801200: { artikel_nr: '7801200', bezeichnung: 'Propan 11 kg', ggvs_faktor: 3, fuellmenge: 11, fuellmenge_einheit: 'kg', pfand_artikel_nr: 'P1' }, P1: { artikel_nr: 'P1', bezeichnung: 'Pfand 11 kg' }, 7801100: { artikel_nr: '7801100', bezeichnung: 'ohne ADR' } }; },
@@ -417,7 +424,7 @@ test('Tausch (#734): eigene Liste mit Tauschbeleg, Stopp „nur Tausch“ statt 
   try {
     const d = (await rufe('GET', `/${t.id}/tausche`)).daten;
     assert.deepEqual(d.tausche, [{ id: 'x1', zeit: '2026-11-18T09:30:00.000Z', stoppId: s.id, geraet: 'T1', markierung: null, tbNummer: 'TB-T1-0001', kundeNr: null, kundeName: null,
-      unterzeichner: 'Mekan', unterschriftPng: 'iVBO', positionen: [{ artikelNr: '7801200', bezeichnung: 'Propan 11 kg', voll: 1, defekt: 2 }] }]);
+      unterzeichner: 'Mekan', unterschriftPng: 'iVBO', positionen: [{ artikelNr: '7801200', bezeichnung: 'Propan 11 kg', voll: 1, defekt: 2 }], storniert: null, stornierbar: d.tausche[0].stornierbar }]);
     const st = (await rufe('GET', `/${t.id}`)).daten.stoppListe.find((x) => x.id === s.id);
     assert.deepEqual([st.nurTausch, st.belegFehlt], [true, false]);
     assert.equal((await rufe('GET', `/${t.id}/bestand`)).daten.defektGesamt, 2);
@@ -425,6 +432,32 @@ test('Tausch (#734): eigene Liste mit Tauschbeleg, Stopp „nur Tausch“ statt 
     const weg = await rufe('DELETE', `/${t.id}`);
     assert.deepEqual([weg.status, weg.daten.code], [409, 'tour_hat_tausch']);
   } finally { ereignisse = []; }
+});
+
+test('Tausch stornieren (#737): nur mit Begründung, nur am selben Tag, nur einmal; bleibt sichtbar und zählt nicht mehr', async () => {
+  const t = await neueTour();
+  const jetzt = Date.parse('2026-11-18T10:00:00Z'); // wie die Uhr der Route
+  const tausch = (uuid, zeit, voll, defekt) => ({ uuid, tour_id: t.id, stopp_id: null, typ: 'stopp.tausch', status: 'ok', geraet_kennung: 'T1',
+    payload: JSON.stringify({ getauscht_am: new Date(zeit).toISOString(), positionen: [{ artikelId: '7801200', bezeichnung: 'Propan 11 kg', voll, defekt }] }) });
+  ereignisse = [tausch('h1', jetzt, 1, 2), tausch('h2', jetzt, 1, 1), tausch('alt', jetzt - 24 * 3600e3, 3, 3)];
+  const storno = (id, body) => rufe('POST', `/${t.id}/tausche/${id}/storno`, body);
+  try {
+    assert.deepEqual((await rufe('GET', `/${t.id}/tausche`)).daten.tausche.map((x) => x.stornierbar), [true, true, false]);
+    assert.equal((await storno('h1', {})).daten.code, 'grund_fehlt');
+    assert.equal((await storno('gibtsnicht', { grund: 'vertippt' })).status, 404);
+    const spaet = await storno('alt', { grund: 'vertippt' });
+    assert.deepEqual([spaet.status, spaet.daten.code], [409, 'nicht_stornierbar']);
+    assert.equal((await storno('h1', { grund: ' falscher  Kunde ' })).status, 200);
+    const d = (await rufe('GET', `/${t.id}/tausche`)).daten;
+    assert.equal(d.tausche.length, 3, 'bleibt sichtbar');
+    assert.equal(d.tausche[0].storniert.grund, 'falscher Kunde');
+    assert.equal(d.tausche[0].stornierbar, false);
+    assert.deepEqual([d.vollGesamt, d.defektGesamt], [4, 4], 'ohne den stornierten');
+    assert.equal((await rufe('GET', `/${t.id}/bestand`)).daten.defektGesamt, 4);
+    assert.equal((await storno('h1', { grund: 'nochmal' })).status, 409);
+    tauschStornoVerloren = true;
+    assert.equal((await storno('h2', { grund: 'jemand war schneller' })).status, 409);
+  } finally { ereignisse = []; tauschStornoVerloren = false; }
 });
 
 test('Büro-Check (#639): nur an der beendeten Tour, nur einmal, lässt sich zurücknehmen', async () => {
