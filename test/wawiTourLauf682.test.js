@@ -139,3 +139,20 @@ test('Tausch (#734): kommt er erst nach dem Büro-Check an, liegen die Defekten 
   await abgleich.laufAlles();
   assert.equal(db.journal.length, n);
 });
+
+test('Tausch storniert (#737): nach dem Büro-Check geht der Bestand zurück, das Fahrzeug bleibt leer', async () => {
+  const x = (uuid, voll, defekt) => ({ uuid, tour_id: 5, stopp_id: 1, geraet_zeit: '2026-12-11 10:00:00', payload: JSON.stringify({ getauscht_am: '2026-12-11T09:00:00Z', positionen: [{ artikelId: '7801100', voll, defekt }] }) });
+  const summe = (ort, zustand) => db.journal.filter((z) => z.lager_ort_id === ort && z.artikel_nr === '7801100' && z.zustand === zustand).reduce((n, z) => n + z.menge, 0);
+  db.tausche = [x('falsch', 1, 2), x('richtig', 1, 1)];
+  db.touren[0] = { ...db.touren[0], status: 'beendet', buero_check_am: '2026-12-11 17:00:00' };
+  await abgleich.laufAlles();
+  assert.deepEqual([summe(10, 'voll'), summe(20, 'voll'), summe(10, 'defekt'), summe(20, 'defekt')], [-5, 3, 3, 0]);
+  const vorher = db.journal.length;
+  db.tausche = [x('richtig', 1, 1)];   // die Abfrage liefert stornierte nicht mehr
+  await abgleich.laufAlles();
+  assert.deepEqual([summe(10, 'voll'), summe(20, 'voll'), summe(10, 'defekt'), summe(20, 'defekt')], [-4, 3, 1, 0]);
+  assert.deepEqual([...new Set(db.journal.slice(vorher).map((z) => z.art))], ['korrektur'], 'nur Gegenbuchungen, nichts gelöscht');
+  const n = db.journal.length;
+  await abgleich.laufAlles();
+  assert.equal(db.journal.length, n);
+});

@@ -5,6 +5,7 @@
  */
 const { getPool } = require('../db');
 const { FahrerFehler } = require('./fahrerKrypto');
+const { gueltigerTausch } = require('./fahrerTausche');
 
 const TOUR_FELDER = `t.id, DATE_FORMAT(t.datum, '%Y-%m-%d') AS datum, t.bezeichnung, t.employee_id, t.fahrzeug, t.status,
   t.version, t.geraet_id, t.beendet_durch, e.full_name AS fahrer_name, g.kennung AS geraet_kennung,
@@ -48,7 +49,7 @@ async function positionenZuStopps(stoppIds) {
 
 /**
  * Was zu den Touren schon gebucht ist (#544), damit ein Gerät nach der Übernahme den Fahrzeugbestand richtig rechnet:
- * Belege samt Positionen, Zuladungen und Tausche (#734), von allen Geräten. Büro-Korrekturen (#669) gelten, stornierte Belege fehlen.
+ * Belege samt Positionen, Zuladungen und Tausche (#734), von allen Geräten. Büro-Korrekturen (#669) gelten, Storniertes fehlt.
  * → { belege: [{ ls_nummer, tour_id, stopp_id, kennung, positionen }], zuladungen: [{ uuid, tour_id, payload }],
  *     tausche: [{ uuid, tour_id, stopp_id, geraet_zeit, geraet_kennung, payload }] }
  */
@@ -65,7 +66,7 @@ async function gebuchtZuTouren(tourIds) {
   const [tausche] = await getPool().query(
     `SELECT ev.uuid, ev.tour_id, ev.stopp_id, ev.geraet_zeit, g.kennung AS geraet_kennung, ev.payload
        FROM fahrer_ereignis ev LEFT JOIN fahrer_geraet g ON g.id = ev.geraet_id
-      WHERE ev.tour_id IN (?) AND ev.typ = 'stopp.tausch' AND ev.status = 'ok' ORDER BY ev.id`, [tourIds]);
+      WHERE ev.tour_id IN (?) AND ${gueltigerTausch('ev')} ORDER BY ev.id`, [tourIds]);
   return { belege: belege.map((b) => ({ ...b, positionen: positionen.filter((p) => p.ls_nummer === b.ls_nummer) })), zuladungen, tausche };
 }
 
@@ -207,7 +208,7 @@ async function wendeAn(conn, a, ereignisId) {
     case 'stoppStatus': {
       // auchOhneBeleg (#544): „schon erledigt“ zurücknehmen. Mit Beleg oder Tausch (#734) bleibt der Stopp beliefert.
       const ohneBeleg = a.auchOhneBeleg ? " OR (status = 'beliefert' AND NOT EXISTS (SELECT 1 FROM fahrer_beleg b WHERE b.stopp_id = fahrer_stopp.id)"
-        + " AND NOT EXISTS (SELECT 1 FROM fahrer_ereignis x WHERE x.tour_id = fahrer_stopp.tour_id AND x.stopp_id = fahrer_stopp.id AND x.typ = 'stopp.tausch' AND x.status = 'ok'))" : '';
+        + ` AND NOT EXISTS (SELECT 1 FROM fahrer_ereignis x WHERE x.tour_id = fahrer_stopp.tour_id AND x.stopp_id = fahrer_stopp.id AND ${gueltigerTausch('x')}))` : '';
       await conn.execute(
         `UPDATE fahrer_stopp SET status = ? WHERE id = ? AND (status IN (${platzhalter(a.nurAus.length)})${ohneBeleg})`,
         [a.status, a.stoppId, ...a.nurAus]

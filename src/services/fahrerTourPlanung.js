@@ -2,10 +2,12 @@
  * Tourplanung im Büro (#518): Datenzugriff MariaDB. Die Fachregeln stehen in fahrerPlanung.js und im Router.
  * Jede Änderung zählt fahrer_tour.version hoch, damit das Tablet neu lädt.
  */
+const crypto = require('node:crypto');
 const { getPool } = require('../db');
 const { FahrerFehler } = require('./fahrerKrypto');
 const { gibNichtGelieferteFrei, setzeGeraet } = require('./fahrerTouren');
 const { vermerkeAus } = require('./fahrerPlanung');
+const { stornoZu, gueltigerTausch } = require('./fahrerTausche');
 
 const TOUR = `t.id, DATE_FORMAT(t.datum, '%Y-%m-%d') AS datum, t.bezeichnung, t.employee_id, t.fahrzeug, t.ladebasis_id, t.status,
   t.version, t.geraet_id, t.gestartet_am, t.beendet_am, t.beendet_durch, t.buero_check_am, t.buero_check_von, e.full_name AS fahrer_name, l.name AS ladebasis_name,
@@ -39,7 +41,7 @@ async function stopps(tourId) {
   const [rows] = await getPool().execute(
     `SELECT s.id, s.reihenfolge, s.auftrag_ref, s.bestell_id, s.kunde_nr, s.kunde_name, s.kunde_adresse, s.hinweise, s.lieferzeit, s.status,
             (SELECT COUNT(*) FROM fahrer_beleg b WHERE b.stopp_id = s.id) AS belege,
-            (SELECT COUNT(*) FROM fahrer_ereignis ev WHERE ev.tour_id = s.tour_id AND ev.stopp_id = s.id AND ev.typ = 'stopp.tausch' AND ev.status = 'ok') AS tausche,
+            (SELECT COUNT(*) FROM fahrer_ereignis ev WHERE ev.tour_id = s.tour_id AND ev.stopp_id = s.id AND ${gueltigerTausch('ev')}) AS tausche,
             (SELECT ev.typ FROM fahrer_ereignis ev WHERE ev.tour_id = s.tour_id AND ev.stopp_id = s.id AND ev.status = 'ok'
                AND ev.typ IN ('stopp.schon_erledigt', 'stopp.nicht_angetroffen') ORDER BY ev.id DESC LIMIT 1) AS gemeldet,
             IF(s.status = 'offen', (SELECT MAX(a.tour_id) FROM fahrer_stopp a JOIN fahrer_tour t ON t.id = a.tour_id
@@ -206,14 +208,72 @@ async function zuladungen(tourId) {
   return rows;
 }
 
-/** Getauschte Defekte einer Tour (#734), älteste zuerst. */
+/** Getauschte Defekte einer Tour (#734), älteste zuerst. Stornierte (#737) sind dabei, mit den Nutzdaten des Stornos. */
 async function tausche(tourId) {
   const [rows] = await getPool().execute(
-    `SELECT ev.uuid, ev.stopp_id, ev.geraet_zeit, ev.markierung, ev.payload, g.kennung AS geraet_kennung
+    `SELECT ev.uuid, ev.stopp_id, ev.geraet_zeit, ev.markierung, ev.payload, g.kennung AS geraet_kennung,
+            (SELECT MAX(st.payload) FROM fahrer_ereignis st WHERE ${stornoZu('ev')}) AS storno
        FROM fahrer_ereignis ev LEFT JOIN fahrer_geraet g ON g.id = ev.geraet_id
       WHERE ev.tour_id = ? AND ev.typ = 'stopp.tausch' AND ev.status = 'ok'
       ORDER BY ev.geraet_zeit, ev.id`, [tourId]);
   return rows;
+}
+
+/**
+ * Tausch im Büro stornieren (#737): eigenes Ereignis vom Büro-Gerät und Eintrag im Protokoll der Tour, alles in einer Transaktion
+ * mit gesperrter Tourzeile. Hatte der Stopp nur diesen Tausch, ist er wieder offen (oder „nicht ausgeliefert“, falls so gemeldet);
+ * nach dem Tourende wird damit auch seine Bestellung wieder frei. false = kein solcher Tausch oder inzwischen schon storniert.
+ * Den Bestand gleicht die Warenwirtschaft beim nächsten Lauf von selbst aus (wawiAbgleich.js).
+ * Sendet das Tablet im selben Moment ein Ereignis zur Tour, bricht die Datenbank einen von beiden ab: dann noch einmal.
+ */
+async function storniereTausch(tourId, tauschId, angaben) {
+  for (let versuch = 1; ; versuch += 1) {
+    try { return await storniereTauschEinmal(tourId, tauschId, angaben); } catch (err) { if (err.errno !== 1213 || versuch >= 4) throw err; }
+  }
+}
+
+async function storniereTauschEinmal(tourId, tauschId, { am, von = null, grund }) {
+  const conn = await getPool().getConnection();
+  try {
+    await conn.beginTransaction();
+    const [[t]] = await conn.execute('SELECT status FROM fahrer_tour WHERE id = ? FOR UPDATE', [tourId]);
+    const [[x]] = await conn.execute(
+      `SELECT s.id AS stopp_id, s.kunde_name FROM fahrer_ereignis ev LEFT JOIN fahrer_stopp s ON s.id = ev.stopp_id AND s.tour_id = ev.tour_id
+        WHERE ev.uuid = ? AND ev.tour_id = ? AND ${gueltigerTausch('ev')}`, [tauschId, tourId]);
+    if (!t || !x) { await conn.rollback(); return false; }
+    const [[g]] = await conn.execute("SELECT id, kennung FROM fahrer_geraet WHERE kennung = 'BUERO'");
+    if (!g) throw new FahrerFehler(503, 'nicht_eingerichtet', 'Das Büro-Gerät fehlt (Migration #724 nicht eingespielt)');
+    const uuid = crypto.randomUUID();
+    const payload = { id: uuid, typ: 'tausch.storniert', geraet: g.kennung, zeit: am.toISOString(), tausch_id: tauschId, grund, von };
+    await conn.execute(
+      `INSERT INTO fahrer_ereignis (uuid, geraet_id, employee_id, typ, lfd, geraet_zeit, tour_id, stopp_id, status, payload, eingegangen_am)
+       VALUES (?, ?, NULL, 'tausch.storniert', NULL, ?, ?, ?, 'ok', ?, ?)`, [uuid, g.id, am, tourId, x.stopp_id, JSON.stringify(payload), am]);
+    if (x.stopp_id) await oeffneStoppOhneTausch(conn, tourId, x.stopp_id, t.status);
+    await conn.execute('UPDATE fahrer_tour SET version = version + 1 WHERE id = ?', [tourId]);
+    await schreibeProtokoll(conn, tourId, { aktion: 'tausch_storniert', von, am, grund: [x.kunde_name, grund].filter(Boolean).join(': ').slice(0, 500) });
+    await conn.commit();
+    return true;
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+/** Nach dem Storno des letzten Tauschs: Der Stopp war nur deshalb beliefert. Mit Beleg oder „schon erledigt“ (#544) bleibt er es. */
+async function oeffneStoppOhneTausch(conn, tourId, stoppId, tourStatus) {
+  const [[m]] = await conn.execute(
+    `SELECT typ FROM fahrer_ereignis WHERE tour_id = ? AND stopp_id = ? AND status = 'ok' AND typ IN ('stopp.schon_erledigt', 'stopp.nicht_angetroffen')
+      ORDER BY id DESC LIMIT 1 LOCK IN SHARE MODE`, [tourId, stoppId]);
+  if (m?.typ === 'stopp.schon_erledigt') return;
+  const status = m ? 'nicht_angetroffen' : tourStatus === 'storniert' ? 'storniert' : 'offen';
+  // Bedingung im UPDATE selbst: Ein Beleg, der im selben Moment eingeht, hält den Stopp beliefert
+  await conn.execute(
+    `UPDATE fahrer_stopp SET status = ?${['beendet', 'storniert'].includes(tourStatus) ? ', bestell_sperre = NULL' : ''}
+      WHERE id = ? AND status = 'beliefert' AND NOT EXISTS (SELECT 1 FROM fahrer_beleg b WHERE b.tour_id = fahrer_stopp.tour_id AND b.stopp_id = fahrer_stopp.id)
+        AND NOT EXISTS (SELECT 1 FROM fahrer_ereignis ev WHERE ev.stopp_id = fahrer_stopp.id AND ev.tour_id = fahrer_stopp.tour_id AND ${gueltigerTausch('ev')})`,
+    [status, stoppId]);
 }
 
 /** Geliefert und Leergut je Artikel aus den Belegen der Tour (#639). Stornierte Belege zählen nicht, Büro-Korrekturen schon (#669). */
@@ -486,7 +546,7 @@ async function protokoll(tourId) {
 module.exports = {
   lexwareBelege, protokolliere, protokoll, stoppZuBestellung, pcBelegZuBestellung, uebernimmBestellung, storniereStopp,
   vorlagen, vorlageNachId, speichereVorlage, loescheVorlage,
-  fahrer, touren, tourNachId, stopps, legeAn, aendereKopf, belegteBestellungen, tourenZuBestellungen, bestellVermerke, setzeBestellVermerke, unbekannteArtikel, artikelFuerLadeliste, zuladungen, tausche, geliefertJeArtikel, setzeBueroCheck, loescheBueroCheck,
+  fahrer, touren, tourNachId, stopps, legeAn, aendereKopf, belegteBestellungen, tourenZuBestellungen, bestellVermerke, setzeBestellVermerke, unbekannteArtikel, artikelFuerLadeliste, zuladungen, tausche, storniereTausch, geliefertJeArtikel, setzeBueroCheck, loescheBueroCheck,
   tourGeraete, setzeGeraet, trageFahrzeugNach,
   fuegeStoppHinzu, entferneStopp, aendereStopp, sortiere, setzeStatus, loesche,
 };

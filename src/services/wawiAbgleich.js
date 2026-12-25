@@ -18,7 +18,7 @@ const crypto = require('node:crypto');
 const { getPool } = require('../db');
 const lager = require('./wawiLager');
 const { abgleichBeleg, kontextAus } = require('../utils/wawiAbgleichRegeln');
-const { tauscheAnsicht } = require('./fahrerTausche');
+const { tauscheAnsicht, gueltigerTausch } = require('./fahrerTausche');
 const { abgleichTour, ladebasisOrte } = require('../utils/wawiTourRegeln');
 
 const STAPEL = 50;
@@ -30,14 +30,18 @@ const ZEIT = (spalte) => `COALESCE(DATE_FORMAT(${spalte}, '%Y%m%d%H%i%s'), '-')`
 const FINGERABDRUCK_BELEG = `CONCAT(${ZEIT('b.storniert_am')}, '|', ${ZEIT('b.korrigiert_am')}, '|', COALESCE(t.fahrzeug, '-'))`;
 // Tour: Status, Version (Büro ändert Stopps), Büro-Check, Fahrzeug, Ladebasis, Zuladungen, stornierte Stopps,
 // Lieferscheine und Quittungen der Tour (Anzahl und jüngste Änderung, für die Rückladung).
-// Tausche (#734) stehen nur dabei, wenn es welche gibt: So bleibt der Wert aller anderen Touren gleich und nichts wird neu geprüft
+// Tausche (#734, ohne stornierte #737) stehen nur dabei, wenn es welche gibt: So bleibt der Wert aller anderen Touren gleich und nichts wird neu geprüft
+// Stornos und Korrekturen im Büro stehen aus demselben Grund extra dabei (#737): Der Eingang kommt von der Uhr der Datenbank, das
+// Storno von der des Portals. Im Sommer geht die Datenbank eine Stunde vor, das Storno wäre dann nicht die jüngste Änderung
 const FINGERABDRUCK_TOUR = `CONCAT(t.status, '|', t.version, '|', ${ZEIT('t.buero_check_am')}, '|', COALESCE(t.fahrzeug, '-'), '|',
   COALESCE(t.ladebasis_id, '-'), '|',
   (SELECT COUNT(*) FROM fahrer_ereignis e WHERE e.tour_id = t.id AND e.typ = 'tour.zugeladen' AND e.status = 'ok'), '|',
   (SELECT COUNT(*) FROM fahrer_stopp s WHERE s.tour_id = t.id AND s.status = 'storniert'), '|',
   (SELECT CONCAT(COUNT(*), '/', ${ZEIT('MAX(GREATEST(b.eingegangen_am, COALESCE(b.korrigiert_am, b.eingegangen_am), COALESCE(b.storniert_am, b.eingegangen_am)))')})
      FROM fahrer_beleg b WHERE b.tour_id = t.id),
-  COALESCE((SELECT CONCAT('|T', COUNT(*)) FROM fahrer_ereignis x WHERE x.tour_id = t.id AND x.typ = 'stopp.tausch' AND x.status = 'ok' HAVING COUNT(*) > 0), ''))`;
+  COALESCE((SELECT CONCAT('|T', COUNT(*)) FROM fahrer_ereignis x WHERE x.tour_id = t.id AND ${gueltigerTausch('x')} HAVING COUNT(*) > 0), ''),
+  COALESCE((SELECT CONCAT('|K', COUNT(b.storniert_am), '/', COUNT(*), '/', ${ZEIT('MAX(GREATEST(COALESCE(b.storniert_am, b.korrigiert_am), COALESCE(b.korrigiert_am, b.storniert_am)))')})
+     FROM fahrer_beleg b WHERE b.tour_id = t.id AND (b.storniert_am IS NOT NULL OR b.korrigiert_am IS NOT NULL) HAVING COUNT(*) > 0), ''))`;
 
 let laeuft = false;
 let letzterLauf = null;   // { am, belege: {...}, touren: {...}, dauerMs } oder { am, aus } / { am, fehlgeschlagen }
@@ -146,7 +150,7 @@ async function kandidatenTouren(pool, ab, jetzt, limit) {
        LEFT JOIN lager_abgleich a ON a.quelle = 'tour' AND a.quelle_ref = CAST(t.id AS CHAR)
       WHERE COALESCE(t.gestartet_am, t.datum) >= ?
         AND (t.status IN ('unterwegs', 'beendet') OR (t.status = 'storniert' AND t.gestartet_am IS NOT NULL) OR a.quelle_ref IS NOT NULL
-             OR (t.status = 'storniert' AND EXISTS (SELECT 1 FROM fahrer_ereignis x WHERE x.tour_id = t.id AND x.typ = 'stopp.tausch' AND x.status = 'ok')))
+             OR (t.status = 'storniert' AND EXISTS (SELECT 1 FROM fahrer_ereignis x WHERE x.tour_id = t.id AND ${gueltigerTausch('x')})))
         AND (a.quelle_ref IS NULL OR a.fingerabdruck <> ${FINGERABDRUCK_TOUR}
              OR (a.stand <> 'gebucht' AND a.geprueft_am < ?))
       ORDER BY COALESCE(t.gestartet_am, t.datum), t.id
@@ -164,8 +168,8 @@ async function tourDaten(conn, ids) {
     `SELECT uuid, tour_id, geraet_zeit, payload FROM fahrer_ereignis
       WHERE typ = 'tour.zugeladen' AND status = 'ok' AND tour_id IN (?) ORDER BY id`, [ids]);
   const [tauschZeilen] = await conn.query(
-    `SELECT uuid, tour_id, stopp_id, geraet_zeit, payload FROM fahrer_ereignis
-      WHERE typ = 'stopp.tausch' AND status = 'ok' AND tour_id IN (?) ORDER BY id`, [ids]);
+    `SELECT ev.uuid, ev.tour_id, ev.stopp_id, ev.geraet_zeit, ev.payload FROM fahrer_ereignis ev
+      WHERE ${gueltigerTausch('ev')} AND ev.tour_id IN (?) ORDER BY ev.id`, [ids]);
   const [belege] = await conn.query(
     `SELECT ls_nummer, belegart, geraet_id, tour_id, kunde_nr, erstellt_am, storniert_am, korrigiert_am
        FROM fahrer_beleg WHERE tour_id IN (?)`, [ids]);

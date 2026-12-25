@@ -18,7 +18,7 @@ export const zahl = (v) => (v == null ? '' : Number(v).toLocaleString('de-DE', {
 
 export const TYPEN = {
   'tour.gestartet': 'Tour gestartet', 'tour.beendet': 'Tour beendet', 'stopp.nicht_angetroffen': 'Nicht ausgeliefert', 'stopp.schon_erledigt': 'Schon erledigt (Beleg auf anderem Gerät)',
-  'beleg.erstellt': 'Beleg erstellt', 'beleg.storniert': 'Barverkauf storniert', 'tour.zugeladen': 'Ware zugeladen', 'stopp.tausch': 'Defekt getauscht',
+  'beleg.erstellt': 'Beleg erstellt', 'beleg.storniert': 'Barverkauf storniert', 'tour.zugeladen': 'Ware zugeladen', 'stopp.tausch': 'Defekt getauscht', 'tausch.storniert': 'Tausch storniert',
 };
 export const MARKIERUNG = {
   nach_buero_ende: 'nach Büro-Ende', nach_uebergabe: 'nach Übergabe', tour_storniert: 'Tour storniert',
@@ -215,7 +215,8 @@ function BelegInhalt({ nummer, onZu, onGeaendert }) {
     setLaeuft(false);
   };
   const stornieren = async () => {
-    const grund = window.prompt(`${belegName(b)} ${b.nummer} stornieren? Er bleibt sichtbar${bv ? ' und zählt nicht mehr zur Bar-Summe' : ', geht aber nicht mehr an Lexware'}.${vomPc && b.bestellung ? ' Die Bestellung ist danach wieder offen.' : ''}\n\nBegründung (Pflicht):`);
+    const quittung = bv && !ohneTourNormal(b.geraetRolle); // #737: der Stopp bleibt erledigt, wie beim Storno eines Lieferscheins
+    const grund = window.prompt(`${belegName(b)} ${b.nummer} stornieren? ${quittung ? 'Sie' : 'Er'} bleibt sichtbar${bv ? ' und zählt nicht mehr zur Bar-Summe' : ', geht aber nicht mehr an Lexware'}.${vomPc && b.bestellung ? ' Die Bestellung ist danach wieder offen.' : ''}${quittung ? ' Die Ware kommt zurück in den Bestand. Der Stopp in der Tour bleibt als beliefert stehen.' : ''}\n\nBegründung (Pflicht):`);
     if (grund == null) return;
     setLaeuft(true); setAktionFehler('');
     try {
@@ -355,7 +356,7 @@ export function BelegPopup({ nummer, onZu, onGeaendert }) {
  * Kurze Belegliste zu Kunden (kundenNr: Lexware- und SER-Nummer) oder Bestellungen (bestellIds). Klick öffnet das Popup.
  * Ohne Recht fahrer.geraete (403) wird nichts angezeigt.
  */
-export function BelegeZu({ kundenNr = [], bestellIds = [], tourIds = [], titel = 'Belege der Fahrer-App', max = 20, hinweis = null }) {
+export function BelegeZu({ kundenNr = [], bestellIds = [], tourIds = [], titel = 'Belege der Fahrer-App', max = 20, hinweis = null, onGeaendert = null }) {
   const kn = kundenNr.filter(Boolean).join(','), bi = bestellIds.filter(Boolean).join(','), ti = tourIds.filter(Boolean).join(',');
   const [belege, setBelege] = useState(null);
   const [verboten, setVerboten] = useState(false);
@@ -395,7 +396,7 @@ export function BelegeZu({ kundenNr = [], bestellIds = [], tourIds = [], titel =
             {belege.length > max && <div style={{ padding: '.4rem .75rem', fontSize: '.75rem', color: 'var(--text3)' }}>… und {belege.length - max} weitere unter Gashandel → Belege</div>}
           </div>
         )}
-      {offen && <BelegPopup nummer={offen} onZu={() => setOffen(null)} onGeaendert={() => setStand((x) => x + 1)} />}
+      {offen && <BelegPopup nummer={offen} onZu={() => setOffen(null)} onGeaendert={() => { setStand((x) => x + 1); onGeaendert?.(); }} />}
     </div>
   );
 }

@@ -13,8 +13,9 @@
  *        Bei Barzahlern nur mit barzahlerBestaetigt 'ja', bei unklarem Kennzeichen 'unbekannt' (#735), sonst 409 barzahler_bestaetigen
  *   POST /api/fahrer-belege/:nummer/korrektur  { grund, positionen: [{ id, geliefert, leergut }] }  Büro-Korrektur (#669)
  *   POST /api/fahrer-belege/:nummer/storno     { grund }                                         Storno im Büro (#669)
- *   Beides nur für Lieferscheine, die nicht storniert und nicht in Lexware sind. Barverkauf und Quittung (#558) nicht.
- *   Ausnahme: Einen Barverkauf vom PC (#724) kann das Büro am selben Tag stornieren. Belege am PC erfassen: pc-belege.js.
+ *   Beides nur für Lieferscheine, die nicht storniert und nicht in Lexware sind.
+ *   Ausnahme: Barverkauf vom PC (#724) und Quittung von der Tour (#737) kann das Büro am selben Tag stornieren, nicht korrigieren.
+ *   Barverkäufe vom Lager-Tablet nur dort. Belege am PC erfassen: pc-belege.js.
  */
 const express = require('express');
 const { FahrerFehler } = require('../../../services/fahrerKrypto');
