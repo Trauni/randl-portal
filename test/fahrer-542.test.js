@@ -31,7 +31,11 @@ function ramSpeicher() {
     async ladbareTouren(employeeId, datum) {
       return s.touren.filter((t) => t.employee_id === employeeId && t.datum === datum && ['freigegeben', 'unterwegs'].includes(t.status)).map(mitKennung);
     },
-    async stoppsZuTouren(ids) { return s.stopps.filter((x) => ids.includes(x.tour_id)); },
+    async stoppsZuTouren(ids) {
+      const gemeldet = (id) => s.ereignisse.filter((e) => e.stoppId === id && e.status === 'ok' && ['stopp.schon_erledigt', 'stopp.nicht_angetroffen'].includes(e.typ)).at(-1)?.typ;
+      return s.stopps.filter((x) => ids.includes(x.tour_id))
+        .map((x) => ({ ...x, schon_erledigt: gemeldet(x.id) === 'stopp.schon_erledigt' && !s.belege.some((b) => b.stoppId === x.id) ? 1 : 0 }));
+    },
     async gebuchtZuTouren(ids) {
       return {
         belege: s.belege.filter((b) => ids.includes(b.tourId) && !b.storniertAm).map((b) => ({
@@ -1086,6 +1090,26 @@ test('tausch (#734): Übernahme – das Handy bekommt die Tausche, der TB-Stand 
   assert.deepEqual(h.touren.find((t) => t.id === '1').gebucht.tausche, [{ id: x.id, zeit: '2026-11-13T05:00:00.000Z', stoppId: '11', kennung: 'T1', tbNummer: 'TB-T1-0007',
     positionen: [{ artikelId: '7801200', bezeichnung: 'Propan 11 kg', voll: 1, defekt: 2 }] }]);
   assert.equal('tbStand' in (await rufe('/heute', { fahrer: 'lager' })).daten.geraet, false);
+});
+
+test('tausch (#734): nach der zweiten Übergabe weiß auch das dritte Gerät, dass neben dem Tausch noch ein Beleg fehlt', async () => {
+  const schon = async (fahrer) => (await rufe('/heute', { fahrer })).daten.touren.find((t) => t.id === '1').stopps.map((s) => s.schonErledigt);
+  await senden([ev('tour.gestartet', { tour_id: '1' }), tausch()]);
+  assert.deepEqual(await schon('sepp'), [false, false, false], 'nur getauscht');
+  await uebernehmen(1);
+  const vomHandy = (typ, stopp) => ev(typ, { tour_id: '1', stopp_id: stopp }, { geraet: 'HSEPP' });
+  await senden([vomHandy('stopp.schon_erledigt', '11'), vomHandy('stopp.schon_erledigt', '12')], 'sepp-handy');
+  store.geraete.push({ id: 5, kennung: 'T2', ls_stand: 0, bv_stand: 0 });
+  angemeldet.set('sepp-t2', { ...SEPP, geraetId: 5, kennung: 'T2' });
+  await uebernehmen(1, 'sepp-t2');
+  assert.deepEqual(await schon('sepp-t2'), [true, true, false]);
+
+  await senden([ev('stopp.nicht_angetroffen', { tour_id: '1', stopp_id: '12' }, { geraet: 'T2' }), beleg('LS-T1-0004')], 'sepp-t2');
+  assert.deepEqual(await schon('sepp-t2'), [true, false, false], 'zurückgenommen gilt nicht mehr, fremder Beleg wurde abgelehnt');
+  await senden([beleg('LS-T1-0004')]);
+  assert.deepEqual(await schon('sepp-t2'), [false, false, false], 'der Beleg vom Tablet ist da');
+  store.belege[0].storniertAm = new Date(uhrMs);
+  assert.deepEqual(await schon('sepp-t2'), [false, false, false], 'auch nach dem Storno fehlt keiner mehr');
 });
 
 test('tausch (#734): scheitert das Lesen des TB-Stands, laden Touren und Belege trotzdem', async () => {

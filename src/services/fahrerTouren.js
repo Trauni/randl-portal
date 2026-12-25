@@ -27,11 +27,18 @@ async function ladbareTouren(employeeId, datum) {
   return rows;
 }
 
+/** SQL: letzte Meldung des Fahrers zum Stopp in der Zeile s, „schon erledigt“ (#544) oder „nicht ausgeliefert“; NULL = keine. */
+const letzteMeldung = (s) => `(SELECT ev.typ FROM fahrer_ereignis ev WHERE ev.tour_id = ${s}.tour_id AND ev.stopp_id = ${s}.id AND ev.status = 'ok'
+               AND ev.typ IN ('stopp.schon_erledigt', 'stopp.nicht_angetroffen') ORDER BY ev.id DESC LIMIT 1)`;
+
+/** schon_erledigt (#734): 1 = zuletzt „schon erledigt“ gemeldet und noch kein Beleg da. Ein stornierter Beleg war da, er fehlt nicht mehr. */
 async function stoppsZuTouren(tourIds) {
   if (!tourIds.length) return [];
   const [rows] = await getPool().execute(
-    `SELECT id, tour_id, reihenfolge, auftrag_ref, kunde_nr, kunde_name, kunde_adresse, hinweise, lieferzeit, status
-       FROM fahrer_stopp WHERE tour_id IN (${platzhalter(tourIds.length)}) ORDER BY tour_id, reihenfolge, id`,
+    `SELECT s.id, s.tour_id, s.reihenfolge, s.auftrag_ref, s.kunde_nr, s.kunde_name, s.kunde_adresse, s.hinweise, s.lieferzeit, s.status,
+            (COALESCE(${letzteMeldung('s')}, '') = 'stopp.schon_erledigt'
+               AND NOT EXISTS (SELECT 1 FROM fahrer_beleg b WHERE b.tour_id = s.tour_id AND b.stopp_id = s.id)) AS schon_erledigt
+       FROM fahrer_stopp s WHERE s.tour_id IN (${platzhalter(tourIds.length)}) ORDER BY s.tour_id, s.reihenfolge, s.id`,
     tourIds
   );
   return rows;
@@ -299,6 +306,7 @@ async function bucheEreignis({ ereignis: e, aenderungen = [] }) {
 
 module.exports = {
   gibNichtGelieferteFrei,
+  letzteMeldung,
   ladbareTouren,
   stoppsZuTouren,
   positionenZuStopps,

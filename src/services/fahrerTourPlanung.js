@@ -5,7 +5,7 @@
 const crypto = require('node:crypto');
 const { getPool } = require('../db');
 const { FahrerFehler } = require('./fahrerKrypto');
-const { gibNichtGelieferteFrei, setzeGeraet } = require('./fahrerTouren');
+const { gibNichtGelieferteFrei, setzeGeraet, letzteMeldung } = require('./fahrerTouren');
 const { vermerkeAus } = require('./fahrerPlanung');
 const { stornoZu, gueltigerTausch } = require('./fahrerTausche');
 
@@ -42,8 +42,7 @@ async function stopps(tourId) {
     `SELECT s.id, s.reihenfolge, s.auftrag_ref, s.bestell_id, s.kunde_nr, s.kunde_name, s.kunde_adresse, s.hinweise, s.lieferzeit, s.status,
             (SELECT COUNT(*) FROM fahrer_beleg b WHERE b.stopp_id = s.id) AS belege,
             (SELECT COUNT(*) FROM fahrer_ereignis ev WHERE ev.tour_id = s.tour_id AND ev.stopp_id = s.id AND ${gueltigerTausch('ev')}) AS tausche,
-            (SELECT ev.typ FROM fahrer_ereignis ev WHERE ev.tour_id = s.tour_id AND ev.stopp_id = s.id AND ev.status = 'ok'
-               AND ev.typ IN ('stopp.schon_erledigt', 'stopp.nicht_angetroffen') ORDER BY ev.id DESC LIMIT 1) AS gemeldet,
+            ${letzteMeldung('s')} AS gemeldet,
             IF(s.status = 'offen', (SELECT MAX(a.tour_id) FROM fahrer_stopp a JOIN fahrer_tour t ON t.id = a.tour_id
                WHERE a.bestell_id = s.bestell_id AND a.id <> s.id AND a.status = 'beliefert' AND t.status <> 'storniert'), NULL) AS geliefert_tour
        FROM fahrer_stopp s WHERE s.tour_id = ? ORDER BY s.reihenfolge, s.id`, [tourId]);
