@@ -57,7 +57,9 @@
  * Nummernkreis des Geräts, ohne Betrag. Den höchsten Stand bekommt das Fahrer-Gerät als tbStand (/heute, Antwort auf Ereignisse).
  * Reihenfolge beim Ausliefern: Ein Gerät mit Fahrer-App bis 0.14.0 liest „beliefert ohne Beleg“ als „schon erledigt“ und rechnet
  * die Bestellung als geliefert. Darum bekommen zuerst alle Notfall-Handys die App, die tausche kennt, dann die Tablets.
- * /heute nennt je Tour in gebucht auch tausche: [{ id, zeit, stoppId, kennung, tbNummer, positionen }].
+ * /heute nennt je Tour in gebucht auch tausche: [{ id, zeit, stoppId, kennung, tbNummer, positionen }] und je Stopp
+ * schonErledigt: true = zuletzt „schon erledigt“ gemeldet (#544) und noch kein Beleg da. Nach einer zweiten Übergabe weiß das
+ * neue Gerät so, dass trotz Tausch noch ein Beleg fehlt, und rechnet die Bestellung als geliefert. Ältere Apps lesen das Feld nicht.
  */
 const crypto = require('crypto');
 const express = require('express');
@@ -504,7 +506,7 @@ function erstelleTourRouter({ store, requireFahrer, holeKundenstamm = async () =
         uebernommen: uebernommenFuerApp(t, uebergaben),
         stopps: stopps.filter((s) => s.tour_id === t.id).map((s) => ({
           id: id(s.id), reihenfolge: s.reihenfolge, auftragId: s.auftrag_ref || null, kundeId: s.kunde_nr,
-          lieferzeit: s.lieferzeit || null, status: s.status,
+          lieferzeit: s.lieferzeit || null, status: s.status, schonErledigt: !!Number(s.schon_erledigt),
           positionen: positionen.filter((p) => p.stopp_id === s.id).map((p) => ({ id: id(p.id), artikelId: p.artikel_nr, sollMenge: zahl(p.soll_menge), sollLeergut: zahl(p.soll_leergut) })),
         })),
       })),
