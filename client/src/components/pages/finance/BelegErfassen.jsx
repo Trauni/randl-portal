@@ -4,6 +4,8 @@ import { euro } from './BelegPopup';
 
 // #724 Beleg am PC: Lieferschein oder Barverkauf ohne Tablet, zu einer offenen Bestellung oder frei.
 // Danach läuft er wie ein Beleg vom Lager-Tablet: Lagerabgang, Belegliste, Sammelmail (Barverkauf), „an Lexware“ (Lieferschein).
+// #725 „Abgeholt“: Aus Bestellungen und Disposition geöffnet steht die Bestellung fest (abholung = ihre ID). Ohne sie wird dann
+// nichts gespeichert, sonst entstünde ein freier Beleg und die Bestellung bliebe offen.
 
 const api = async (url, method = 'GET', body) => {
   const r = await fetch(url, { method, ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
@@ -51,12 +53,12 @@ function Suche({ label, platzhalter, suche, onWahl }) {
   );
 }
 
-export default function BelegErfassen({ onZu, onFertig }) {
+export default function BelegErfassen({ onZu, onFertig, abholung = null }) {
   const [form, setForm] = useState(null);           // Lagerorte, Artikel, Schalter Barverkauf
   const [art, setArt] = useState('LS');
   const [ortId, setOrtId] = useState('');
   const [bestellungen, setBestellungen] = useState(null); // null = lädt, { fehler } = nicht geladen
-  const [laedtBestellung, setLaedtBestellung] = useState(null); // gewählte ID, solange die Bestellung noch lädt
+  const [laedtBestellung, setLaedtBestellung] = useState(abholung); // gewählte ID, solange die Bestellung noch lädt
   const wahl = useRef(0);
   const [bestellung, setBestellung] = useState(null);
   const [kunde, setKunde] = useState(null);
@@ -70,15 +72,6 @@ export default function BelegErfassen({ onZu, onFertig }) {
     setBestellungen(null);
     api('/api/fahrer-touren/offene-bestellungen').then(setBestellungen).catch((e) => setBestellungen({ fehler: e.message }));
   };
-  useEffect(() => {
-    api('/api/fahrer-pc-belege/formular').then((f) => { setForm(f); setOrtId(f.vorschlagId ? String(f.vorschlagId) : ''); }).catch((e) => setFehler(e.message));
-    bestellungenLaden();
-  }, []);
-
-  if (!form) return <Modal title="Neuer Beleg" onClose={onZu}>{fehler ? <div className="alert alert-error">{fehler}</div> : 'Lade …'}</Modal>;
-
-  const bv = art === 'BV';
-  const ort = form.lagerorte.find((o) => String(o.id) === ortId);
   const bestellungWaehlen = async (id) => {
     const nr = ++wahl.current; // späte Antworten einer früheren Wahl verwerfen
     setFehler(''); setLaedtBestellung(id || null);
@@ -91,6 +84,16 @@ export default function BelegErfassen({ onZu, onFertig }) {
     } catch (e) { if (nr === wahl.current) setFehler(e.message); }
     if (nr === wahl.current) setLaedtBestellung(null);
   };
+  useEffect(() => {
+    if (abholung) bestellungWaehlen(abholung); else bestellungenLaden();
+    api('/api/fahrer-pc-belege/formular').then((f) => { setForm(f); setOrtId(f.vorschlagId ? String(f.vorschlagId) : ''); }).catch((e) => setFehler(e.message));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const titel = abholung ? `Abgeholt: Beleg zur Bestellung #${abholung.slice(-8).toUpperCase()}` : 'Neuer Beleg am PC';
+  if (!form) return <Modal title={titel} onClose={onZu}>{fehler ? <div className="alert alert-error">{fehler}</div> : 'Lade …'}</Modal>;
+
+  const bv = art === 'BV';
+  const ort = form.lagerorte.find((o) => String(o.id) === ortId);
   const artikelDazu = (a) => setZeilen((z) => (z.some((x) => x.artikelNr === a.artikelNr) ? z : [...z, { ...a, geliefert: '1', leergut: a.mitLeergut ? '1' : '0' }]));
   const setWert = (nr, feld) => (e) => setZeilen((z) => z.map((x) => (x.artikelNr === nr ? { ...x, [feld]: e.target.value } : x)));
 
@@ -109,7 +112,7 @@ export default function BelegErfassen({ onZu, onFertig }) {
   const brutto = netto + Object.entries(saetze).reduce((s, [satz, c]) => s + Math.round(c * Number(satz) / 100), 0);
 
   const ungueltig = zeilen.some((z) => !(zahl(z.geliefert || 0) >= 0) || !(zahl(z.leergut || 0) >= 0));
-  const fehlt = laedtBestellung ? 'Bestellung lädt …' : !ort ? 'Lagerort wählen' : !bv && !kunde ? 'Kunde wählen' : !zeilen.length ? 'Artikel erfassen' : ungueltig ? 'Mengen prüfen' : null;
+  const fehlt = laedtBestellung ? 'Bestellung lädt …' : abholung && !bestellung ? 'Bestellung nicht geladen' : !ort ? 'Lagerort wählen' : !bv && !kunde ? 'Kunde wählen' : !zeilen.length ? 'Artikel erfassen' : ungueltig ? 'Mengen prüfen' : null;
   const speichern = async () => {
     setFehler(''); setLaeuft(true);
     try {
@@ -122,7 +125,8 @@ export default function BelegErfassen({ onZu, onFertig }) {
   };
 
   return (
-    <Modal title="Neuer Beleg am PC" onClose={onZu} breite={760}>
+    <Modal title={titel} onClose={onZu} breite={760}>
+      {abholung && <p className="ui-hint" style={{ margin: 0 }}>Mengen und Leergut an das anpassen, was der Kunde wirklich mitgenommen und gebracht hat. Beim Speichern wird vom gewählten Lager abgebucht und die Bestellung ist im Portal erledigt, ein Rest verfällt. {bv ? 'Im Shop wird sie dabei nicht auf fertig gesetzt.' : 'An Lexware geht der Lieferschein erst mit dem Knopf im Beleg, der sich danach öffnet. Dabei wird die Bestellung auch im Shop fertig.'} SER erfährt davon nichts: Eine schon übermittelte Bestellung bleibt dort stehen.</p>}
       <div role="radiogroup" aria-label="Art des Belegs" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         {[['LS', 'Lieferschein'], ['BV', 'Barverkauf']].map(([id, name]) => (
           <button key={id} type="button" role="radio" aria-checked={art === id} className={`btn ${art === id ? 'btn-primary' : 'btn-secondary'}`} disabled={id === 'BV' && !form.barverkauf} onClick={() => setArt(id)}>{name}</button>
@@ -131,12 +135,12 @@ export default function BelegErfassen({ onZu, onFertig }) {
       </div>
 
       <div style={ZWEI}>
-        <Feld label="Bestellung (wahlweise)">
+        {!abholung && <Feld label="Bestellung (wahlweise)">
           <select className="form-select" value={laedtBestellung || bestellung?.id || ''} onChange={(e) => bestellungWaehlen(e.target.value)}>
             <option value="">{!bestellungen ? 'lädt …' : bestellungen.fehler ? 'nicht geladen' : 'ohne Bestellung'}</option>
             {(Array.isArray(bestellungen) ? bestellungen : []).map((b) => <option key={b.id} value={b.id}>{b.kundeName || b.kundeNr} · #{b.id.slice(-8).toUpperCase()}{b.angelegt ? ` · ${new Date(b.angelegt).toLocaleDateString('de-DE')}` : ''}</option>)}
           </select>
-        </Feld>
+        </Feld>}
         <Feld label="Vom Lager">
           <select className="form-select" value={ortId} onChange={(e) => setOrtId(e.target.value)}>
             <option value="">bitte wählen</option>
@@ -146,8 +150,10 @@ export default function BelegErfassen({ onZu, onFertig }) {
       </div>
       {bestellungen?.fehler && <div className="alert alert-error">Offene Bestellungen nicht geladen: {bestellungen.fehler} <button type="button" className="btn btn-secondary btn-sm" onClick={bestellungenLaden}>Neu laden</button></div>}
       {ort && !ort.gezaehlt && <div className="alert alert-info">{ort.name} ist noch nicht gezählt. Der Beleg wird gespeichert, aber nicht vom Bestand abgebucht.</div>}
+      {abholung && !bestellung && !laedtBestellung && <div><button type="button" className="btn btn-secondary btn-sm" onClick={() => bestellungWaehlen(abholung)}>Bestellung neu laden</button></div>}
       {bestellung?.hinweis && <div className="ui-table-sub">Hinweis der Bestellung: {bestellung.hinweis}</div>}
 
+      {(!abholung || bestellung) && <>
       <div>
         <div className="form-label">Kunde{bv ? ' (wahlweise)' : ''}</div>
         {kunde ? (
@@ -159,7 +165,7 @@ export default function BelegErfassen({ onZu, onFertig }) {
         {!bv && kunde?.barzahler && <div className="alert alert-info" style={{ marginTop: 6 }}>Barzahler: Dieser Kunde zahlt bar, ein Lieferschein geht zur Rechnung an Lexware.</div>}
       </div>
 
-      <div>
+      <div style={{ minWidth: 0 }}>
         <div className="form-label">Artikel</div>
         {zeilen.length > 0 && (
           <div style={{ overflowX: 'auto', marginBottom: 8 }}>
@@ -183,6 +189,7 @@ export default function BelegErfassen({ onZu, onFertig }) {
         <Suche label="Artikel suchen" platzhalter="Artikel dazu: Name oder Nummer …" suche={artikelSuche} onWahl={artikelDazu} />
         {bv && zeilen.length > 0 && <div style={{ textAlign: 'right', marginTop: 8 }}>Netto {euro(netto)} · <b>bar zu zahlen {euro(brutto)}</b></div>}
       </div>
+      </>}
 
       <Feld label="Erhalten von (wahlweise, ohne Unterschrift)">
         <input className="form-input" value={empfaenger} maxLength={120} placeholder="Name der Person, die abgeholt hat" onChange={(e) => setEmpfaenger(e.target.value)} />

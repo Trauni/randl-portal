@@ -2,9 +2,10 @@ import { useState, useEffect, useCallback } from 'react';
 import { NewOrderModal } from './Customers';
 import ProductSearch from './ProductSearch';
 import { BelegeZu, BelegPopup } from './BelegPopup';
+import BelegErfassen from './BelegErfassen';
 import { Panel, Tag, SelectionBar } from '../../ui';
 import { Seitenkopf, Meldung, Laedt, Feld } from '../content/bausteine';
-import { datumDe, euro, alsMeldung, ANGABEN, KASTEN, H3, CB, WARNUNG, Modal, Angabe, KundenSuche } from './gemeinsam';
+import { datumDe, euro, alsMeldung, ANGABEN, KASTEN, H3, CB, WARNUNG, Modal, Angabe, KundenSuche, frageSchonAusgeliefert } from './gemeinsam';
 import { bereinigePositionen, positionMengeText } from '../../../utils/bestellPositionen';
 
 // Aussehen: Bausteine des neuen Looks (#609), Abläufe und API-Aufrufe unverändert.
@@ -43,8 +44,9 @@ function OrderStatusBadge({ order }) {
   return <Tag tone={c.tone}>{c.label}</Tag>;
 }
 
+const ABGEHOLT_TITEL = 'Kunde hat am Lager abgeholt: Beleg anlegen, vom Lager abbuchen, danach an Lexware';
 // Stand in der Disposition und Knopf zum Umschalten. Ändert nur die Dispo-Liste im Portal, nicht Shop oder SER.
-function DispoStand({ stand, busy, onSetze }) {
+function DispoStand({ stand, busy, onSetze, onAbgeholt }) {
   if (!stand) return <span className="ui-table-sub">—</span>;
   const datum = iso => new Date(iso).toLocaleDateString('de-DE', { day:'2-digit', month:'2-digit' });
   if (stand.status === 'tour') return <span title={`Tour vom ${datum(stand.tour.datum + 'T12:00:00')}`}>in Tour „{stand.tour.bezeichnung}“{stand.beleg && <Tag tone="warn">auch Beleg {stand.beleg}</Tag>}</span>;
@@ -55,8 +57,9 @@ function DispoStand({ stand, busy, onSetze }) {
   return (
     <span className="ui-aktionen" style={{ gap: 8, flexWrap: 'nowrap' }}>
       <span title={stand.am ? `vermerkt am ${datum(stand.am)}${stand.von ? ` von ${stand.von}` : ''}` : undefined}><Tag tone={offen ? 'warn' : 'mute'}>{text}</Tag></span>
-      <button type="button" className="btn btn-secondary btn-sm" style={{ whiteSpace: 'nowrap' }} disabled={busy} onClick={() => onSetze(offen ? 'ausgeliefert' : 'offen')}
-        title={offen ? 'Aus der Dispo-Liste nehmen, z. B. mit SER gefahren' : 'In die Dispo-Liste holen'}>
+      {offen && <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={onAbgeholt} title={ABGEHOLT_TITEL}>Abgeholt</button>}
+      <button type="button" className="btn btn-secondary btn-sm" style={{ whiteSpace: 'nowrap' }} disabled={busy} onClick={() => { if (!offen || frageSchonAusgeliefert()) onSetze(offen ? 'ausgeliefert' : 'offen'); }}
+        title={offen ? 'Mit SER gefahren: nur aus der Dispo-Liste nehmen, bucht weder Lager noch Lexware' : 'In die Dispo-Liste holen'}>
         {busy ? '…' : offen ? 'Schon ausgeliefert' : 'Dispo noch offen'}</button>
     </span>
   );
@@ -214,12 +217,14 @@ function MassSerModal({ orders, onClose, onDone }) {
   );
 }
 
-function OrderDetail({ order: initOrder, onClose, onRefresh, onReorder }) {
+function OrderDetail({ order: initOrder, onClose, onRefresh, onReorder, onAbgeholt }) {
   const [order,   setOrder]   = useState(initOrder);
   const [busy,    setBusy]    = useState('');
   const [message, setMessage] = useState('');
   const [dispo,   setDispo]   = useState(null);
   const [editing, setEditing] = useState(false);
+  // Nach dem Neuladen der Liste (z. B. Beleg storniert oder an Lexware) den neuen Stand zeigen. „Als erledigt“ schaltet um, ein alter Stand würde es zurücknehmen.
+  useEffect(() => { setOrder(initOrder); }, [initOrder]);
 
   const action = async (url, method = 'POST', label = '') => {
     setBusy(label); setMessage(''); setDispo(null);
@@ -287,12 +292,13 @@ function OrderDetail({ order: initOrder, onClose, onRefresh, onReorder }) {
           </table>
         )}
       </div>
-      <BelegeZu bestellIds={[order.id]} titel="Lieferschein aus der Tour" />
+      <BelegeZu bestellIds={[order.id]} titel="Belege zur Bestellung" onGeaendert={onRefresh} />
       <Meldung msg={alsMeldung(message)} />
       <DispoHinweis dispo={dispo} />
       {order.status !== 'cancelled' && (
         <div className="ui-aktionen" style={{ borderTop: '1px solid var(--border)', paddingTop: 14 }}>
           <button type="button" className="btn btn-primary" onClick={() => setEditing(true)}>Bearbeiten</button>
+          {onAbgeholt && <button type="button" className="btn btn-secondary" disabled={!!busy} onClick={onAbgeholt} title={ABGEHOLT_TITEL}>Abgeholt</button>}
           {order.done && <button type="button" className="btn btn-secondary" onClick={() => { onReorder(order); onClose(); }}>Erneut bestellen</button>}
           <button type="button" className="btn btn-secondary" disabled={!!busy} onClick={() => action(`/api/finance/orders/${order.id}/generate-xml`, 'POST', 'xml')}>{busy==='xml' ? '…' : '→ SER'}</button>
           <button type="button" className="btn btn-secondary" disabled={!!busy} onClick={() => action(`/api/finance/orders/${order.id}/push-lexware`, 'POST', 'lex')}>{busy==='lex' ? '…' : '→ Lexware'}</button>
@@ -314,7 +320,8 @@ export default function Orders() {
   const [massSer,  setMassSer]  = useState(false);
   const [filters,  setFilters]  = useState({ derived_status:'', period:'month', q:'' });
   const [autoPush, setAutoPush] = useState(null);
-  // Lieferscheine der Fahrer-App je Bestellung (über den Stopp der Tourplanung). Ohne Recht fahrer.geraete leer.
+  const [abholung, setAbholung] = useState(null); // #725: Bestellung, die der Kunde am Lager abgeholt hat
+  // Belege je Bestellung (über den Stopp der Tourplanung oder am PC erfasst). Ohne Recht fahrer.geraete leer.
   const [belegeJe, setBelegeJe] = useState({});
   const [belegOffen, setBelegOffen] = useState(null);
   // Stand in der Disposition je Bestellung; ohne Recht fahrer.geraete null, dann fehlt die Spalte
@@ -368,6 +375,7 @@ export default function Orders() {
       const d = await r.json();
       if (d.error) throw new Error(d.error);
       setOrders(d.orders || []);
+      setDetail(alt => (alt && (d.orders || []).find(o => o.id === alt.id)) || alt);
       ladeBelege(d.orders || []);
     } catch(e) { setError(e.message); }
     finally { setLoading(false); }
@@ -439,8 +447,10 @@ export default function Orders() {
 
   return (
     <div className="ui-form" style={{ gap: 16, maxWidth: 1500 }}>
-      {detail && <OrderDetail order={detail} onClose={() => setDetail(null)} onRefresh={() => load(filters)} onReorder={startReorder}/>}
-      {belegOffen && <BelegPopup nummer={belegOffen} onZu={belegZu}/>}
+      {detail && <OrderDetail order={detail} onClose={() => setDetail(null)} onRefresh={() => load(filters)} onReorder={startReorder}
+        onAbgeholt={dispo?.[detail.id]?.status === 'offen' ? () => { setAbholung(detail.id); setDetail(null); } : null}/>}
+      {abholung && <BelegErfassen abholung={abholung} onZu={() => { setAbholung(null); ladeDispo(); ladeBelege(orders); }} onFertig={nummer => { setAbholung(null); setBelegOffen(nummer); load(filters); }}/>}
+      {belegOffen && <BelegPopup nummer={belegOffen} onZu={belegZu} onGeaendert={() => load(filters)}/>}
       {massSer && <MassSerModal orders={selectedOrders} onClose={() => setMassSer(false)} onDone={() => load(filters)}/>}
       {pickCustomer && <KundenSuche titel="Kunde auswählen" onSelect={selectCustomerForNewOrder} onClose={() => setPickCustomer(false)}/>}
       {newOrderCustomer && <NewOrderModal customer={newOrderCustomer} deliveryAddresses={newOrderAddresses}
@@ -512,13 +522,13 @@ export default function Orders() {
                           <OrderStatusBadge order={o}/>
                           {(belegeJe[o.id] || []).map(b => (
                             <button key={b.nummer} type="button" className="ui-link" style={{ fontSize: 14, whiteSpace: 'nowrap' }} onClick={() => setBelegOffen(b.nummer)}
-                              title={b.storniertAm ? 'Stornierten Lieferschein aus der Tour öffnen' : 'Lieferschein aus der Tour öffnen'}>
+                              title={b.storniertAm ? 'Stornierten Beleg öffnen' : 'Beleg öffnen'}>
                               {b.nummer}{b.storniertAm && ' (storniert)'}
                             </button>
                           ))}
                         </span>
                       </td>
-                      {dispo && <td style={{ whiteSpace: 'nowrap' }}><DispoStand stand={dispo[o.id]} busy={dispoBusy === o.id} onSetze={v => setzeDispo(o, v)}/></td>}
+                      {dispo && <td style={{ whiteSpace: 'nowrap' }}><DispoStand stand={dispo[o.id]} busy={dispoBusy === o.id} onSetze={v => setzeDispo(o, v)} onAbgeholt={() => setAbholung(o.id)}/></td>}
                       <td className="r"><button type="button" className="btn btn-secondary btn-sm" onClick={() => setDetail(o)}>Öffnen</button></td>
                     </tr>
                   );

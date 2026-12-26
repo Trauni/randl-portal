@@ -1,7 +1,9 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { Panel, Tag, AdrPlate, GasCylinder } from '../../ui';
-import { BelegeZu, Barzahler } from './BelegPopup';
+import { BelegeZu, BelegPopup, Barzahler } from './BelegPopup';
+import BelegErfassen from './BelegErfassen';
+import { frageSchonAusgeliefert } from './gemeinsam';
 import FahrzeugAuswahl, { fahrzeugZu } from './FahrzeugAuswahl';
 
 // #607 Disposition (früher Tourplanung #518): Tour anlegen, offene Bestellungen zuordnen, Stopps sortieren, freigeben.
@@ -153,7 +155,7 @@ function Stopp({ s, index, anzahl, gesperrt, namen, abweichung, onUebernehmen, o
   );
 }
 
-function OffeneBestellungen({ offen, auswahl, setAuswahl, onHinzu, aktiv, onAusgeliefert, zuletztRaus, onZurueckholen }) {
+function OffeneBestellungen({ offen, auswahl, setAuswahl, onHinzu, aktiv, onAbgeholt, onAusgeliefert, zuletztRaus, onZurueckholen }) {
   const [q, setQ] = useState('');
   const gefiltert = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -170,7 +172,9 @@ function OffeneBestellungen({ offen, auswahl, setAuswahl, onHinzu, aktiv, onAusg
         <input type="search" className="form-input" style={{ width: 220 }} placeholder="Kunde, Nummer oder Ort" aria-label="Bestellungen suchen" value={q} onChange={(e) => setQ(e.target.value)} />
         {/* Auch oben, damit man bei langer Liste nicht bis ganz unten scrollen muss */}
         {zurTour('btn-primary')}
-        <button className="btn btn-secondary" disabled={!auswahl.length} onClick={onAusgeliefert} title="Schon gefahren, z. B. mit SER: nur aus dieser Liste nehmen">Schon ausgeliefert{auswahl.length ? ` (${auswahl.length})` : ''}</button>
+        {/* #725: je Bestellung ein Beleg, darum nur einzeln */}
+        <button className="btn btn-secondary" disabled={auswahl.length !== 1} onClick={onAbgeholt} title={auswahl.length > 1 ? 'Bitte nur eine Bestellung auswählen' : 'Kunde hat am Lager abgeholt: Beleg anlegen, vom Lager abbuchen, danach an Lexware'}>Abgeholt</button>
+        <button className="btn btn-secondary" disabled={!auswahl.length} onClick={onAusgeliefert} title="Mit SER gefahren: nur aus dieser Liste nehmen, bucht weder Lager noch Lexware">Schon ausgeliefert{auswahl.length ? ` (${auswahl.length})` : ''}</button>
       </div>
       {zuletztRaus.length > 0 && (
         <div className="ui-table-sub" role="status" style={{ padding: '0 16px 10px', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -178,7 +182,7 @@ function OffeneBestellungen({ offen, auswahl, setAuswahl, onHinzu, aktiv, onAusg
           <button className="btn btn-secondary btn-sm" onClick={onZurueckholen}>Rückgängig</button>
         </div>
       )}
-      {!aktiv && <div className="ui-table-sub" style={{ padding: '0 16px 10px' }}>Zum Zuordnen eine Tour im Entwurf wählen. „Schon ausgeliefert“ geht auch ohne.</div>}
+      {!aktiv && <div className="ui-table-sub" style={{ padding: '0 16px 10px' }}>Zum Zuordnen eine Tour im Entwurf wählen. „Abgeholt“ und „Schon ausgeliefert“ gehen auch ohne.</div>}
       {gefiltert.map((b) => (
         <label key={b.id} style={{ display: 'grid', gridTemplateColumns: '24px minmax(0, 1fr) auto', gap: 12, alignItems: 'start', padding: '12px 16px', borderTop: '1px solid var(--border)', cursor: 'pointer' }}>
           <input type="checkbox" checked={auswahl.includes(b.id)} onChange={() => umschalten(b.id)} aria-label={`${b.kundeName || 'Bestellung'} auswählen`} style={{ width: 18, height: 18, accentColor: 'var(--r)', marginTop: 2 }} />
@@ -590,6 +594,11 @@ export default function Disposition() {
     setAuswahl([]);
     await ladeOffen();
   });
+  // #725: Kunde hat selbst abgeholt: Beleg aus der Bestellung, danach steht er mit dem Lexware-Knopf offen
+  const [abholung, setAbholung] = useState(null);
+  const [belegOffen, setBelegOffen] = useState(null);
+  const belegZu = useCallback(() => setBelegOffen(null), []);
+  const abholungEnde = (nummer) => { setAbholung(null); setBelegOffen(nummer); setAuswahl([]); setZuletztRaus([]); sicher(ladeOffen); };
   // #576: Drag und Drop der Stopps im Entwurf, gleiche API wie die Pfeile
   const [zug, setZug] = useState({ quelle: null, ziel: null });
   const ziehen = entwurf ? {
@@ -634,6 +643,8 @@ export default function Disposition() {
       {fehler && <div className="alert alert-error" role="alert">✗ {fehler}</div>}
       {meldung && <div className="alert alert-info" role="status">{meldung}</div>}
 
+      {abholung && <BelegErfassen abholung={abholung} onZu={() => { setAbholung(null); sicher(ladeOffen); }} onFertig={abholungEnde} />}
+      {belegOffen && <BelegPopup nummer={belegOffen} onZu={belegZu} onGeaendert={() => sicher(ladeOffen)} />}
       {panel === 'neu' && <NeueTour fahrer={fahrer} basen={basen} fahrzeuge={fahrzeuge} onFehler={setFehler} onAngelegt={nachAnlegen} onClose={() => setPanel('')} />}
       {panel === 'vorlage' && <AusVorlage vorlagen={vorlagen} onFehler={setFehler} onAngelegt={nachAnlegen} onClose={() => setPanel('')} />}
 
@@ -736,7 +747,8 @@ export default function Disposition() {
             </>
           ) : <div className="ui-panel-body ui-table-sub">Tour links wählen oder oben neu anlegen.</div>}
           <OffeneBestellungen offen={offen} auswahl={auswahl} setAuswahl={setAuswahl} onHinzu={hinzufuegen} aktiv={entwurf}
-            onAusgeliefert={() => vermerke(auswahl, 'ausgeliefert')} zuletztRaus={zuletztRaus} onZurueckholen={() => vermerke(zuletztRaus, 'offen')} />
+            onAbgeholt={() => setAbholung(auswahl[0])}
+            onAusgeliefert={() => { if (frageSchonAusgeliefert(auswahl.length)) vermerke(auswahl, 'ausgeliefert'); }} zuletztRaus={zuletztRaus} onZurueckholen={() => vermerke(zuletztRaus, 'offen')} />
         </section>
 
         <aside style={{ alignSelf: 'start', display: 'flex', flexDirection: 'column', gap: 16 }}><Ladeliste l={ladeliste} />{bestandSichtbar && <Bestand b={bestand} check={tour?.bueroCheck} />}<Zugeladen z={zugeladen} /><Getauscht t={getauscht} stopps={stopps} onStorno={tauschStornieren} /></aside>
