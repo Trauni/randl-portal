@@ -14,6 +14,14 @@ export const H3 = { fontFamily: 'var(--font-head)', fontSize: 18, fontWeight: 70
 export const CB = { width: 18, height: 18, accentColor: 'var(--r)', cursor: 'pointer', display: 'block' };
 export const WARNUNG = { background: 'var(--warn-bg)', color: 'var(--warn-fg)' };
 
+/**
+ * Rückfrage vor „Schon ausgeliefert“ (#725): Der Vermerk bucht nichts, für die Abholung am Lager gibt es „Abgeholt“. Ein Beleg vom
+ * Lager-Tablet kennt die Bestellung nicht: Dort wäre „Abgeholt“ ein zweiter Beleg, der Vermerk ist richtig.
+ */
+export const frageSchonAusgeliefert = (anzahl = 1) => window.confirm(
+  `${anzahl === 1 ? 'Bestellung' : `${anzahl} Bestellungen`} als schon ausgeliefert vermerken?\n\nDas ist für Bestellungen, die mit SER gefahren wurden oder zu denen es schon einen Beleg vom Lager-Tablet gibt. `
+  + 'Es wird nichts vom Lager abgebucht und nichts an Lexware übergeben.\n\nHat der Kunde selbst abgeholt und es gibt noch keinen Beleg, bitte abbrechen und „Abgeholt“ nehmen.');
+
 /** Dialog. Schließt absichtlich nur über ✕ (nicht über Esc oder Klick daneben), damit keine Eingaben verloren gehen. */
 export function Modal({ title, children, onClose, breite = 620, ebene = 200 }) {
   return (
